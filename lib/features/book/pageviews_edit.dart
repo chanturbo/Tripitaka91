@@ -158,6 +158,11 @@ class _PageViewEditState extends State<PageViewEdit> {
                                 TextEditingController(),
                                 TextEditingController(),
                                 TextEditingController(),
+                                // [7] = book.bookPagesSub — เก็บไว้เผื่อหน้านี้มี
+                                // หน้าย่อยซ้อนกัน (เช่น เล่ม 82 หน้า 18/18ก/18ข...)
+                                // เพื่อให้แจ้งคำผิดตรงบรรทัดจริง ไม่ปนกับหน้าย่อยอื่น
+                                // ที่เลขบรรทัด (bookLines) บังเอิญซ้ำกัน
+                                TextEditingController(),
                               ]);
                             }
                             int targetPage = int.parse(widget.pageId);
@@ -175,7 +180,9 @@ class _PageViewEditState extends State<PageViewEdit> {
                                 )
                                 .toList();
                             for (Logedit logAll in resultAll) {
-                              if (logAll.tripitaka91Line == book.bookLines) {
+                              if (logAll.tripitaka91Line == book.bookLines &&
+                                  logAll.tripitaka91PageSub ==
+                                      book.bookPagesSub) {
                                 if (logAll.bookConfirm > 0) {
                                   controllersList[index][4].text = 'C';
                                 }
@@ -186,7 +193,9 @@ class _PageViewEditState extends State<PageViewEdit> {
                             }
 
                             for (Logedit log in result) {
-                              if (log.tripitaka91Line == book.bookLines) {
+                              if (log.tripitaka91Line == book.bookLines &&
+                                  log.tripitaka91PageSub ==
+                                      book.bookPagesSub) {
                                 controllersList[index][1].text =
                                     log.tripitaka91Wordincorrect;
                                 controllersList[index][2].text =
@@ -198,6 +207,7 @@ class _PageViewEditState extends State<PageViewEdit> {
                             controllersList[index][0].text = book.bookLines
                                 .toString();
                             controllersList[index][6].text = book.bookDetail;
+                            controllersList[index][7].text = book.bookPagesSub;
 
                             // บรรทัดว่างเปล่า (ไม่มีเนื้อหา ไม่มีเลขบรรทัด) ไม่มีอะไร
                             // ให้แสดง/แก้ไข เลยไม่ต้องสร้างการ์ดให้ดูรก
@@ -482,6 +492,7 @@ class _PageViewEditState extends State<PageViewEdit> {
               LogeditSave logeditData = LogeditSave(
                 tripitaka91Book: int.parse(widget.bookId),
                 tripitaka91Page: int.parse(widget.pageId),
+                tripitaka91PageSub: controllersList[i][7].text,
                 tripitaka91Line: int.parse(controllersList[i][0].text),
                 tripitaka91Detail: controllersList[i][6].text,
                 tripitaka91Wordincorrect: controllersList[i][1].text,

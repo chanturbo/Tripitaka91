@@ -10,6 +10,7 @@ try {
     $user = isset($_POST["username"]) ? $_POST["username"] : '';  
     $bookid = isset($_POST["bookid"]) && $_POST["bookid"] > 0 ? $_POST["bookid"] : 1;
     $pageid = isset($_POST["pageid"]) && $_POST["pageid"] > 0 ? $_POST["pageid"] : 1;
+    $pagesub = isset($_POST["pagesub"]) ? $_POST["pagesub"] : '';
     $opt = isset($_POST["opt"]) ? $_POST["opt"] : '0';
     
     $tokenkey = $webconfig->getToken();
@@ -29,6 +30,7 @@ try {
             SELECT
                 le.tripitaka91_book,
                 le.tripitaka91_page,
+                le.tripitaka91_page_sub,
                 le.tripitaka91_line,
                 GROUP_CONCAT(DISTINCT le.book_detail_old) AS detail_old,
                 GROUP_CONCAT(DISTINCT le.book_detail_new) AS detail_new,
@@ -49,6 +51,7 @@ try {
             LEFT JOIN
                 log_edit_confirm lec ON le.tripitaka91_book = lec.tripitaka91_book
                 AND le.tripitaka91_page = lec.tripitaka91_page
+                AND le.tripitaka91_page_sub = lec.tripitaka91_page_sub
                 AND le.tripitaka91_line = lec.tripitaka91_line
                 AND lec.tripitaka91_user = :user";
 
@@ -66,15 +69,23 @@ try {
                     AND le.tripitaka91_page = :pageid";
             }
 
+            if ($pagesub !== '') {
+                $sql .= " AND le.tripitaka91_page_sub = :pagesub";
+            }
+
             $sql .= " GROUP BY
                     le.tripitaka91_book,
                     le.tripitaka91_page,
+                    le.tripitaka91_page_sub,
                     le.tripitaka91_line";
 
         $stmt = $conn->prepare($sql);
         $stmt->bindValue(':user', $user, PDO::PARAM_STR); // เพิ่มการผูกค่าพารามิเตอร์ :user
         $stmt->bindValue(':bookid', $bookid, PDO::PARAM_STR);
         $stmt->bindValue(':pageid', $pageid, PDO::PARAM_STR);
+        if ($pagesub !== '') {
+            $stmt->bindValue(':pagesub', $pagesub, PDO::PARAM_STR);
+        }
         $stmt->execute();
 
         $result = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -95,6 +106,7 @@ try {
             SELECT
                 le.tripitaka91_book,
                 le.tripitaka91_page,
+                le.tripitaka91_page_sub,
                 le.tripitaka91_line,
                 GROUP_CONCAT(DISTINCT le.book_detail_old) AS detail_old,
                 GROUP_CONCAT(DISTINCT le.book_detail_new) AS detail_new,
@@ -115,24 +127,30 @@ try {
             LEFT JOIN
                 log_edit_confirm lec ON le.tripitaka91_book = lec.tripitaka91_book
                 AND le.tripitaka91_page = lec.tripitaka91_page
+                AND le.tripitaka91_page_sub = lec.tripitaka91_page_sub
                 AND le.tripitaka91_line = lec.tripitaka91_line
                 AND lec.tripitaka91_user = :user";
 
             if ($opt == '0'){
-                $sql .= " WHERE 
+                $sql .= " WHERE
                     lec.tripitaka91_user IS NULL
                     AND le.tripitaka91_book = :bookid
                     AND le.tripitaka91_page = :pageid";
             }else{
-                $sql .= " WHERE 
+                $sql .= " WHERE
                     lec.tripitaka91_user IS NOT NULL
                     AND le.tripitaka91_book = :bookid
                     AND le.tripitaka91_page = :pageid";
             }
 
+            if ($pagesub !== '') {
+                $sql .= " AND le.tripitaka91_page_sub = :pagesub";
+            }
+
             $sql .= " GROUP BY
                     le.tripitaka91_book,
                     le.tripitaka91_page,
+                    le.tripitaka91_page_sub,
                     le.tripitaka91_line
                     ORDER BY booksuscess";
 
@@ -140,6 +158,9 @@ try {
         $stmt->bindValue(':user', $user, PDO::PARAM_STR); // เพิ่มการผูกค่าพารามิเตอร์ :user
         $stmt->bindValue(':bookid', $bookid, PDO::PARAM_STR);
         $stmt->bindValue(':pageid', $pageid, PDO::PARAM_STR);
+        if ($pagesub !== '') {
+            $stmt->bindValue(':pagesub', $pagesub, PDO::PARAM_STR);
+        }
         $stmt->execute();
 
         $result = $stmt->fetchAll(PDO::FETCH_ASSOC);

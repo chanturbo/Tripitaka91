@@ -30,6 +30,7 @@ try {
             SELECT
                 le.tripitaka91_book,
                 le.tripitaka91_page,
+                le.tripitaka91_page_sub,
                 le.tripitaka91_line,
                 GROUP_CONCAT(DISTINCT le.book_detail_old) AS detail_old,
                 GROUP_CONCAT(DISTINCT le.book_detail_new) AS detail_new,
@@ -50,6 +51,7 @@ try {
             LEFT JOIN
                 log_edit_confirm lec ON le.tripitaka91_book = lec.tripitaka91_book
                 AND le.tripitaka91_page = lec.tripitaka91_page
+                AND le.tripitaka91_page_sub = lec.tripitaka91_page_sub
                 AND le.tripitaka91_line = lec.tripitaka91_line
                 AND lec.tripitaka91_user = :user";
 
@@ -66,6 +68,7 @@ try {
             $sql .= " GROUP BY
                     le.tripitaka91_book,
                     le.tripitaka91_page,
+                    le.tripitaka91_page_sub,
                     le.tripitaka91_line
                     ORDER BY bookconfirm DESC,le.tripitaka91_book,le.tripitaka91_page
                 LIMIT
@@ -95,6 +98,7 @@ try {
             SELECT
                 le.tripitaka91_book,
                 le.tripitaka91_page,
+                le.tripitaka91_page_sub,
                 le.tripitaka91_line,
                 GROUP_CONCAT(DISTINCT le.book_detail_old) AS detail_old,
                 GROUP_CONCAT(DISTINCT le.book_detail_new) AS detail_new,
@@ -115,20 +119,22 @@ try {
             LEFT JOIN
                 log_edit_confirm lec ON le.tripitaka91_book = lec.tripitaka91_book
                 AND le.tripitaka91_page = lec.tripitaka91_page
+                AND le.tripitaka91_page_sub = lec.tripitaka91_page_sub
                 AND le.tripitaka91_line = lec.tripitaka91_line
                 AND lec.tripitaka91_user = :user";
 
             if ($opt == '0'){
-                $sql .= " WHERE 
+                $sql .= " WHERE
                     lec.tripitaka91_user IS NULL";
             }else{
-                $sql .= " WHERE 
+                $sql .= " WHERE
                     lec.tripitaka91_user IS NOT NULL";
             }
 
             $sql .= " GROUP BY
                     le.tripitaka91_book,
                     le.tripitaka91_page,
+                    le.tripitaka91_page_sub,
                     le.tripitaka91_line
                     ORDER BY booksuscess";
             $sql .= " LIMIT 

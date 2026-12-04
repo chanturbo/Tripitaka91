@@ -56,6 +56,7 @@ try {
         'name' => $displayName !== '' ? $displayName : $user['username'],
         'email' => $user['email'],
         'level_access' => $user['level_access'],
+        'google_sub' => $user['google_sub'],
     ];
 
     echo json_encode(['success' => true, 'message' => 'เข้าสู่ระบบด้วย Google สำเร็จ'], JSON_UNESCAPED_UNICODE);

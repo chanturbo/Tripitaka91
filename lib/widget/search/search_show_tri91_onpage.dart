@@ -365,6 +365,9 @@ class _SearchShowPagesOnPageState extends State<SearchShowPagesOnPage> {
                             textTitleReplace.getPageId(data[index]),
                           ),
                           triBookline: textTitleReplace.getLineId(data[index]),
+                          triBookPageSub: textTitleReplace.getPageSub(
+                            data[index],
+                          ),
                           chkSearch: widget.wordSearch,
                           isMobile: widget.isM,
                           online: widget.online,

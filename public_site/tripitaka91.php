@@ -8,16 +8,16 @@
     <meta name="author" content="">
     <link rel="shortcut icon" href="favicon.png">
     <?php
-    include('tri91_old/include_file/webconfig.php');
+    include('tri91_legacy/include_file/webconfig.php');
     ?>
     <title><?php echo $title; ?></title>
 
     <!-- Bootstrap Core CSS - Uses Bootswatch Flatly Theme: http://bootswatch.com/flatly/ -->
-    <link href="tri91_old/css/bootstrap.min.css" rel="stylesheet">
+    <link href="tri91_legacy/css/bootstrap.min.css" rel="stylesheet">
 
     <!-- Custom CSS -->
-    <link href="tri91_old/css/freelancer.css" rel="stylesheet">
-    <link href="tri91_old/css/tri-font.css" rel="stylesheet">
+    <link href="tri91_legacy/css/freelancer.css" rel="stylesheet">
+    <link href="tri91_legacy/css/tri-font.css" rel="stylesheet">
 
     <!-- เริ่มต้นโหลดหน้าให้ซ่อนเลขบรรทัดไว้ก่อน (ผู้ใช้กดปุ่ม "ซ่อน/แสดง หมายเลขบรรทัด" เพื่อแสดงเอง) -->
     <style>
@@ -53,19 +53,19 @@
     </style>
 
     <!-- Custom CSS -->
-    <link href="tri91_old/css/sb-admin-2.css" rel="stylesheet">
+    <link href="tri91_legacy/css/sb-admin-2.css" rel="stylesheet">
 
-    <link href="tri91_old/js/jquery-ui.min.css" rel="stylesheet">
-    <link href="tri91_old/jBox-master/Source/jBox.css" rel="stylesheet">
-    <script src="tri91_old/js/ie-emulation-modes-warning.js"></script>
+    <link href="tri91_legacy/js/jquery-ui.min.css" rel="stylesheet">
+    <link href="tri91_legacy/jBox-master/Source/jBox.css" rel="stylesheet">
+    <script src="tri91_legacy/js/ie-emulation-modes-warning.js"></script>
 
-    <link rel="stylesheet" href="tri91_old/multiselect/css/bootstrap-multiselect.css" type="text/css">
+    <link rel="stylesheet" href="tri91_legacy/multiselect/css/bootstrap-multiselect.css" type="text/css">
 
     <!-- Custom Fonts -->
-    <link href="tri91_old/font-awesome/css/font-awesome.min.css" rel="stylesheet" type="text/css">
-    <link href="tri91_old/css/Montserrat.css" rel="stylesheet" type="text/css">
-    <link href="tri91_old/css/Lato.css" rel="stylesheet" type="text/css">
-    <link rel="stylesheet" type="text/css" href="tri91_old/css/component-2.css" />
+    <link href="tri91_legacy/font-awesome/css/font-awesome.min.css" rel="stylesheet" type="text/css">
+    <link href="tri91_legacy/css/Montserrat.css" rel="stylesheet" type="text/css">
+    <link href="tri91_legacy/css/Lato.css" rel="stylesheet" type="text/css">
+    <link rel="stylesheet" type="text/css" href="tri91_legacy/css/component-2.css" />
 
     <!-- HTML5 Shim and Respond.js IE8 support of HTML5 elements and media queries -->
     <!-- WARNING: Respond.js doesn't work if you view the page via file:// -->
@@ -92,14 +92,23 @@
 
     // รับค่าจาก $_REQUEST และตรวจสอบการมีอยู่ของข้อมูล
 	$book_id = isset($_REQUEST['book']) && is_numeric($_REQUEST['book']) ? intval($_REQUEST['book']) : 1;
-	$book_pages = isset($_REQUEST['page']) && is_numeric($_REQUEST['page']) ? intval($_REQUEST['page']) : 1;
+	// หน้าบางหน้า (เช่น เล่ม 82 หน้า 18) ในต้นฉบับพิมพ์มีหน้าย่อยแทรกต่อท้าย
+	// ด้วยตัวอักษรไทย (18ก, 18ข, ...) โดยไม่เปลี่ยนเลขหน้าหลัก แยกตัวอักษร
+	// ต่อท้ายนี้ออกมาเป็น $book_pages_sub แทนการ reset เป็นหน้า 1 แบบเดิม
+	// (ซึ่งทำให้ลิงก์อ้างอิงบรรทัดบนหน้าย่อยเหล่านี้ใช้งานไม่ได้เลย)
+	$book_pages_sub = '';
+	if (isset($_REQUEST['page']) && preg_match('/^(\d+)([ก-ฮ]?)$/u', trim($_REQUEST['page']), $page_match)) {
+		$book_pages = max(1, intval($page_match[1]));
+		$book_pages_sub = $page_match[2];
+	} else {
+		$book_pages = 1;
+	}
 	$book_line = isset($_REQUEST['line']) ? trim($_REQUEST['line']) : 0;
 	$keyword = isset($_REQUEST['keyword']) ? $_REQUEST['keyword'] : '';
 	$keyword = urldecode($keyword);
-	
+
 	// ตรวจสอบค่าที่ส่งมาว่าอยู่ในรูปแบบที่เหมาะสม
 	$book_id = max(1, $book_id); // อย่างน้อย book_id ต้องเป็น 1
-	$book_pages = max(1, $book_pages); // อย่างน้อย page ต้องเป็น 1
 	$book_line = is_numeric($book_line) ? intval($book_line) : 0; // บรรทัดต้องเป็นตัวเลข
 
 	// จำนวนบรรทัดแรก
@@ -185,7 +194,7 @@
                         <div class="tri-nav-buttons">
                             <span class="pull-left">
                                 <a
-                                    href='/?book=<?php echo "$book_id"; ?>&page=<?php echo "$book_pages"; ?>&line=<?php echo "$book_line"; ?>'>
+                                    href='/?book=<?php echo "$book_id"; ?>&page=<?php echo "$book_pages$book_pages_sub"; ?>&line=<?php echo "$book_line"; ?>'>
                                     <button id="more-data-all" class="btn btn-success">แสดงรายละเอียดในโหมดเว็บแอพ
                                         ...</button>
                                 </a>
@@ -260,9 +269,9 @@
         </a>
     </div>
     <!-- jQuery -->
-    <script src="tri91_old/js/jquery.js"></script>
-    <script src="tri91_old/js/jquery-ui.min.js"></script>
-    <script src="tri91_old/jBox-master/Source/jBox.min.js"></script>
+    <script src="tri91_legacy/js/jquery.js"></script>
+    <script src="tri91_legacy/js/jquery-ui.min.js"></script>
+    <script src="tri91_legacy/jBox-master/Source/jBox.min.js"></script>
 
 	<script>
 
@@ -275,7 +284,8 @@
 			<?php echo $row_count_first; ?>,
 			"<?php echo addslashes($keyword); ?>",
 			false,
-			false);
+			false,
+			"<?php echo addslashes($book_pages_sub); ?>");
 		// เรียกสถิติการเข้าใช้งานครั้งแรก
 	        updateHitStats();
 	    };
@@ -294,7 +304,7 @@
 	    }
 	    
 	    // ฟังก์ชันหลักในการส่งข้อมูล
-	    function sendData(book_id, book_page, book_line, book_pageMax, row_count_first,keyword,append = false,prepend = false) {
+	    function sendData(book_id, book_page, book_line, book_pageMax, row_count_first,keyword,append = false,prepend = false,book_page_sub = '') {
 		var screen = window.innerWidth <= 650 ? 1 : 0;
 		var screen_width = window.innerWidth;
 		if (append){book_line =0;}
@@ -401,6 +411,7 @@
 		// ส่งข้อมูล
 		var data = "book_id=" + encodeURIComponent(book_id) +
 		    "&book_page=" + encodeURIComponent(book_page) +
+		    "&book_page_sub=" + encodeURIComponent(book_page_sub) +
 		    "&book_line=" + encodeURIComponent(book_line) +
 		    "&screen=" + screen +
 		    "&screen_width=" + encodeURIComponent(screen_width) +
@@ -453,30 +464,30 @@
     </script>
 
     <!-- Bootstrap Core JavaScript -->
-    <script src="tri91_old/js/bootstrap.min.js"></script>
+    <script src="tri91_legacy/js/bootstrap.min.js"></script>
 
-    <script src="tri91_old/js/ie10-viewport-bug-workaround.js"></script>
+    <script src="tri91_legacy/js/ie10-viewport-bug-workaround.js"></script>
 
     <!-- Plugin JavaScript -->
-    <script src="tri91_old/js/jquery.easing.min.js"></script>
-    <script src="tri91_old/js/classie.js"></script>
-    <script src="tri91_old/js/cbpAnimatedHeader.js"></script>
+    <script src="tri91_legacy/js/jquery.easing.min.js"></script>
+    <script src="tri91_legacy/js/classie.js"></script>
+    <script src="tri91_legacy/js/cbpAnimatedHeader.js"></script>
 
-    <script src="tri91_old/js/modernizr.custom.js"></script>
+    <script src="tri91_legacy/js/modernizr.custom.js"></script>
 
     <!-- Contact Form JavaScript -->
-    <script src="tri91_old/js/jqBootstrapValidation.js"></script>
-    <script src="tri91_old/js/contact_me.js"></script>
+    <script src="tri91_legacy/js/jqBootstrapValidation.js"></script>
+    <script src="tri91_legacy/js/contact_me.js"></script>
 
     <!-- Metis Menu Plugin JavaScript -->
-    <script src="tri91_old/js/metisMenu/dist/metisMenu.min.js"></script>
+    <script src="tri91_legacy/js/metisMenu/dist/metisMenu.min.js"></script>
 
 
     <!-- Custom Theme JavaScript -->
-    <script src="tri91_old/js/sb-admin-2.js"></script>
+    <script src="tri91_legacy/js/sb-admin-2.js"></script>
 
     <!-- Custom Theme JavaScript -->
-    <script src="tri91_old/js/freelancer.js"></script>
+    <script src="tri91_legacy/js/freelancer.js"></script>
 
     
     <script>

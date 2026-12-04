@@ -10,6 +10,7 @@ try {
     $bookid = isset($_POST["bookid"]) ? $_POST["bookid"] : '';
     $pageid = isset($_POST["pageid"]) ? $_POST["pageid"] : '';
     $lineid = isset($_POST["lineid"]) ? $_POST["lineid"] : '';
+    $pagesub = isset($_POST["pagesub"]) ? $_POST["pagesub"] : '';
     $token = isset($_POST["token"]) ? $_POST["token"] : '';
 
     $tokenkey = $webconfig->getToken();
@@ -28,18 +29,19 @@ try {
         if ($pageid == '0'){
             $bookid = 0;
             $pageid = 1;
-            $sql = "SELECT book_detail FROM tripitaka91_91book_line 
-                    WHERE book_id = :book_id AND book_pages = :book_pages AND book_lines = :book_lines
+            $sql = "SELECT book_detail FROM tripitaka91_91book_line
+                    WHERE book_id = :book_id AND book_pages = :book_pages AND book_pages_sub = :book_pages_sub AND book_lines = :book_lines
                     ORDER BY book_line";
         } else {
-            $sql = "SELECT book_detail FROM tripitaka91_91book_line 
-                    WHERE book_id = :book_id AND book_pages = :book_pages AND book_lines = :book_lines
+            $sql = "SELECT book_detail FROM tripitaka91_91book_line
+                    WHERE book_id = :book_id AND book_pages = :book_pages AND book_pages_sub = :book_pages_sub AND book_lines = :book_lines
                     ORDER BY book_line";
         }
 
         $stmt = $conn->prepare($sql);
         $stmt->bindValue(':book_id', $bookid, PDO::PARAM_INT);
         $stmt->bindValue(':book_pages', $pageid, PDO::PARAM_INT);
+        $stmt->bindValue(':book_pages_sub', $pagesub, PDO::PARAM_STR);
         $stmt->bindValue(':book_lines', $lineid, PDO::PARAM_INT); // ผูกค่า lineid กับพารามิเตอร์ของ SQL
     }
 

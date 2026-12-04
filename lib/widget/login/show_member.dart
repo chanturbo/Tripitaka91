@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_phoenix/flutter_phoenix.dart';
 import 'package:provider/provider.dart';
+import 'package:tripitaka91/utils/api_connect/google_auth_helper.dart';
 import 'package:tripitaka91/utils/constants/api_constants.dart';
 import 'package:tripitaka91/utils/constants/colors.dart';
 import 'package:tripitaka91/utils/constants/sizes.dart';
@@ -46,22 +48,99 @@ class _MemberDisplayState extends State<MemberDisplay> {
     });
   }
 
-  Future<bool> deleteUser(String username) async {
+  /// ลบบัญชีถาวร — ต้องยืนยันด้วยรหัสผ่านปัจจุบัน หรือ Google ID token สดเสมอ
+  /// (ไม่ใช่แค่ token กลางของแอป) เพราะ token นั้นฝังอยู่ในตัวแอปที่ถอดได้
+  /// ถ้าไม่ตรวจอย่างใดอย่างหนึ่งด้วย ใครก็ตามที่รู้แค่ username ของคนอื่นจะ
+  /// สั่งลบบัญชีคนอื่นได้ทันที บัญชีที่สมัครผ่าน Google ตั้งแต่แรกไม่เคยมี
+  /// รหัสผ่านจริงให้กรอกเลย (ดู google_auth.php ฝั่งเซิร์ฟเวอร์) จึงต้องมีทาง
+  /// ยืนยันด้วย Google ID token แทนได้ ไม่งั้นบัญชีกลุ่มนี้จะลบตัวเองไม่ได้เลย
+  /// คืนข้อความจากเซิร์ฟเวอร์ไว้ด้วย (ไม่ใช่แค่ true/false) เพื่อให้แยกแยะ
+  /// "รหัสผ่านผิด" กับข้อผิดพลาดอื่นๆ ให้ผู้ใช้เห็นได้ชัดเจน
+  Future<(bool success, String message)> _deleteUser(
+    String username, {
+    String? password,
+    String? idToken,
+  }) async {
     final response = await http.post(
       Uri.parse(tURLdeleteUser),
-      body: {'token': tSecretAPIKey, 'username': username},
+      body: {
+        'token': tSecretAPIKey,
+        'username': username,
+        'password': ?password,
+        'id_token': ?idToken,
+      },
     );
 
     if (response.statusCode == 200) {
       var jsonResponse = jsonDecode(utf8.decode(response.bodyBytes));
-      return jsonResponse['success'] == true;
+      return (
+        jsonResponse['success'] == true,
+        (jsonResponse['message'] ?? '').toString(),
+      );
     } else {
-      throw Exception('ลบไม่สำเร็จ: ${response.statusCode}');
+      return (false, 'ลบไม่สำเร็จ: HTTP ${response.statusCode}');
     }
   }
 
+  Future<void> _finishDelete(
+    BuildContext context,
+    bool success,
+    String message,
+  ) async {
+    await showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(success ? 'สำเร็จ' : 'ผิดพลาด'),
+        content: Text(
+          success
+              ? 'ลบบัญชีผู้ใช้สำเร็จ'
+              : (message.isNotEmpty ? message : 'เกิดข้อผิดพลาดในการลบ'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('ตกลง'),
+          ),
+        ],
+      ),
+    );
+
+    if (!success || !context.mounted) return;
+
+    await _logOut();
+    clearUsersList();
+
+    // ปิดหน้าจอหลังจากทำงานเสร็จ
+    if (!context.mounted) return;
+    Phoenix.rebirth(context);
+  }
+
+  /// เรียก _deleteUser แล้วแสดงผลลัพธ์เสมอ ไม่ว่าจะสำเร็จ ผิดพลาดจากเซิร์ฟเวอร์
+  /// หรือเกิด exception ระหว่างเรียก HTTP (เช่น ไม่มีอินเทอร์เน็ต) — เดิมไม่มี
+  /// try/catch ตรงนี้ ทำให้ exception หลุดออกไปแบบไม่มี dialog แจ้งผู้ใช้เลย
+  Future<void> _runDelete(
+    BuildContext context,
+    String username, {
+    String? password,
+    String? idToken,
+  }) async {
+    bool success = false;
+    String message = '';
+    try {
+      (success, message) = await _deleteUser(
+        username,
+        password: password,
+        idToken: idToken,
+      );
+    } catch (e) {
+      message = 'เกิดข้อผิดพลาด: $e';
+    }
+    if (!context.mounted) return;
+    await _finishDelete(context, success, message);
+  }
+
   void _confirmDelete(BuildContext context, String username) {
-    final TextEditingController textController = TextEditingController();
+    final TextEditingController passwordController = TextEditingController();
 
     showDialog(
       context: context,
@@ -70,13 +149,87 @@ class _MemberDisplayState extends State<MemberDisplay> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('คุณต้องการลบบัญชีผู้ใช้งาน "$username" ใช่หรือไม่?'),
+            Text(
+              'คุณต้องการลบบัญชีผู้ใช้งาน "$username" ใช่หรือไม่? '
+              'การลบนี้ถาวรและไม่สามารถย้อนกลับได้',
+            ),
             const SizedBox(height: 16),
             const Text(
-              'พิมพ์คำว่า "delete" เพื่อยืนยัน:',
+              'กรอกรหัสผ่านปัจจุบันเพื่อยืนยัน:',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
-            TextField(controller: textController),
+            TextField(controller: passwordController, obscureText: true),
+            // google_sign_in บนเว็บไม่รองรับ authenticate() แบบ popup นี้
+            // (ต้องใช้ GoogleSignInWebButton + stream แทน) จึงซ่อนทางเลือกนี้
+            // บนเว็บ — บัญชี Google-only บนเว็บยังไม่มีทางลบบัญชีในแอปได้เอง
+            if (!kIsWeb)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () async {
+                    // ไม่ปิด dialog นี้ก่อน — ถ้า Google auth ล้มเหลวหรือถูก
+                    // ยกเลิก ผู้ใช้ควรยังเห็น dialog ยืนยันเดิมอยู่ (พร้อมข้อความ
+                    // แจ้งว่าไม่สำเร็จ) แทนที่จะปิดหายไปแบบไม่มีคำอธิบายใดๆ
+                    final idToken =
+                        await GoogleAuthHelper.signInAndGetIdToken();
+                    if (!ctx.mounted) return;
+                    if (idToken == null) {
+                      await showDialog(
+                        context: ctx,
+                        builder: (context) => AlertDialog(
+                          title: const Text('ไม่สำเร็จ'),
+                          content: const Text(
+                            'ยืนยันด้วย Google ไม่สำเร็จ หรือถูกยกเลิก '
+                            'กรุณาลองใหม่',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('ตกลง'),
+                            ),
+                          ],
+                        ),
+                      );
+                      return;
+                    }
+                    // ยืนยันตัวตนกับ Google สำเร็จแล้ว แต่ก่อนลบจริงต้องให้
+                    // ผู้ใช้กดยืนยันอีกครั้ง (เทียบเท่าขั้นตอนกดปุ่ม "ลบ" ของ
+                    // ทางฝั่งรหัสผ่าน) ไม่ใช่ลบทันทีจาก auth สำเร็จเพียงอย่างเดียว
+                    Navigator.pop(ctx); // ปิด dialog กรอกรหัสผ่าน/เลือก Google
+                    if (!context.mounted) return;
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (context) => AlertDialog(
+                        title: const Text('ยืนยันการลบบัญชีผู้ใช้งาน'),
+                        content: Text(
+                          'คุณต้องการลบบัญชีผู้ใช้งาน "$username" ใช่หรือไม่? '
+                          'การลบนี้ถาวรและไม่สามารถย้อนกลับได้',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.pop(context, false),
+                            child: const Text('ยกเลิก'),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.pop(context, true),
+                            child: const Text(
+                              'ลบ',
+                              style: TextStyle(color: Colors.red),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirmed != true || !context.mounted) return;
+                    await _runDelete(context, username, idToken: idToken);
+                  },
+                  child: const Text(
+                    'สมัครผ่าน Google ไม่มีรหัสผ่าน? ยืนยันด้วย Google แทน',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+              ),
           ],
         ),
         actions: [
@@ -86,72 +239,28 @@ class _MemberDisplayState extends State<MemberDisplay> {
           ),
           TextButton(
             onPressed: () async {
-              if (textController.text.trim().toLowerCase() == 'delete') {
-                Navigator.pop(ctx); // ปิด dialog
-                bool success = await deleteUser(username);
-                if (!context.mounted) return;
-                if (success) {
-                  await showDialog(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                      title: const Text('สำเร็จ'),
-                      content: const Text('ลบบัญชีผู้ใช้สำเร็จ'),
-                      actions: [
-                        TextButton(
-                          onPressed: () {
-                            Navigator.pop(context); // ปิด AlertDialog
-                          },
-                          child: const Text('ตกลง'),
-                        ),
-                      ],
-                    ),
-                  );
-
-                  await _logOut();
-                  clearUsersList();
-
-                  // ปิดหน้าจอหลังจากทำงานเสร็จ
-                  if (!context.mounted) return;
-                  Phoenix.rebirth(context);
-                  /*Navigator.pushReplacement(
-                    context,
-                    MaterialPageRoute(
-                        builder: (context) => const MyApp()), // แทนที่หน้าเดิม
-                  );*/
-                } else {
-                  await showDialog(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                      title: const Text('ผิดพลาด'),
-                      content: const Text('เกิดข้อผิดพลาดในการลบ'),
-                      actions: [
-                        TextButton(
-                          onPressed: () {
-                            Navigator.pop(context);
-                          },
-                          child: const Text('ตกลง'),
-                        ),
-                      ],
-                    ),
-                  );
-                }
-              } else {
+              if (passwordController.text.isEmpty) {
                 await showDialog(
                   context: context,
                   builder: (context) => AlertDialog(
                     title: const Text('คำเตือน'),
-                    content: const Text('กรุณาพิมพ์คำว่า "delete" เพื่อยืนยัน'),
+                    content: const Text('กรุณากรอกรหัสผ่านเพื่อยืนยัน'),
                     actions: [
                       TextButton(
-                        onPressed: () {
-                          Navigator.pop(context);
-                        },
+                        onPressed: () => Navigator.pop(context),
                         child: const Text('ตกลง'),
                       ),
                     ],
                   ),
                 );
+                return;
               }
+              Navigator.pop(ctx); // ปิด dialog
+              await _runDelete(
+                context,
+                username,
+                password: passwordController.text,
+              );
             },
             child: const Text('ลบ', style: TextStyle(color: Colors.red)),
           ),

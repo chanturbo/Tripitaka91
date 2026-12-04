@@ -30,6 +30,7 @@ try {
         SELECT
             d.tripitaka91_book,
             d.tripitaka91_page,
+            d.tripitaka91_page_sub,
             d.tripitaka91_line,
             GROUP_CONCAT(DISTINCT d.tripitaka91_user) AS users,
             GROUP_CONCAT(d.tripitaka91_comment SEPARATOR ' || ') AS comments,
@@ -41,6 +42,7 @@ try {
         LEFT JOIN
             tripitaka91_91book_line bl ON bl.book_id = d.tripitaka91_book
             AND bl.book_pages = d.tripitaka91_page
+            AND bl.book_pages_sub = d.tripitaka91_page_sub
             AND bl.book_lines = d.tripitaka91_line";
 
     if ($opt == '0') {
@@ -50,7 +52,7 @@ try {
     }
 
     $sql .= " GROUP BY
-            d.tripitaka91_book, d.tripitaka91_page, d.tripitaka91_line
+            d.tripitaka91_book, d.tripitaka91_page, d.tripitaka91_page_sub, d.tripitaka91_line
             ORDER BY MAX(d.tripitaka91_dateadd) DESC
             LIMIT :limit OFFSET :offset";
 

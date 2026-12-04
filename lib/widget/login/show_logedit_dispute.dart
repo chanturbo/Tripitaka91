@@ -154,6 +154,7 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
     String bookid,
     String bookpage,
     String bookline,
+    String pagesub,
     String action,
   ) async {
     final username = context.read<UserProvider>().user?.username ?? 'guest';
@@ -164,6 +165,7 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
         'username': username,
         'bookid': bookid,
         'bookpage': bookpage,
+        'pagesub': pagesub,
         'bookline': bookline,
         'action': action,
       },
@@ -226,6 +228,7 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
     final bookid = '${record['tripitaka91_book']}';
     final bookpage = '${record['tripitaka91_page']}';
     final bookline = '${record['tripitaka91_line']}';
+    final pagesub = '${record['tripitaka91_page_sub'] ?? ''}';
 
     if (opt != '0') return const SizedBox.shrink();
 
@@ -242,7 +245,13 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
               'ย้อนกลับข้อมูลเป็นก่อนแก้ไข?',
             );
             if (confirm == true) {
-              await _fetchResolveDispute(bookid, bookpage, bookline, 'revert');
+              await _fetchResolveDispute(
+                bookid,
+                bookpage,
+                bookline,
+                pagesub,
+                'revert',
+              );
             }
           },
         ),
@@ -256,7 +265,13 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
               'ปฏิเสธข้อโต้แย้งนี้?',
             );
             if (confirm == true) {
-              await _fetchResolveDispute(bookid, bookpage, bookline, 'reject');
+              await _fetchResolveDispute(
+                bookid,
+                bookpage,
+                bookline,
+                pagesub,
+                'reject',
+              );
             }
           },
         ),
@@ -346,6 +361,7 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
     final bookid = '${record['tripitaka91_book']}';
     final bookpage = '${record['tripitaka91_page']}';
     final bookline = '${record['tripitaka91_line']}';
+    final pagesub = '${record['tripitaka91_page_sub'] ?? ''}';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
@@ -408,7 +424,13 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
                       : 'ปฏิเสธข้อโต้แย้งนี้?',
                 );
                 if (confirm == true) {
-                  await _fetchResolveDispute(bookid, bookpage, bookline, value);
+                  await _fetchResolveDispute(
+                    bookid,
+                    bookpage,
+                    bookline,
+                    pagesub,
+                    value,
+                  );
                 }
               },
             ),

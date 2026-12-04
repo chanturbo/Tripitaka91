@@ -13,6 +13,7 @@ try {
     $bookid = isset($_POST["bookid"]) ? $_POST["bookid"] : '';
     $bookpage = isset($_POST["bookpage"]) ? $_POST["bookpage"] : '';
     $bookline = isset($_POST["bookline"]) ? $_POST["bookline"] : '';
+    $pagesub = isset($_POST["pagesub"]) ? $_POST["pagesub"] : '';
     $comment = isset($_POST["comment"]) ? $_POST["comment"] : '';
 
     $tokenkey = $webconfig->getToken();
@@ -38,10 +39,11 @@ try {
 
     // ต้องเป็นรายการที่ถูกแก้ไขแล้วเท่านั้นจึงจะแจ้งข้อโต้แย้งได้
     $sql_check = "SELECT MAX(book_suscess) AS booksuscess FROM log_edit
-        WHERE tripitaka91_book = :bookid AND tripitaka91_page = :bookpage AND tripitaka91_line = :bookline";
+        WHERE tripitaka91_book = :bookid AND tripitaka91_page = :bookpage AND tripitaka91_page_sub = :pagesub AND tripitaka91_line = :bookline";
     $stmt_check = $conn->prepare($sql_check);
     $stmt_check->bindParam(':bookid', $bookid, PDO::PARAM_INT);
     $stmt_check->bindParam(':bookpage', $bookpage, PDO::PARAM_INT);
+    $stmt_check->bindParam(':pagesub', $pagesub, PDO::PARAM_STR);
     $stmt_check->bindParam(':bookline', $bookline, PDO::PARAM_INT);
     $stmt_check->execute();
     $checkResult = $stmt_check->fetch(PDO::FETCH_ASSOC);
@@ -57,11 +59,12 @@ try {
 
     // กันแจ้งซ้ำขณะที่ยังรอการตรวจสอบจากคนเดิม
     $sql_dup = "SELECT id FROM log_edit_dispute
-        WHERE tripitaka91_book = :bookid AND tripitaka91_page = :bookpage AND tripitaka91_line = :bookline
+        WHERE tripitaka91_book = :bookid AND tripitaka91_page = :bookpage AND tripitaka91_page_sub = :pagesub AND tripitaka91_line = :bookline
         AND tripitaka91_user = :username AND status = 0";
     $stmt_dup = $conn->prepare($sql_dup);
     $stmt_dup->bindParam(':bookid', $bookid, PDO::PARAM_INT);
     $stmt_dup->bindParam(':bookpage', $bookpage, PDO::PARAM_INT);
+    $stmt_dup->bindParam(':pagesub', $pagesub, PDO::PARAM_STR);
     $stmt_dup->bindParam(':bookline', $bookline, PDO::PARAM_INT);
     $stmt_dup->bindParam(':username', $username, PDO::PARAM_STR);
     $stmt_dup->execute();
@@ -78,11 +81,12 @@ try {
     $client_ip = isset($_SERVER['HTTP_X_FORWARDED_FOR']) ? $_SERVER['HTTP_X_FORWARDED_FOR'] : '';
 
     $sql_insert = "INSERT INTO log_edit_dispute
-        (tripitaka91_book, tripitaka91_page, tripitaka91_line, tripitaka91_user, tripitaka91_comment, tripitaka91_ip)
-        VALUES (:bookid, :bookpage, :bookline, :username, :comment, :ip)";
+        (tripitaka91_book, tripitaka91_page, tripitaka91_page_sub, tripitaka91_line, tripitaka91_user, tripitaka91_comment, tripitaka91_ip)
+        VALUES (:bookid, :bookpage, :pagesub, :bookline, :username, :comment, :ip)";
     $stmt_insert = $conn->prepare($sql_insert);
     $stmt_insert->bindParam(':bookid', $bookid, PDO::PARAM_INT);
     $stmt_insert->bindParam(':bookpage', $bookpage, PDO::PARAM_INT);
+    $stmt_insert->bindParam(':pagesub', $pagesub, PDO::PARAM_STR);
     $stmt_insert->bindParam(':bookline', $bookline, PDO::PARAM_INT);
     $stmt_insert->bindParam(':username', $username, PDO::PARAM_STR);
     $stmt_insert->bindParam(':comment', $comment, PDO::PARAM_STR);

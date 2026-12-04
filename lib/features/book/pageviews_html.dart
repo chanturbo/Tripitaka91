@@ -73,18 +73,30 @@ class Tri91PageViewHtml extends StatefulWidget {
   final String triBookid;
   final int triPageid;
   final String triBookline;
+  // ตัวอักษรหน้าย่อย (ถ้ามี) ของบรรทัดที่ navigate เข้ามา — ว่างเปล่าสำหรับ
+  // หน้าปกติทั่วไป ใช้เฉพาะหน้าที่มีหน้าย่อยซ้อนกัน (เช่น เล่ม 82 หน้า 18)
+  // เพื่อให้ไฮไลต์บรรทัด/ลิงก์แชร์ตรงกับบรรทัดจริงที่ตั้งใจเปิด
+  final String triBookPageSub;
   final String chkSearch;
   final bool isMobile;
   final bool online;
+  // เปิดใช้งานเฉพาะตอนเข้ามาจากสารบัญหัวข้อธรรมของเล่มนั้นโดยตรง
+  // (show_title_list.dart) เท่านั้น เพราะการไล่หาการ์ดที่ตรงกันเพื่อเน้นสี/
+  // เลื่อนจอมีต้นทุนด้านเวลาในการประมวลผล ถ้าเปิดไว้ทุกทางเข้า (ผลค้นหา/สุ่ม
+  // หัวข้อ/ฯลฯ) จะไป delay การแสดงผลโดยไม่จำเป็น เพราะทางเข้าอื่นมักไม่ตรงกับ
+  // หัวข้อในสารบัญเป๊ะอยู่แล้ว
+  final bool highlightCurrentTopic;
 
   const Tri91PageViewHtml({
     super.key,
     required this.triBookid,
     required this.triPageid,
     required this.triBookline,
+    this.triBookPageSub = '',
     required this.chkSearch,
     required this.isMobile,
     required this.online,
+    this.highlightCurrentTopic = false,
   });
 
   @override
@@ -111,10 +123,19 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
   late bool online = widget.online;
   late int bookLine = 1;
   late String bookTitleTri91 = '';
-  late int tribookline = 0;
+  // เดิมเริ่มที่ 0 แล้วค่อยได้ค่าจริงทีหลังตอน getBookTri91All() (async) เสร็จ
+  // ทำให้ชนกับ getDataTitle() (async แยกกันคนละตัว) — ถ้า getDataTitle() เสร็จ
+  // ก่อน การคำนวณการ์ดที่ต้องเน้น/เลื่อนจอจะใช้ tribookline=0 ที่ยังไม่ใช่ค่า
+  // จริง ทำให้บางครั้งเลื่อนไปผิดตำแหน่ง จึง parse จาก widget.triBookline ตรงๆ
+  // ให้ถูกต้องตั้งแต่เริ่มแรกเลย ไม่ต้องรอ async ใดๆ
+  late int tribookline = int.tryParse(widget.triBookline) ?? 0;
+  late String tribookpagesub = widget.triBookPageSub;
   late String txtShowEmpty = 'โหลดข้อมูล...';
   final ScrollController _scrollControllerListTitle = ScrollController();
   final ScrollController _scrollController = ScrollController();
+  // ติดไว้กับการ์ดหัวข้อที่ถูกเลือก/เน้นเพียงใบเดียว (ใบแรกที่ตรงเงื่อนไข)
+  // เพื่อเลื่อนแผงสารบัญไปหาโดยอัตโนมัติถ้าการ์ดนั้นยังไม่อยู่ในจอ
+  final GlobalKey _highlightedCardKey = GlobalKey();
 
   List<String> currentPlaylist = [];
   AudioPlayerManager audioPlayerManager = AudioPlayerManager();
@@ -143,6 +164,12 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
   final volumeHelper = VolumeHelper();
   double _fontSize = 24;
   bool _showLeftPanel = true;
+  // ความกว้างแผงสารบัญ ปรับได้โดยลากที่แถบปุ่ม toggle (ยังไม่ปล่อยเมาส์ก็ลาก
+  // ย่อ/ขยายได้ทันที) แยกค่าจอแท็บเล็ต/จอกว้าง เพราะค่าเริ่มต้นต่างกัน
+  static const double _minLeftPanelWidth = 150.0;
+  static const double _maxLeftPanelWidth = 600.0;
+  double _leftPanelWidthTablet = 250.0;
+  double _leftPanelWidthDesktop = 350.0;
   double scrollBookSearchIndexs1 = -1;
   String bgColor = '#ffffff';
   String fontColor = '#475859';
@@ -179,12 +206,24 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
       _showLeftPanel = prefs.getBool('showLeftPanel') ?? true;
+      _leftPanelWidthTablet =
+          prefs.getDouble('leftPanelWidthTablet') ?? _leftPanelWidthTablet;
+      _leftPanelWidthDesktop =
+          prefs.getDouble('leftPanelWidthDesktop') ?? _leftPanelWidthDesktop;
     });
   }
 
   Future<void> _saveShowLeftPanel() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('showLeftPanel', _showLeftPanel);
+  }
+
+  Future<void> _saveLeftPanelWidth(bool isTablet) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(
+      isTablet ? 'leftPanelWidthTablet' : 'leftPanelWidthDesktop',
+      isTablet ? _leftPanelWidthTablet : _leftPanelWidthDesktop,
+    );
   }
 
   void _scrollToSelectedIndex1() {
@@ -197,6 +236,124 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
           curve: Curves.easeInOut,
         );
       }
+    });
+  }
+
+  /// ดัชนีของหัวข้อแรกใน randTitle ที่ตรงกับหัวข้อที่กำลังเปิดอยู่ ใช้ logic
+  /// เดียวกับที่ titleCardSub ใช้เน้นสีการ์ด (ตรงบรรทัดเป๊ะๆ ก่อน ถ้าไม่มีเลย
+  /// ค่อย fallback ไปหาแค่หน้าเดียวกัน) แต่คืนแค่ "ใบแรก" ใบเดียวเพื่อใช้เป็น
+  /// เป้าหมายเลื่อนจอ ป้องกันไม่ให้มี GlobalKey ซ้ำกันตอนหลายการ์ดถูกเน้นพร้อมกัน
+  /// หา "หัวข้อที่กำลังอ่านอยู่จริง" เพียงหัวข้อเดียว เพื่อใช้ทั้งเน้นสีการ์ด
+  /// และเป็นเป้าหมายเลื่อนจอ (รวมสอง concept เป็นอันเดียวกัน กันไม่ให้ logic
+  /// สองจุดเพี้ยนไม่ตรงกันเหมือนที่เคยเกิดมาก่อน) ไล่ตรวจตามลำดับความแม่นยำ:
+  /// 1) ตรงเป๊ะทั้งหน้า/บรรทัด/หน้าย่อย (กรณีมาจากการแตะหัวข้อในสารบัญโดยตรง)
+  /// 2) ไม่ตรงบรรทัด แต่มีหัวข้ออื่นอยู่หน้าเดียวกัน
+  /// 3) ไม่มีหัวข้อใดอยู่หน้านี้เป๊ะๆ เลย (เช่น มาจากผลค้นหา/หัวข้อสุ่มที่ชี้ไป
+  ///    หน้ากลางเนื้อหา ไม่ใช่หน้าแรกของหัวข้อ) จึงหาหัวข้อล่าสุดที่เริ่มก่อน
+  ///    หรือเท่ากับหน้านี้แทน เพราะนั่นคือหัวข้อที่ "ครอบคลุม" เนื้อหาหน้านี้จริง
+  // เก็บผลลัพธ์ไว้เป็นค่าคงที่ต่อการเปลี่ยนแปลงหนึ่งครั้ง (ไม่ใช่ getter ที่ไล่
+  // สแกนใหม่ทุกครั้งที่ถูกอ่าน) เพราะแต่ละ itemBuilder ของ ListView.builder ทั้ง
+  // 3 จุดอ่านค่านี้ต่อการ์ดหนึ่งใบ ถ้าเป็น getter ที่สแกนทุกครั้ง การ์ด N ใบจะ
+  // กลายเป็นสแกน O(n) ซ้ำ N รอบ (O(n²)) ทำให้หน้าจอหน่วง ต้องเรียก
+  // _updateHighlightedIndexCache() เองทุกครั้งที่ pageids/tribookline/randTitle
+  // เปลี่ยน แล้วค่อย setState
+  int _highlightedIndexCache = -1;
+
+  void _updateHighlightedIndexCache() {
+    _highlightedIndexCache = _computeHighlightedTitleIndex();
+  }
+
+  /// หา "หัวข้อที่กำลังอ่านอยู่จริง" เพียงหัวข้อเดียว เพื่อใช้ทั้งเน้นสีการ์ด
+  /// และเป็นเป้าหมายเลื่อนจอ (รวมสอง concept เป็นอันเดียวกัน กันไม่ให้ logic
+  /// สองจุดเพี้ยนไม่ตรงกันเหมือนที่เคยเกิดมาก่อน) ไล่ตรวจตามลำดับความแม่นยำ:
+  /// 1) ตรงเป๊ะทั้งหน้า/บรรทัด/หน้าย่อย (กรณีมาจากการแตะหัวข้อในสารบัญโดยตรง)
+  /// 2) ไม่ตรงบรรทัด แต่มีหัวข้ออื่นอยู่หน้าเดียวกัน
+  /// 3) ไม่มีหัวข้อใดอยู่หน้านี้เป๊ะๆ เลย (เช่น มาจากผลค้นหา/หัวข้อสุ่มที่ชี้ไป
+  ///    หน้ากลางเนื้อหา ไม่ใช่หน้าแรกของหัวข้อ) จึงหาหัวข้อล่าสุดที่เริ่มก่อน
+  ///    หรือเท่ากับหน้านี้แทน เพราะนั่นคือหัวข้อที่ "ครอบคลุม" เนื้อหาหน้านี้จริง
+  ///
+  /// เปิดใช้เฉพาะตอน widget.highlightCurrentTopic เป็นจริงเท่านั้น (เข้ามาจาก
+  /// สารบัญของเล่มนั้นโดยตรง) ทางเข้าอื่น (ผลค้นหา/สุ่มหัวข้อ) ข้ามการสแกนนี้
+  /// ไปเลยเพื่อไม่ให้ delay การแสดงผลโดยไม่จำเป็น เพราะมักไม่ตรงกับหัวข้อในสารบัญ
+  /// เป๊ะอยู่แล้ว
+  int _computeHighlightedTitleIndex() {
+    if (!widget.highlightCurrentTopic || randTitle.isEmpty) return -1;
+
+    for (int i = 0; i < randTitle.length; i++) {
+      final t = randTitle[i];
+      final titlePageSub = textTitleReplace.getPageSubFromTitle(
+        t.tripitaka91Title,
+        t.tripitaka91Book.toString(),
+        t.tripitaka91Page.toString(),
+      );
+      if (t.tripitaka91Page == pageids &&
+          t.tripitaka91Line == tribookline &&
+          titlePageSub == tribookpagesub) {
+        return i;
+      }
+    }
+
+    final int samePageIndex = randTitle.indexWhere(
+      (t) => t.tripitaka91Page == pageids,
+    );
+    if (samePageIndex != -1) return samePageIndex;
+
+    int bestIndex = -1;
+    int bestPage = -1;
+    for (int i = 0; i < randTitle.length; i++) {
+      final int page = randTitle[i].tripitaka91Page;
+      if (page <= pageids && page > bestPage) {
+        bestPage = page;
+        bestIndex = i;
+      }
+    }
+    return bestIndex;
+  }
+
+  /// เลื่อนแผงสารบัญไปหาการ์ดที่ถูกเน้นโดยอัตโนมัติ ถ้ายังไม่อยู่ในจอ เรียกหลัง
+  /// เฟรมแรกที่วาดเสร็จ (ต้องรอ layout ของ ListView ก่อนถึงจะหาตำแหน่งได้)
+  /// เรียก _updateHighlightedIndexCache() เองก่อนเสมอ
+  void _scrollToHighlightedCardIfNeeded() {
+    if (!widget.highlightCurrentTopic) return;
+    final int index = _highlightedIndexCache;
+    if (index == -1) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _highlightedCardKey.currentContext;
+      if (ctx != null) {
+        // การ์ดเป้าหมายถูกสร้างแล้ว (อยู่ในจอหรือใกล้พอ) เลื่อนไปหาตรงๆ ได้เลย
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeInOut,
+          alignment: 0.3,
+        );
+        return;
+      }
+
+      // ListView.builder ยังไม่สร้างการ์ดเป้าหมาย (index อยู่ไกลเกินจอ+cache
+      // จึงยังไม่ถูก build เลย ensureVisible หา context ไม่เจอ) จึงประมาณ
+      // ตำแหน่งเลื่อนคร่าวๆ จาก index ก่อน แล้วค่อยปรับให้พอดีอีกทีในเฟรมถัดไป
+      // ที่การ์ดเป้าหมายถูกสร้างขึ้นมาจริงแล้วจากการเลื่อนครั้งแรก
+      if (!_scrollControllerListTitle.hasClients) return;
+      const double estimatedItemHeight = 110.0;
+      final double estimatedOffset = (index * estimatedItemHeight).clamp(
+        0.0,
+        _scrollControllerListTitle.position.maxScrollExtent,
+      );
+      _scrollControllerListTitle.jumpTo(estimatedOffset);
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx2 = _highlightedCardKey.currentContext;
+        if (ctx2 != null) {
+          Scrollable.ensureVisible(
+            ctx2,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeInOut,
+            alignment: 0.3,
+          );
+        }
+      });
     });
   }
 
@@ -368,7 +525,13 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
           _currentSliderValue = widget.triPageid.toDouble();
           pageChanged = widget.triPageid;
           tribookline = int.parse(widget.triBookline);
+          _updateHighlightedIndexCache();
         });
+        // getDataTitle() กับ getBookTri91All() เป็น async แยกกันคนละตัว ไม่รู้
+        // ว่าใครเสร็จก่อน — ถ้า getDataTitle() เสร็จก่อน ตอนนั้น tribookline
+        // ยังเป็นค่าเริ่มต้น (0) อยู่ ทำให้เลื่อนไปผิดที่/ไม่เลื่อนเลย จึงต้อง
+        // เรียกซ้ำอีกครั้งที่นี่ หลัง tribookline ได้ค่าจริงแล้ว
+        _scrollToHighlightedCardIfNeeded();
       }
     } catch (e) {
       // ignore: avoid_print
@@ -391,7 +554,9 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
         setState(() {
           bookid = randTitle[0].tripitaka91Book;
           numRecord = randTitle.length;
+          _updateHighlightedIndexCache();
         });
+        _scrollToHighlightedCardIfNeeded();
       } else {
         setState(() {
           bookid = int.parse(widget.triBookid);
@@ -717,7 +882,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                             : randTitle[index].tripitaka91Code,
                         randTitle.isEmpty ? 0 : randTitle[index].tripitaka91No,
                         isM,
-                        index,
+                        index == _highlightedIndexCache,
                       );
                     },
                   ),
@@ -827,12 +992,15 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
         InkWell(
           onTap: () async {
             String tmpLine = '1';
+            String tmpPageSub = '';
             if (pageChanged == pageids) {
               tmpLine = tribookline.toString();
+              tmpPageSub = tribookpagesub;
             }
             await Clipboard.setData(
               ClipboardData(
-                text: '$tURLmain${widget.triBookid}-$pageChanged-$tmpLine.htm',
+                text:
+                    '$tURLmain${widget.triBookid}-$pageChanged$tmpPageSub-$tmpLine.htm',
               ),
             );
             // ignore: use_build_context_synchronously
@@ -848,12 +1016,15 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
         InkWell(
           onTap: () async {
             String tmpLine = '1';
+            String tmpPageSub = '';
             if (pageChanged == pageids) {
               tmpLine = tribookline.toString();
+              tmpPageSub = tribookpagesub;
             }
             await SharePlus.instance.share(
               ShareParams(
-                text: '$tURLmain${widget.triBookid}-$pageChanged-$tmpLine.htm',
+                text:
+                    '$tURLmain${widget.triBookid}-$pageChanged$tmpPageSub-$tmpLine.htm',
                 subject: 'พระไตรปิฎก',
               ),
             );
@@ -913,6 +1084,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                               child: ShowCorrectSaveWithPage(
                                 bookid: widget.triBookid,
                                 pageid: pageChanged.toString(),
+                                pagesub: tribookpagesub,
                               ),
                             ),
                             actions: [
@@ -985,48 +1157,75 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
 
   // ปุ่ม toggle ซ่อน/แสดงสารบัญ ระหว่างแผงสารบัญกับเนื้อหา ใช้ร่วมกันทั้ง
   // buildBodyTablet() และ buildBody() (เดิมโค้ดซ้ำกันทั้งสองที่)
-  Widget _buildPanelToggle() {
+  // ลากที่แถบนี้ (ระหว่างที่ยังไม่ปล่อยเมาส์) เพื่อย่อ/ขยายความกว้างแผงสารบัญได้ด้วย
+  Widget _buildPanelToggle({required bool isTablet}) {
     final lineColor = adaptiveBorderColor(context).withValues(alpha: 0.25);
-    return Container(
-      width: 25,
-      color: adaptiveSurfaceColor(context),
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(width: 1, height: 100, color: lineColor),
-            const SizedBox(height: 6),
-            Tooltip(
-              message: _showLeftPanel ? 'ซ่อนสารบัญ' : 'แสดงสารบัญ',
-              child: Material(
-                color: TColors.primary1,
-                shape: const CircleBorder(),
-                elevation: 3,
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () async {
-                    setState(() {
-                      _showLeftPanel = !_showLeftPanel;
-                    });
-                    await _saveShowLeftPanel();
-                    _scrollToSelectedIndex1();
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.all(6),
-                    child: Icon(
-                      _showLeftPanel
-                          ? Icons.arrow_back_ios_new
-                          : Icons.arrow_forward_ios,
-                      size: 14,
-                      color: TColors.white,
+    return MouseRegion(
+      cursor: _showLeftPanel
+          ? SystemMouseCursors.resizeColumn
+          : MouseCursor.defer,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragUpdate: !_showLeftPanel
+            ? null
+            : (details) {
+                setState(() {
+                  if (isTablet) {
+                    _leftPanelWidthTablet = (_leftPanelWidthTablet +
+                            details.delta.dx)
+                        .clamp(_minLeftPanelWidth, _maxLeftPanelWidth);
+                  } else {
+                    _leftPanelWidthDesktop = (_leftPanelWidthDesktop +
+                            details.delta.dx)
+                        .clamp(_minLeftPanelWidth, _maxLeftPanelWidth);
+                  }
+                });
+              },
+        onHorizontalDragEnd: !_showLeftPanel
+            ? null
+            : (_) => _saveLeftPanelWidth(isTablet),
+        child: Container(
+          width: 25,
+          color: adaptiveSurfaceColor(context),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(width: 1, height: 100, color: lineColor),
+                const SizedBox(height: 6),
+                Tooltip(
+                  message: _showLeftPanel ? 'ซ่อนสารบัญ' : 'แสดงสารบัญ',
+                  child: Material(
+                    color: TColors.primary1,
+                    shape: const CircleBorder(),
+                    elevation: 3,
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () async {
+                        setState(() {
+                          _showLeftPanel = !_showLeftPanel;
+                        });
+                        await _saveShowLeftPanel();
+                        _scrollToSelectedIndex1();
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Icon(
+                          _showLeftPanel
+                              ? Icons.arrow_back_ios_new
+                              : Icons.arrow_forward_ios,
+                          size: 14,
+                          color: TColors.white,
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
+                const SizedBox(height: 6),
+                Container(width: 1, height: 100, color: lineColor),
+              ],
             ),
-            const SizedBox(height: 6),
-            Container(width: 1, height: 100, color: lineColor),
-          ],
+          ),
         ),
       ),
     );
@@ -1039,12 +1238,12 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
           (numRecord == 0)
               ? Container(
                   alignment: Alignment.topCenter,
-                  width: 250.0,
+                  width: _leftPanelWidthTablet,
                   color: hexToColor(bgColor),
                   child: Text(txtShowEmpty),
                 )
               : Container(
-                  width: 250.0,
+                  width: _leftPanelWidthTablet,
                   color: hexToColor(bgColor),
                   child: ListView.builder(
                     controller: _scrollControllerListTitle,
@@ -1077,12 +1276,12 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                             : randTitle[index].tripitaka91Code,
                         randTitle.isEmpty ? 0 : randTitle[index].tripitaka91No,
                         false,
-                        index,
+                        index == _highlightedIndexCache,
                       );
                     },
                   ),
                 ),
-        _buildPanelToggle(),
+        _buildPanelToggle(isTablet: true),
         pageview(false, true),
       ],
     );
@@ -1095,12 +1294,12 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
           (numRecord == 0)
               ? Container(
                   alignment: Alignment.topCenter,
-                  width: 350.0,
+                  width: _leftPanelWidthDesktop,
                   color: hexToColor(bgColor),
                   child: Text(txtShowEmpty),
                 )
               : Container(
-                  width: 350.0,
+                  width: _leftPanelWidthDesktop,
                   color: hexToColor(bgColor),
                   child: ListView.builder(
                     controller: _scrollControllerListTitle,
@@ -1133,12 +1332,12 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                             : randTitle[index].tripitaka91Code,
                         randTitle.isEmpty ? 0 : randTitle[index].tripitaka91No,
                         false,
-                        index,
+                        index == _highlightedIndexCache,
                       );
                     },
                   ),
                 ),
-        _buildPanelToggle(),
+        _buildPanelToggle(isTablet: false),
         pageview(false, false),
       ],
     );
@@ -1427,7 +1626,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
     double noTitleCate,
     int noTitle,
     bool isMobile,
-    int index,
+    bool isScrollTarget,
   ) {
     String wordHilight = widget.chkSearch;
     RegExp regex = RegExp(r'\s+');
@@ -1442,26 +1641,32 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
     // ใช้ UserProvider แทน field users เดิม เพื่อให้ปุ่มแก้ไขอัปเดตทันทีหลัง login
     final users = context.watch<UserProvider>().user;
 
-    // สลับสีการ์ดระหว่างแถวคู่/คี่ เหมือนตารางบนหน้าเว็บ โดยผสมสีขาว/ดำบางๆ
-    // เข้ากับสีพื้นหลังที่ผู้ใช้เลือกไว้ (hexToColor(bgColor)) แทนที่จะใช้สีตายตัว
-    // เพื่อให้ยังเข้ากับธีมการอ่านทั้ง 4 แบบ (ขาว/ครีม/เทาเข้ม/ดำ)
+    // เน้นเฉพาะการ์ดของหัวข้อที่กำลังอ่านอยู่จริงเพียงใบเดียว — ตัดสินใจจาก
+    // _highlightedTitleIndex (ตัวเดียวกับที่ใช้เลือกเป้าหมายเลื่อนจอ) ที่ผู้
+    // เรียกส่งเข้ามาเป็น isScrollTarget แล้ว ไม่คำนวณซ้ำที่นี่ เพื่อไม่ให้สอง
+    // จุดเพี้ยนไม่ตรงกันเหมือนที่เคยเกิดมาก่อน
     final Color baseCardColor = hexToColor(bgColor);
-    final bool isDarkCardBg =
-        ThemeData.estimateBrightnessForColor(baseCardColor) == Brightness.dark;
-    final Color cardColor = index.isEven
-        ? baseCardColor
-        : Color.alphaBlend(
-            (isDarkCardBg ? Colors.white : Colors.black).withValues(
-              alpha: 0.06,
-            ),
+    final Color cardColor = isScrollTarget
+        ? Color.alphaBlend(
+            TColors.buttonPrimary.withValues(alpha: 0.10),
             baseCardColor,
-          );
+          )
+        : baseCardColor;
 
-    return ClipRRect(
+    final Widget card = ClipRRect(
       borderRadius: BorderRadius.circular(10.0),
       child: Card(
         margin: const EdgeInsets.all(5),
         color: cardColor,
+        shape: isScrollTarget
+            ? RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10.0),
+                side: const BorderSide(
+                  color: TColors.buttonPrimary,
+                  width: 1.5,
+                ),
+              )
+            : null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.start,
@@ -1474,6 +1679,10 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                   audioPlayerManagerTitle.stop();
                   currentPlaylist.clear();
                   tribookline = int.parse(bookLine);
+                  // รายการหัวข้อ/ผลค้นหาที่ใช้ navigate มาที่นี่ยังไม่มีข้อมูล
+                  // หน้าย่อย จึงล้างค่าเดิมทิ้งเสมอ ป้องกันไม่ให้ค่าหน้าย่อย
+                  // จากการเปิดหน้าก่อนหน้าหลงเหลือมาเทียบผิดกับหน้าปัจจุบัน
+                  tribookpagesub = '';
                   pageids = pageId;
                   pageChanged = pageId.toInt();
                   pageController.animateToPage(
@@ -1485,6 +1694,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                   triBookLineRead = tribookline;
                   chkTimer2 = true;
                   scrollBookSearchIndexs1 = _scrollControllerListTitle.offset;
+                  _updateHighlightedIndexCache();
                 });
               },
               title: (mark == 'FALSE')
@@ -1624,6 +1834,10 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
         ),
       ),
     );
+
+    return isScrollTarget
+        ? KeyedSubtree(key: _highlightedCardKey, child: card)
+        : card;
   }
 
   void chkLoginStatus(BuildContext context) {
@@ -1705,7 +1919,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                                     }
                                     triBookLineRead = 1;
                                     filename =
-                                        '${bookTri91[0].bookId}-${bookTri91[0].bookPages}-1';
+                                        '${bookTri91[0].bookId}-${bookTri91[0].bookPages}$tribookpagesub-1';
 
                                     for (var book in bookTri91) {
                                       if (book.bookLines != 0) {
@@ -1717,7 +1931,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                                                 .replaceAll('.', '');
                                             txtDetail += modifiedBookDetail;
                                             filename =
-                                                '${bookTri91[0].bookId}-${bookTri91[0].bookPages}-$tribookline';
+                                                '${bookTri91[0].bookId}-${bookTri91[0].bookPages}$tribookpagesub-$tribookline';
                                           }
                                         } else {
                                           String modifiedBookDetail = book
@@ -1759,7 +1973,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                                     }
                                     triBookLineRead = 1;
                                     filename =
-                                        '${bookTri91[0].bookId}-${bookTri91[0].bookPages}-1';
+                                        '${bookTri91[0].bookId}-${bookTri91[0].bookPages}$tribookpagesub-1';
 
                                     for (var book in bookTri91) {
                                       if (book.bookLines != 0) {
@@ -1772,7 +1986,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                                             txtDetail += modifiedBookDetail;
                                             triBookLineRead = tribookline;
                                             filename =
-                                                '${bookTri91[0].bookId}-${bookTri91[0].bookPages}-$tribookline';
+                                                '${bookTri91[0].bookId}-${bookTri91[0].bookPages}$tribookpagesub-$tribookline';
                                           }
                                         } else {
                                           String modifiedBookDetail = book
@@ -2544,7 +2758,8 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
             // _appendTextWithFootnotes ด้านล่างแปลงเป็นตัวเลขยกขึ้นจริงทีหลัง
 
             final bool isTriLineMatch =
-                snapshot.data?[i].bookLines == (triLine);
+                snapshot.data?[i].bookLines == (triLine) &&
+                snapshot.data?[i].bookPagesSub == tribookpagesub;
             final bool isSavedPageView = int.parse(pageShow) == pageids;
             final bool applyCurrentLineBg = isSavedPageView && isTriLineMatch;
 
@@ -2588,7 +2803,8 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
             String lineOld = '';
             String lineNew = '';
             for (Logedit log in result) {
-              if (log.tripitaka91Line == snapshot.data?[i].bookLines) {
+              if (log.tripitaka91Line == snapshot.data?[i].bookLines &&
+                  log.tripitaka91PageSub == snapshot.data?[i].bookPagesSub) {
                 String nameid = log.firstNameid;
                 lineOld = log.bookDetailOld;
                 lineNew = log.bookDetailNew;
@@ -2652,14 +2868,26 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
               final recognizer = TapGestureRecognizer()
                 ..onTap = () => _showAnnotationDialog(context, info);
               _lineRecognizers.add(recognizer);
+              // สีของ [*] ตามสถานะ: ยังไม่แก้ไข = น้ำเงิน,
+              // กำลังดำเนินการแก้ไข = ส้ม, แก้ไขแล้ว = เขียว
+              final Color markerColor;
+              switch (info.status) {
+                case _WordReportStatus.fixed:
+                  markerColor = Colors.green;
+                  break;
+                case _WordReportStatus.inProgress:
+                  markerColor = Colors.orange;
+                  break;
+                case _WordReportStatus.pending:
+                  markerColor = const Color(0xFF0D47A1);
+                  break;
+              }
               pageSpans.add(
                 TextSpan(
                   text: '[*] ',
-                  // ใช้สีน้ำเงินแทนสีส้มเดิม เพราะสีส้มซ้ำกับพื้นหลังไฮไลต์
-                  // บรรทัดปัจจุบัน (ตัวหนังสือ [*] จะกลมกลืนจนมองไม่เห็น)
                   style: lineStyle.copyWith(
                     fontSize: 26,
-                    color: const Color(0xFF0D47A1),
+                    color: markerColor,
                     letterSpacing: 0,
                   ),
                   recognizer: recognizer,

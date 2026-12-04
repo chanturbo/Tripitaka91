@@ -38,6 +38,7 @@ try {
         // ดึงค่าจาก JSON แต่ละเรคอร์ด
         $tripitaka91Book = $record['tripitaka91_book'];
         $tripitaka91Page = $record['tripitaka91_page'];
+        $tripitaka91PageSub = isset($record['tripitaka91_page_sub']) ? $record['tripitaka91_page_sub'] : '';
         $tripitaka91Line = $record['tripitaka91_line'];
         $tripitaka91Detail = $record['book_detail_old']; // เพิ่มการดึงค่า book_detail_old
         $tripitaka91Wordincorrect = $record['tripitaka91_wordincorrect'];
@@ -54,8 +55,8 @@ try {
         // ทำตามการบันทึกข้อมูลลงในฐานข้อมูล MySQL ต่อไปนี้
         $stmt = $conn->prepare("
             INSERT INTO log_edit
-            (tripitaka91_book, tripitaka91_page, tripitaka91_line, book_detail_old, tripitaka91_wordincorrect, tripitaka91_wordcorrect, tripitaka91_wordcorrectcomment, tripitaka91_wordsum, tripitaka91_user, tripitaka91_dateadd, tripitaka91_dateadd1, tripitaka91_dateedit, tripitaka91_dateedit1, tripitaka91_ip)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (tripitaka91_book, tripitaka91_page, tripitaka91_page_sub, tripitaka91_line, book_detail_old, tripitaka91_wordincorrect, tripitaka91_wordcorrect, tripitaka91_wordcorrectcomment, tripitaka91_wordsum, tripitaka91_user, tripitaka91_dateadd, tripitaka91_dateadd1, tripitaka91_dateedit, tripitaka91_dateedit1, tripitaka91_ip)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE
             tripitaka91_wordincorrect = VALUES(tripitaka91_wordincorrect),
             tripitaka91_wordcorrect = VALUES(tripitaka91_wordcorrect),
@@ -72,18 +73,19 @@ try {
 
         $stmt->bindParam(1, $tripitaka91Book);
         $stmt->bindParam(2, $tripitaka91Page);
-        $stmt->bindParam(3, $tripitaka91Line);
-        $stmt->bindParam(4, $tripitaka91Detail); // เพิ่มการ bind ค่าของ tripitaka91Detail
-        $stmt->bindParam(5, $tripitaka91Wordincorrect);
-        $stmt->bindParam(6, $tripitaka91Wordcorrect);
-        $stmt->bindParam(7, $tripitaka91Wordcorrectcomment);
-        $stmt->bindParam(8, $tripitaka91Wordsum);
-        $stmt->bindParam(9, $tripitaka91User);
-        $stmt->bindParam(10, $tripitaka91Dateadd);
-        $stmt->bindParam(11, $tripitaka91Dateadd1);
-        $stmt->bindParam(12, $tripitaka91Dateedit);
-        $stmt->bindParam(13, $tripitaka91Dateedit1);
-        $stmt->bindParam(14, $tripitaka91Ip);
+        $stmt->bindParam(3, $tripitaka91PageSub);
+        $stmt->bindParam(4, $tripitaka91Line);
+        $stmt->bindParam(5, $tripitaka91Detail); // เพิ่มการ bind ค่าของ tripitaka91Detail
+        $stmt->bindParam(6, $tripitaka91Wordincorrect);
+        $stmt->bindParam(7, $tripitaka91Wordcorrect);
+        $stmt->bindParam(8, $tripitaka91Wordcorrectcomment);
+        $stmt->bindParam(9, $tripitaka91Wordsum);
+        $stmt->bindParam(10, $tripitaka91User);
+        $stmt->bindParam(11, $tripitaka91Dateadd);
+        $stmt->bindParam(12, $tripitaka91Dateadd1);
+        $stmt->bindParam(13, $tripitaka91Dateedit);
+        $stmt->bindParam(14, $tripitaka91Dateedit1);
+        $stmt->bindParam(15, $tripitaka91Ip);
 
         $stmt->execute();
 
@@ -93,12 +95,13 @@ try {
         // แถวใหม่/แถวที่เพิ่งแก้ไขถูกซ่อนอยู่ในสถานะ "แก้ไขแล้ว" ของแถวอื่นที่เหลือ
         $stmtReset = $conn->prepare("
             UPDATE log_edit SET book_suscess = 0
-            WHERE tripitaka91_book = ? AND tripitaka91_page = ? AND tripitaka91_line = ?
+            WHERE tripitaka91_book = ? AND tripitaka91_page = ? AND tripitaka91_page_sub = ? AND tripitaka91_line = ?
             AND book_suscess = 1
         ");
         $stmtReset->bindParam(1, $tripitaka91Book);
         $stmtReset->bindParam(2, $tripitaka91Page);
-        $stmtReset->bindParam(3, $tripitaka91Line);
+        $stmtReset->bindParam(3, $tripitaka91PageSub);
+        $stmtReset->bindParam(4, $tripitaka91Line);
         $stmtReset->execute();
     }
 

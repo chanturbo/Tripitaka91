@@ -13,6 +13,7 @@ String bookTri91ToJson(List<BookTri91> data) =>
 class BookTri91 {
   int bookId;
   int bookPages;
+  String bookPagesSub;
   int bookLine;
   String bookDetail;
   int bookLines;
@@ -23,6 +24,7 @@ class BookTri91 {
   BookTri91({
     required this.bookId,
     required this.bookPages,
+    this.bookPagesSub = '',
     required this.bookLine,
     required this.bookDetail,
     required this.bookLines,
@@ -34,6 +36,7 @@ class BookTri91 {
   factory BookTri91.fromJson(Map<String, dynamic> json) => BookTri91(
         bookId: json["book_id"],
         bookPages: json["book_pages"],
+        bookPagesSub: json["book_pages_sub"] ?? '',
         bookLine: json["book_line"],
         bookDetail: json["book_detail"],
         bookLines: json["book_lines"],
@@ -47,6 +50,7 @@ class BookTri91 {
   Map<String, dynamic> toJson() => {
         "book_id": bookId,
         "book_pages": bookPages,
+        "book_pages_sub": bookPagesSub,
         "book_line": bookLine,
         "book_detail": bookDetail,
         "book_lines": bookLines,

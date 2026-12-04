@@ -28,7 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $db = new Database();
                 $conn = $db->getConnection();
                 $stmt = $conn->prepare(
-                    'SELECT username, password, firstName, lastName, email, active, level_access
+                    'SELECT username, password, firstName, lastName, email, active, level_access, google_sub
                      FROM users WHERE username = :identifier OR email = :identifier LIMIT 1'
                 );
                 $stmt->bindValue(':identifier', $identifier, PDO::PARAM_STR);
@@ -48,6 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'name' => $displayName !== '' ? $displayName : $user['username'],
                         'email' => $user['email'],
                         'level_access' => $user['level_access'],
+                        'google_sub' => $user['google_sub'],
                     ];
                     header('Location: member.php');
                     exit;

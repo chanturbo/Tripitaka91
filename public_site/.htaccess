@@ -2,20 +2,6 @@
 # 🔐 Security Layer
 # ===============================
 
-# -------------------------------
-# 0️⃣ Block Suspicious IPs
-# -------------------------------
-
-<RequireAll>
-    Require all granted
-    Require not ip 101.36.110.215
-    Require not ip 47.76.35.112
-    Require not ip 43.133.34.98
-    Require not ip 139.9.46.23
-    Require not ip 124.222.15.66
-    Require not ip 45.155.205.206
-</RequireAll>
-
 RewriteEngine On
 
 # ปิดการแสดง directory listing
@@ -35,7 +21,18 @@ Options -Indexes
 # -------------------------------
 # 2️⃣ บล็อกเส้นทางที่ Bot ชอบยิง
 # -------------------------------
-RewriteCond %{REQUEST_URI} ^/(wp-admin|wp-login\.php|xmlrpc\.php|phpmyadmin|pma|admin|vendor|cgi-bin) [NC]
+# แก้จากกฎเดิม: "admin" เป็น token เปล่าไม่มีขอบเขตท้าย ("prefix match") จับคู่
+# path ที่ขึ้นต้นด้วย /admin ทุกแบบ รวมถึงไฟล์ชื่ออื่นที่บังเอิญขึ้นต้นด้วย
+# "admin" ด้วย (ตอนพัฒนาเคยตั้งชื่อหน้าเครื่องมือผู้ดูแลระบบว่า admin.php
+# ชั่วคราว แล้วโดนกฎนี้บล็อกตัวเอง จึงเปลี่ยนชื่อเป็น console.php ไปก่อน — path
+# จริงที่ใช้งานตอนนี้คือ console.php ซึ่งไม่ชนกฎนี้อยู่แล้วไม่ว่าจะแก้หรือไม่)
+# แก้ไขให้ถูกจุดคือเติมขอบเขตปิดท้ายให้ "admin" แทนที่จะตัดออกทั้งคำ (ตัดออกจะ
+# เสียการป้องกัน path ทั่วไปที่บอทสแกนบ่อยมาก เช่น /admin/, /admin.php) —
+# ขอบเขต (/|$|\.php) ทำให้ยังจับ /admin, /admin/, /admin.php,
+# /admin/login.php ตามเดิม แต่ไม่จับ /administrator (คำคนละคำ จับแยกเป็น
+# token "administrator" ของตัวเอง) หรือไฟล์อื่นที่แค่ขึ้นต้นด้วย "admin"
+# บังเอิญ (เช่น /adminpanel.php) เหมือนกฎเดิมที่กว้างเกินไป
+RewriteCond %{REQUEST_URI} ^/(wp-admin|wp-login\.php|wp-content|wp-includes|xmlrpc\.php|phpmyadmin|pma|admin|administrator|vendor|cgi-bin)(/|$|\.php) [NC]
 RewriteRule .* - [F,L]
 
 # -------------------------------

@@ -11,6 +11,7 @@ try {
     $bookid = isset($_POST["bookid"]) ? $_POST["bookid"] : '';
     $bookpage = isset($_POST["bookpage"]) ? $_POST["bookpage"] : '';
     $bookline = isset($_POST["bookline"]) ? $_POST["bookline"] : '';
+    $pagesub = isset($_POST["pagesub"]) ? $_POST["pagesub"] : '';
 
     $tokenkey = $webconfig->getToken();
     if ($token != $tokenkey) {
@@ -30,14 +31,16 @@ try {
         log_edit.tripitaka91_wordincorrect, log_edit.tripitaka91_wordcorrect, log_edit.tripitaka91_wordcorrectcomment
         FROM log_edit
         INNER JOIN users ON log_edit.tripitaka91_user = users.username 
-        WHERE log_edit.tripitaka91_book = :bookid 
-        AND log_edit.tripitaka91_page = :bookpage 
-        AND log_edit.tripitaka91_line = :bookline 
+        WHERE log_edit.tripitaka91_book = :bookid
+        AND log_edit.tripitaka91_page = :bookpage
+        AND log_edit.tripitaka91_page_sub = :pagesub
+        AND log_edit.tripitaka91_line = :bookline
         ORDER BY log_edit.tripitaka91_dateadd";
 
         $stmt = $conn->prepare($sql);
         $stmt->bindParam(':bookid', $bookid, PDO::PARAM_INT);
         $stmt->bindParam(':bookpage', $bookpage, PDO::PARAM_INT);
+        $stmt->bindParam(':pagesub', $pagesub, PDO::PARAM_STR);
         $stmt->bindParam(':bookline', $bookline, PDO::PARAM_INT);
         $stmt->bindParam(':timezone', $local_timezone, PDO::PARAM_STR);
         $stmt->execute();

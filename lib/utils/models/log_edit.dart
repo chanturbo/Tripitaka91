@@ -9,6 +9,7 @@ String logeditToJson(List<Logedit> data) =>
 class Logedit {
   int tripitaka91Book;
   int tripitaka91Page;
+  String tripitaka91PageSub;
   int tripitaka91Line;
   String bookDetailOld;
   String bookDetailNew;
@@ -31,6 +32,7 @@ class Logedit {
   Logedit({
     required this.tripitaka91Book,
     required this.tripitaka91Page,
+    this.tripitaka91PageSub = '',
     required this.tripitaka91Line,
     required this.bookDetailOld,
     required this.bookDetailNew,
@@ -55,6 +57,7 @@ class Logedit {
   factory Logedit.fromJson(Map<String, dynamic> json) => Logedit(
         tripitaka91Book: json["tripitaka91_book"],
         tripitaka91Page: json["tripitaka91_page"],
+        tripitaka91PageSub: json["tripitaka91_page_sub"] ?? '',
         tripitaka91Line: json["tripitaka91_line"],
         bookDetailOld: json["book_detail_old"] ?? '',
         bookDetailNew: json["book_detail_new"] ?? '',
@@ -80,6 +83,7 @@ class Logedit {
   Map<String, dynamic> toJson() => {
         "tripitaka91_book": tripitaka91Book,
         "tripitaka91_page": tripitaka91Page,
+        "tripitaka91_page_sub": tripitaka91PageSub,
         "tripitaka91_line": tripitaka91Line,
         "book_detail_old": bookDetailOld,
         "book_detail_new": bookDetailNew,

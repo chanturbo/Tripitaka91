@@ -11,6 +11,7 @@ try {
     $bookid = isset($_POST["bookid"]) ? $_POST["bookid"] : '';
     $bookpage = isset($_POST["bookpage"]) ? $_POST["bookpage"] : '';
     $bookline = isset($_POST["bookline"]) ? $_POST["bookline"] : '';
+    $pagesub = isset($_POST["pagesub"]) ? $_POST["pagesub"] : '';
     $bookdetail = isset($_POST["bookdetail"]) ? $_POST["bookdetail"] : '';
     
     $tokenkey = $webconfig->getToken();
@@ -43,12 +44,14 @@ try {
                        book_confirm = 1
                    WHERE tripitaka91_book = :bookid
                    AND tripitaka91_page = :bookpage
+                   AND tripitaka91_page_sub = :pagesub
                    AND tripitaka91_line = :bookline";
 
     $stmt_update = $conn->prepare($sql_update);
     $stmt_update->bindValue(':bookdetail', $bookdetail, PDO::PARAM_STR);
     $stmt_update->bindValue(':bookid', $bookid, PDO::PARAM_STR);
     $stmt_update->bindValue(':bookpage', $bookpage, PDO::PARAM_INT);
+    $stmt_update->bindValue(':pagesub', $pagesub, PDO::PARAM_STR);
     $stmt_update->bindValue(':bookline', $bookline, PDO::PARAM_INT);
     $stmt_update->execute();
 
@@ -64,12 +67,13 @@ try {
     }
 
     // กำหนด SQL INSERT    
-    $sql_insert = "INSERT INTO log_edit_confirm (tripitaka91_book, tripitaka91_page, tripitaka91_line, tripitaka91_user, tripitaka91_ip)
-                   VALUES (:bookid, :bookpage, :bookline, :username, :ip)";
+    $sql_insert = "INSERT INTO log_edit_confirm (tripitaka91_book, tripitaka91_page, tripitaka91_page_sub, tripitaka91_line, tripitaka91_user, tripitaka91_ip)
+                   VALUES (:bookid, :bookpage, :pagesub, :bookline, :username, :ip)";
 
     $stmt_insert = $conn->prepare($sql_insert);
     $stmt_insert->bindValue(':bookid', $bookid, PDO::PARAM_INT);
     $stmt_insert->bindValue(':bookpage', $bookpage, PDO::PARAM_INT);
+    $stmt_insert->bindValue(':pagesub', $pagesub, PDO::PARAM_STR);
     $stmt_insert->bindValue(':bookline', $bookline, PDO::PARAM_INT);
     $stmt_insert->bindValue(':username', $username, PDO::PARAM_STR);
     // รับค่า IP address จากผู้ใช้

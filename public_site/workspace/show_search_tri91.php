@@ -82,33 +82,47 @@ try {
         $response = array();
         
         foreach ($result_tripitaka as $row_tripitaka) {
+            // หน้าบางหน้า (เช่น เล่ม 82 หน้า 18) มีหน้าย่อยซ้อนกันหลายหน้าโดยใช้
+            // เลขหน้าเดียวกัน (book_pages_sub) ทำให้ book_lines รีเซ็ตซ้ำได้ในแต่ละ
+            // หน้าย่อย ต้องระบุ book_pages_sub ของแถวที่เจอด้วยเสมอ ไม่งั้นบรรทัด
+            // ก่อนหน้า/ถัดไปอาจไปหยิบมาจากหน้าย่อยอื่นที่ไม่เกี่ยวข้องกัน
+            $row_pages_sub = $row_tripitaka['book_pages_sub'] ?? '';
+
             $lineBefore = $row_tripitaka['book_lines'] - 1;
-            $sqlBefore = "SELECT * FROM tripitaka91_91book_line WHERE book_id = :bookid AND book_pages = :book_pages AND book_line = :lineBefore";
+            // แก้ไข: เทียบกับ book_lines (เลขบรรทัดอ้างอิงต่อหน้า) ไม่ใช่ book_line
+            // (ตัวนับแถวดิบต่อเนื่องทั้งเล่ม) ซึ่งเป็นคอลัมน์คนละความหมาย ของเดิม
+            // เทียบผิดคอลัมน์มาตั้งแต่แรก ทำให้หาบรรทัดก่อนหน้า/ถัดไปไม่เจอเกือบ
+            // ทุกครั้งสำหรับหน้าอื่นที่ไม่ใช่หน้า 1 (book_line สะสมจึงมีค่าต่างจาก
+            // book_lines ของหน้านั้นมาก)
+            $sqlBefore = "SELECT * FROM tripitaka91_91book_line WHERE book_id = :bookid AND book_pages = :book_pages AND book_pages_sub = :book_pages_sub AND book_lines = :lineBefore";
             $stmtBefore = $conn->prepare($sqlBefore);
             $stmtBefore->bindParam(':bookid', $bookid);
             $stmtBefore->bindParam(':book_pages', $row_tripitaka['book_pages']);
+            $stmtBefore->bindParam(':book_pages_sub', $row_pages_sub);
             $stmtBefore->bindParam(':lineBefore', $lineBefore);
             $stmtBefore->execute();
             $rowBefore = $stmtBefore->fetch(PDO::FETCH_ASSOC);
 
             $lineAfter = $row_tripitaka['book_lines'] + 1;
-            $sqlAfter = "SELECT * FROM tripitaka91_91book_line WHERE book_id = :bookid AND book_pages = :book_pages AND book_line = :lineAfter";
+            $sqlAfter = "SELECT * FROM tripitaka91_91book_line WHERE book_id = :bookid AND book_pages = :book_pages AND book_pages_sub = :book_pages_sub AND book_lines = :lineAfter";
             $stmtAfter = $conn->prepare($sqlAfter);
             $stmtAfter->bindParam(':bookid', $bookid);
             $stmtAfter->bindParam(':book_pages', $row_tripitaka['book_pages']);
+            $stmtAfter->bindParam(':book_pages_sub', $row_pages_sub);
             $stmtAfter->bindParam(':lineAfter', $lineAfter);
             $stmtAfter->execute();
             $rowAfter = $stmtAfter->fetch(PDO::FETCH_ASSOC);
 
             $strBefore = ($rowBefore) ? $rowBefore['book_detail'] : '';
             $strAfter = ($rowAfter) ? $rowAfter['book_detail'] : '';
-            
-            $cleanedString = sanitizeString($strBefore . $row_tripitaka['book_detail'] . $strAfter 
-                                                       . "|" . $row_tripitaka['book_id'] . "|" . $row_tripitaka['book_pages'] 
-                                                       . "|" . $row_tripitaka['book_lines']);
+
+            $cleanedString = sanitizeString($strBefore . $row_tripitaka['book_detail'] . $strAfter
+                                                       . "|" . $row_tripitaka['book_id'] . "|" . $row_tripitaka['book_pages']
+                                                       . "|" . $row_tripitaka['book_lines'])
+                                                       . "|" . $row_pages_sub;
 
             $response[] = $cleanedString;
-        }        
+        }
 
         if (!empty($response)) {
             echo json_encode([

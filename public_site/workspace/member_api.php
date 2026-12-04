@@ -10,6 +10,7 @@
 
 require_once 'member_session.php';
 require_once 'db_connect.php';
+require_once 'account_deletion.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -175,6 +176,7 @@ try {
             $bookid = isset($_POST['book']) ? (int) $_POST['book'] : 0;
             $bookpage = isset($_POST['page']) ? (int) $_POST['page'] : 0;
             $bookline = isset($_POST['line']) ? (int) $_POST['line'] : 0;
+            $pageSub = trim((string) ($_POST['page_sub'] ?? ''));
             $comment = trim((string) ($_POST['comment'] ?? ''));
 
             if ($bookid <= 0 || $bookpage <= 0 || $bookline <= 0 || $comment === '') {
@@ -187,10 +189,11 @@ try {
             // ต้องเป็นรายการที่ถูกแก้ไขแล้วเท่านั้นจึงจะแจ้งข้อโต้แย้งได้
             $stmtCheck = $conn->prepare(
                 "SELECT MAX(book_suscess) AS booksuscess FROM log_edit
-                 WHERE tripitaka91_book = :bookid AND tripitaka91_page = :bookpage AND tripitaka91_line = :bookline"
+                 WHERE tripitaka91_book = :bookid AND tripitaka91_page = :bookpage AND tripitaka91_page_sub = :pagesub AND tripitaka91_line = :bookline"
             );
             $stmtCheck->bindValue(':bookid', $bookid, PDO::PARAM_INT);
             $stmtCheck->bindValue(':bookpage', $bookpage, PDO::PARAM_INT);
+            $stmtCheck->bindValue(':pagesub', $pageSub, PDO::PARAM_STR);
             $stmtCheck->bindValue(':bookline', $bookline, PDO::PARAM_INT);
             $stmtCheck->execute();
             $checkResult = $stmtCheck->fetch(PDO::FETCH_ASSOC);
@@ -204,11 +207,12 @@ try {
             // กันแจ้งซ้ำขณะที่ยังรอการตรวจสอบจากคนเดิม
             $stmtDup = $conn->prepare(
                 "SELECT id FROM log_edit_dispute
-                 WHERE tripitaka91_book = :bookid AND tripitaka91_page = :bookpage AND tripitaka91_line = :bookline
+                 WHERE tripitaka91_book = :bookid AND tripitaka91_page = :bookpage AND tripitaka91_page_sub = :pagesub AND tripitaka91_line = :bookline
                  AND tripitaka91_user = :username AND status = 0"
             );
             $stmtDup->bindValue(':bookid', $bookid, PDO::PARAM_INT);
             $stmtDup->bindValue(':bookpage', $bookpage, PDO::PARAM_INT);
+            $stmtDup->bindValue(':pagesub', $pageSub, PDO::PARAM_STR);
             $stmtDup->bindValue(':bookline', $bookline, PDO::PARAM_INT);
             $stmtDup->bindValue(':username', $username, PDO::PARAM_STR);
             $stmtDup->execute();
@@ -223,11 +227,12 @@ try {
 
             $stmtInsert = $conn->prepare(
                 "INSERT INTO log_edit_dispute
-                    (tripitaka91_book, tripitaka91_page, tripitaka91_line, tripitaka91_user, tripitaka91_comment, tripitaka91_ip)
-                 VALUES (:bookid, :bookpage, :bookline, :username, :comment, :ip)"
+                    (tripitaka91_book, tripitaka91_page, tripitaka91_page_sub, tripitaka91_line, tripitaka91_user, tripitaka91_comment, tripitaka91_ip)
+                 VALUES (:bookid, :bookpage, :pagesub, :bookline, :username, :comment, :ip)"
             );
             $stmtInsert->bindValue(':bookid', $bookid, PDO::PARAM_INT);
             $stmtInsert->bindValue(':bookpage', $bookpage, PDO::PARAM_INT);
+            $stmtInsert->bindValue(':pagesub', $pageSub, PDO::PARAM_STR);
             $stmtInsert->bindValue(':bookline', $bookline, PDO::PARAM_INT);
             $stmtInsert->bindValue(':username', $username, PDO::PARAM_STR);
             $stmtInsert->bindValue(':comment', $comment, PDO::PARAM_STR);
@@ -385,6 +390,50 @@ try {
                     throw $e;
                 }
             }
+            break;
+        }
+
+        case 'delete_account': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['success' => false, 'message' => 'Method not allowed'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            if (!member_csrf_check($_POST['csrf_token'] ?? null)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'เซสชันหมดอายุ กรุณาโหลดหน้าใหม่'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            // บัญชีที่ผูก Google ไว้ (สมัครผ่าน "เข้าสู่ระบบด้วย Google" ตั้งแต่
+            // แรก) ไม่เคยมีรหัสผ่านจริงให้กรอกเลย (ดู google_auth.php) — ข้าม
+            // การขอรหัสผ่านสำหรับบัญชีกลุ่มนี้ เพราะ session ที่ล็อกอินอยู่แล้ว
+            // ถือเป็นหลักฐานตัวตนเพียงพอ (ยังต้องกดยืนยันผ่าน modal ก่อนเสมอ)
+            // ดึง password hash มาด้วยในคิวรีเดียวกันนี้เลย (ไม่เรียก
+            // verify_account_owner() ซ้ำ ซึ่งจะ query แถวเดียวกันนี้อีกรอบ)
+            $stmtInfo = $conn->prepare('SELECT password, email, google_sub FROM users WHERE username = :username LIMIT 1');
+            $stmtInfo->bindValue(':username', $username, PDO::PARAM_STR);
+            $stmtInfo->execute();
+            $info = $stmtInfo->fetch(PDO::FETCH_ASSOC);
+
+            if (!$info) {
+                echo json_encode(['success' => false, 'message' => 'ไม่พบบัญชีผู้ใช้งานนี้'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            if (empty($info['google_sub'])) {
+                $password = isset($_POST['password']) ? (string) $_POST['password'] : '';
+                if ($password === '' || !password_verify($password, $info['password'] ?? '')) {
+                    echo json_encode(['success' => false, 'message' => 'รหัสผ่านไม่ถูกต้อง'], JSON_UNESCAPED_UNICODE);
+                    break;
+                }
+            }
+
+            delete_user_account($conn, $username, $info['email']);
+
+            $_SESSION = [];
+            session_destroy();
+            echo json_encode(['success' => true, 'message' => 'ลบบัญชีผู้ใช้งานเรียบร้อยแล้ว'], JSON_UNESCAPED_UNICODE);
             break;
         }
 

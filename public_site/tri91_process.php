@@ -63,6 +63,10 @@ function tri91PreserveIndentSpacing($text, $screen) {
 
                         $book_pages = $_POST['book_page'] ?? '1';
 			$start_row = $book_pages;
+			// ตัวอักษรหน้าย่อย (ดู tripitaka91.php) ส่งมาแยกเป็นฟิลด์ของตัวเอง
+			// ไม่ปนกับเลขหน้า เพื่อไม่กระทบ query/loop เดิมที่ใช้ $book_pages
+			// เป็นเลขล้วนอยู่แล้ว ใช้แค่ตอนเทียบไฮไลต์บรรทัดที่ขอมา (ด้านล่าง)
+			$book_pages_sub = isset($_POST['book_page_sub']) ? trim($_POST['book_page_sub']) : '';
 			$book_id = $_POST['book_id'] ?? '1';
 			$book_line = $_POST['book_line'] ?? '1';
 			$book_pageMax = $_POST['book_pageMax'] ?? '1';
@@ -71,7 +75,7 @@ function tri91PreserveIndentSpacing($text, $screen) {
 			$screen = $_POST['screen'];
                         $row_count = $_POST['row_count'] ?? '3';
 			// ขนาดตัวอักษรของรายละเอียด: 3 ระดับตาม breakpoint เดิมของ
-			// .tri-font-detail ใน tri91_old/css/tri-font.css แต่ปรับจอเล็กสุด
+			// .tri-font-detail ใน tri91_legacy/css/tri-font.css แต่ปรับจอเล็กสุด
 			// (≤480px) จาก 24 เป็น 25 ตามที่ขอ (เดิมเล็กไป) ส่วน 481-767px=25,
 			// ≥768px=26 ยังเท่าเดิม — กำหนดตรงๆ ในไฟล์นี้แทนที่จะพึ่ง CSS
 			// ที่ใช้ร่วมกับหน้าอื่น
@@ -218,13 +222,18 @@ function tri91PreserveIndentSpacing($text, $screen) {
 					$tmpCorrection .= "คำที่น่าจะผิด: <strong><font color=blue>" . $row_correct["tripitaka91_wordincorrect"] . "</font></strong> คำที่น่าจะถูก: <strong><font color=blue>" . $row_correct["tripitaka91_wordcorrect"] . "</font></strong> แจ้งโดย: " . $displayFirstNameId . $row_correct["firstName"] . " " . $row_correct["lastName"] . "<br>";
 					}
 
+					// สีไอคอนดินสอตามสถานะ ให้ตรงกับแอป: ยังไม่แก้ไข = น้ำเงิน,
+					// กำลังดำเนินการแก้ไข = ส้ม, แก้ไขแล้ว = เขียว
 					if ($row_correct["book_suscess"] == 1) {
 						$tmpCorrectionComment = "หมายเหตุ: <font color=green>มีการแก้ไขข้อมูลแล้ว</font><br>";
+						$pencilIconColor = 'green';
 					}else if ($row_correct["book_suscess"] == 0) {
 						if ($row_correct["book_confirm"] == 0) {
 							$tmpCorrectionComment = "หมายเหตุ: <font color=red>ยังไม่มีการแก้ไข</font><br>";
+							$pencilIconColor = '#0D47A1';
 						}else{
 							$tmpCorrectionComment = "หมายเหตุ: <font color=orange>อยู่ในกระบวนการแก้ไขข้อมูล</font><br>";
+							$pencilIconColor = 'orange';
 						}
 
 					}
@@ -237,7 +246,7 @@ function tri91PreserveIndentSpacing($text, $screen) {
 				    // แสดงผลรายละเอียดของหนังสือ
 
 				        if ($show_correct) {
-				            $book_detail .= "<span style=\"{$gutter_left_style}\"><span class=\"showCorrect\" title=\"<u>บรรทัดนี้มีการแจ้งคำที่น่าจะผิดภาษาไทย</u> <br>$tmpCorrection\"><i class=\"fa fa-edit\"></i></span></span>";
+				            $book_detail .= "<span style=\"{$gutter_left_style}\"><span class=\"showCorrect\" title=\"<u>บรรทัดนี้มีการแจ้งคำที่น่าจะผิดภาษาไทย</u> <br>$tmpCorrection\"><i class=\"fa fa-edit\" style=\"color:{$pencilIconColor};\"></i></span></span>";
 				        }
 
                                     // Highlight search keywords
@@ -255,7 +264,7 @@ function tri91PreserveIndentSpacing($text, $screen) {
                                     }
 
                                     // Display book detail
-                                    if (($book_line == $book_lines) && ($book_pages == $i) && ($chk_book_line == '0')){
+                                    if (($book_line == $book_lines) && ($book_pages == $i) && ($row["book_pages_sub"] == $book_pages_sub) && ($chk_book_line == '0')){
 						if($book_lines=='7'){
 							$book_detail_text = "<span class=\"badge badge-warning1\"><span class=\"tri-font-detail\" id=\"middle\">" .$book_detail_text ."</span></span>";
 							if (($screen == 0) && ($row["book_detail"] != "LineNull")){

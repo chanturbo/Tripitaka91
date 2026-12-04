@@ -282,27 +282,55 @@ class DatabaseHelper {
       int lineBefore = row['book_lines'] - 1;
       int lineAfter = row['book_lines'] + 1;
 
-      // Query ข้อมูลบรรทัดก่อนหน้า
-      Map<String, dynamic>? rowBefore = (await db.query(
-        'tripitaka91_91book_line',
-        where: 'book_id = ? AND book_pages = ? AND book_lines = ?',
-        whereArgs: [bookid, row['book_pages'], lineBefore],
-        limit: 1,
-      )).firstOrNull;
+      // หน้าบางหน้า (เช่น เล่ม 82 หน้า 18) มีหน้าย่อยซ้อนกันหลายหน้าโดยใช้เลข
+      // หน้าเดียวกัน (ดู book_pages_sub) ทำให้ book_lines รีเซ็ตซ้ำได้ในแต่ละ
+      // หน้าย่อย ต้องระบุ book_pages_sub ของแถวที่เจอด้วยเสมอ ไม่งั้นบรรทัด
+      // ก่อนหน้า/ถัดไปอาจไปหยิบมาจากหน้าย่อยอื่นที่ไม่เกี่ยวข้องกัน
+      final rowPagesSub = row['book_pages_sub'] ?? '';
 
-      // Query ข้อมูลบรรทัดถัดไป
-      Map<String, dynamic>? rowAfter = (await db.query(
-        'tripitaka91_91book_line',
-        where: 'book_id = ? AND book_pages = ? AND book_lines = ?',
-        whereArgs: [bookid, row['book_pages'], lineAfter],
-        limit: 1,
-      )).firstOrNull;
+      // Query ข้อมูลบรรทัดก่อนหน้า/ถัดไป
+      Map<String, dynamic>? rowBefore;
+      Map<String, dynamic>? rowAfter;
+      try {
+        rowBefore = (await db.query(
+          'tripitaka91_91book_line',
+          where:
+              'book_id = ? AND book_pages = ? AND book_pages_sub = ? AND book_lines = ?',
+          whereArgs: [bookid, row['book_pages'], rowPagesSub, lineBefore],
+          limit: 1,
+        )).firstOrNull;
+        rowAfter = (await db.query(
+          'tripitaka91_91book_line',
+          where:
+              'book_id = ? AND book_pages = ? AND book_pages_sub = ? AND book_lines = ?',
+          whereArgs: [bookid, row['book_pages'], rowPagesSub, lineAfter],
+          limit: 1,
+        )).firstOrNull;
+      } catch (_) {
+        // ฐานข้อมูล SQLite ที่ฝังมากับแอป (assets/db/tripitaka91.zip) อาจยังเป็น
+        // schema เก่าที่ไม่มีคอลัมน์ book_pages_sub เลย (migration ที่เพิ่ม
+        // คอลัมน์นี้ทำกับ MySQL ของ production เท่านั้น ไม่ได้ build asset นี้
+        // ใหม่) — WHERE ที่อ้างคอลัมน์ที่ไม่มีจริงจะ throw ทันที ถอยกลับไปใช้
+        // query แบบเดิมที่ไม่กรองหน้าย่อย ดีกว่าให้การค้นหาทั้งหมดพังไปเลย
+        rowBefore = (await db.query(
+          'tripitaka91_91book_line',
+          where: 'book_id = ? AND book_pages = ? AND book_lines = ?',
+          whereArgs: [bookid, row['book_pages'], lineBefore],
+          limit: 1,
+        )).firstOrNull;
+        rowAfter = (await db.query(
+          'tripitaka91_91book_line',
+          where: 'book_id = ? AND book_pages = ? AND book_lines = ?',
+          whereArgs: [bookid, row['book_pages'], lineAfter],
+          limit: 1,
+        )).firstOrNull;
+      }
 
       // รวมบรรทัดก่อนหน้า ข้อมูลปัจจุบัน และบรรทัดถัดไป
       String strBefore = rowBefore?['book_detail'] ?? '';
       String strAfter = rowAfter?['book_detail'] ?? '';
       String cleanedString =
-          '$strBefore${row['book_detail']}$strAfter|${row['book_id']}|${row['book_pages']}|${row['book_lines']}';
+          '$strBefore${row['book_detail']}$strAfter|${row['book_id']}|${row['book_pages']}|${row['book_lines']}|$rowPagesSub';
 
       response.add(
         cleanedString

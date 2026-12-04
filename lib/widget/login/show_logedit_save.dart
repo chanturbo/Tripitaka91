@@ -140,6 +140,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     String bookid,
     String bookpage,
     String bookline,
+    String pagesub,
   ) async {
     Users? users = await getUsersList();
     String tmpUser = 'guest';
@@ -153,6 +154,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
         'username': tmpUser,
         'bookid': bookid,
         'bookpage': bookpage,
+        'pagesub': pagesub,
         'bookline': bookline,
         'bookdetail': initialText,
       },
@@ -181,6 +183,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     String bookid,
     String bookpage,
     String bookline,
+    String pagesub,
   ) async {
     Users? users = await getUsersList();
     String tmpUser = 'guest';
@@ -194,6 +197,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
         'username': tmpUser,
         'bookid': bookid,
         'bookpage': bookpage,
+        'pagesub': pagesub,
         'bookline': bookline,
       },
     );
@@ -221,6 +225,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     String bookid,
     String bookpage,
     String bookline,
+    String pagesub,
   ) async {
     final response = await http.post(
       Uri.parse(tURLtitleUserInPage),
@@ -228,6 +233,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
         'token': tSecretAPIKey,
         'bookid': bookid,
         'bookpage': bookpage,
+        'pagesub': pagesub,
         'bookline': bookline,
       },
     );
@@ -256,12 +262,13 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     String bookid,
     String bookpage,
     String bookline,
+    String pagesub,
   ) {
     showDialog(
       context: context,
       builder: (BuildContext context) {
         return FutureBuilder(
-          future: _fetchDataUser(bookid, bookpage, bookline),
+          future: _fetchDataUser(bookid, bookpage, bookline, pagesub),
           builder: (BuildContext context, AsyncSnapshot<void> snapshot) {
             if (snapshot.connectionState == ConnectionState.done) {
               final screenSize = MediaQuery.of(context).size;
@@ -313,6 +320,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     String bookid,
     String bookpage,
     String bookline,
+    String pagesub,
   ) async {
     final response = await http.post(
       Uri.parse(tURLtitleUserInPageCorrect),
@@ -320,6 +328,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
         'token': tSecretAPIKey,
         'bookid': bookid,
         'bookpage': bookpage,
+        'pagesub': pagesub,
         'bookline': bookline,
       },
     );
@@ -348,12 +357,13 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     String bookid,
     String bookpage,
     String bookline,
+    String pagesub,
   ) {
     showDialog(
       context: context,
       builder: (BuildContext context) {
         return FutureBuilder(
-          future: _fetchDataUserCorrect(bookid, bookpage, bookline),
+          future: _fetchDataUserCorrect(bookid, bookpage, bookline, pagesub),
           builder: (BuildContext context, AsyncSnapshot<void> snapshot) {
             if (snapshot.connectionState == ConnectionState.done) {
               final screenSize = MediaQuery.of(context).size;
@@ -437,6 +447,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     String bookid,
     String bookpage,
     String bookline,
+    String pagesub,
   ) async {
     final username = context.read<UserProvider>().user?.username ?? 'guest';
     final response = await http.post(
@@ -446,6 +457,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
         'username': username,
         'bookid': bookid,
         'bookpage': bookpage,
+        'pagesub': pagesub,
         'bookline': bookline,
       },
     );
@@ -476,6 +488,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     String bookid,
     String bookpage,
     String bookline,
+    String pagesub,
     String comment,
   ) async {
     final username = context.read<UserProvider>().user?.username ?? 'guest';
@@ -486,6 +499,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
         'username': username,
         'bookid': bookid,
         'bookpage': bookpage,
+        'pagesub': pagesub,
         'bookline': bookline,
         'comment': comment,
       },
@@ -513,6 +527,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     String bookid,
     String bookpage,
     String bookline,
+    String pagesub,
   ) {
     final TextEditingController commentController = TextEditingController();
 
@@ -550,7 +565,13 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
                   _showSnackbar(context, 'กรุณาระบุเหตุผล');
                   return;
                 }
-                await _fetchSubmitDispute(bookid, bookpage, bookline, comment);
+                await _fetchSubmitDispute(
+                  bookid,
+                  bookpage,
+                  bookline,
+                  pagesub,
+                  comment,
+                );
                 if (!context.mounted) return;
                 Navigator.of(context).pop();
               },
@@ -572,6 +593,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     String bookid,
     String bookpage,
     String bookline,
+    String pagesub,
   ) {
     final TextEditingController textController = TextEditingController(
       text: initialText,
@@ -618,6 +640,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
                       bookid,
                       bookpage,
                       bookline,
+                      pagesub,
                     );
                     // ignore: use_build_context_synchronously
                     Navigator.of(context).pop();
@@ -690,6 +713,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     String bookid,
     String bookpage,
     String bookline,
+    String pagesub,
   ) async {
     Users? users = await getUsersList();
     if (!context.mounted) return;
@@ -699,7 +723,12 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     }
     bool? confirm = await _showConfirmationDialog(context);
     if (confirm == true) {
-      await _fetchUpdateInsertDataCorrectConfirm(bookid, bookpage, bookline);
+      await _fetchUpdateInsertDataCorrectConfirm(
+        bookid,
+        bookpage,
+        bookline,
+        pagesub,
+      );
     }
   }
 
@@ -708,6 +737,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     String bookid,
     String bookpage,
     String bookline,
+    String pagesub,
   ) async {
     Users? users = await getUsersList();
     if (!context.mounted) return;
@@ -720,7 +750,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     if (!context.mounted) return;
     if (confirm == true) {
       LoadingDialog.show(context);
-      await _fetchConfirmSuscess(bookid, bookpage, bookline);
+      await _fetchConfirmSuscess(bookid, bookpage, bookline, pagesub);
       if (!context.mounted) return;
       LoadingDialog.hide(context);
     }
@@ -771,6 +801,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     final bookid = '${record['tripitaka91_book']}';
     final bookpage = '${record['tripitaka91_page']}';
     final bookline = '${record['tripitaka91_line']}';
+    final pagesub = '${record['tripitaka91_page_sub'] ?? ''}';
 
     if (record['detail_new'] == null) {
       return [
@@ -784,6 +815,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
             bookid,
             bookpage,
             bookline,
+            pagesub,
           ),
         ),
       ];
@@ -794,7 +826,8 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
         _buildTag(
           'ยืนยันข้อมูล',
           TColors.buttonPrimary,
-          onTap: () => _confirmInsertTap(context, bookid, bookpage, bookline),
+          onTap: () =>
+              _confirmInsertTap(context, bookid, bookpage, bookline, pagesub),
         ),
         _buildTag(
           'สมาชิกยืนยันแล้ว ${record['bookconfirm']} ท่าน',
@@ -805,6 +838,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
             bookid,
             bookpage,
             bookline,
+            pagesub,
           ),
         ),
       ];
@@ -819,6 +853,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
             bookid,
             bookpage,
             bookline,
+            pagesub,
           ),
         ),
       ];
@@ -831,8 +866,13 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
       primaryTag = _buildTag(
         'ยืนยันการแก้ไขข้อมูล',
         TColors.buttonPrimary,
-        onTap: () =>
-            _confirmEditSuccessTap(context, bookid, bookpage, bookline),
+        onTap: () => _confirmEditSuccessTap(
+          context,
+          bookid,
+          bookpage,
+          bookline,
+          pagesub,
+        ),
       );
     } else {
       primaryTag = _buildTag(
@@ -851,13 +891,15 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
           bookid,
           bookpage,
           bookline,
+          pagesub,
         ),
       ),
       if (record['booksuscess'] == 1)
         _buildTag(
           'แจ้งว่าการแก้ไขนี้ไม่ถูกต้อง',
           TColors.error,
-          onTap: () => _showDisputeDialog(context, bookid, bookpage, bookline),
+          onTap: () =>
+              _showDisputeDialog(context, bookid, bookpage, bookline, pagesub),
         ),
     ];
   }
@@ -1023,6 +1065,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
                     '${record['tripitaka91_book']}',
                     '${record['tripitaka91_page']}',
                     '${record['tripitaka91_line']}',
+                    '${record['tripitaka91_page_sub'] ?? ''}',
                   ),
                 ),
               ],
@@ -1134,6 +1177,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
               final bookid = '${record['tripitaka91_book']}';
               final bookpage = '${record['tripitaka91_page']}';
               final bookline = '${record['tripitaka91_line']}';
+              final pagesub = '${record['tripitaka91_page_sub'] ?? ''}';
               switch (value) {
                 case 'confirmedUsers':
                   _showDialogUser(
@@ -1142,6 +1186,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
                     bookid,
                     bookpage,
                     bookline,
+                    pagesub,
                   );
                   break;
                 case 'reporter':
@@ -1151,6 +1196,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
                     bookid,
                     bookpage,
                     bookline,
+                    pagesub,
                   );
                   break;
                 case 'detail':
@@ -1171,7 +1217,13 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
                   );
                   break;
                 case 'dispute':
-                  _showDisputeDialog(context, bookid, bookpage, bookline);
+                  _showDisputeDialog(
+                    context,
+                    bookid,
+                    bookpage,
+                    bookline,
+                    pagesub,
+                  );
                   break;
               }
             },

@@ -15,8 +15,15 @@ import 'package:tripitaka91/widget/right_clipper/center_clipper.dart';
 class ShowCorrectSaveWithPage extends StatefulWidget {
   final String bookid;
   final String pageid;
+  // ตัวอักษรหน้าย่อย (ถ้ามี) ของหน้าที่กำลังอ่านอยู่ — ใช้กรองรายการให้ตรง
+  // หน้าย่อยที่ถูกต้องสำหรับหน้าที่มีหน้าย่อยซ้อนกัน (เช่น เล่ม 82 หน้า 18)
+  // ว่างเปล่าสำหรับหน้าปกติทั่วไป
+  final String pagesub;
   const ShowCorrectSaveWithPage(
-      {super.key, required this.bookid, required this.pageid});
+      {super.key,
+      required this.bookid,
+      required this.pageid,
+      this.pagesub = ''});
 
   @override
   State<ShowCorrectSaveWithPage> createState() =>
@@ -67,6 +74,7 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
           'username': tmpUser,
           'bookid': widget.bookid,
           'pageid': widget.pageid,
+          'pagesub': widget.pagesub,
           'opt': opt,
         },
       );
@@ -117,7 +125,7 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
   }
 
   Future<void> _fetchUpdateInsertDataCorrect(String initialText, String bookid,
-      String bookpage, String bookline) async {
+      String bookpage, String bookline, String pagesub) async {
     Users? users = await getUsersList();
     String tmpUser = 'guest';
     if (users != null) {
@@ -130,6 +138,7 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
         'username': tmpUser,
         'bookid': bookid,
         'bookpage': bookpage,
+        'pagesub': pagesub,
         'bookline': bookline,
         'bookdetail': initialText,
       },
@@ -154,8 +163,8 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
     }
   }
 
-  Future<void> _fetchUpdateInsertDataCorrectConfirm(
-      String bookid, String bookpage, String bookline) async {
+  Future<void> _fetchUpdateInsertDataCorrectConfirm(String bookid,
+      String bookpage, String bookline, String pagesub) async {
     Users? users = await getUsersList();
     String tmpUser = 'guest';
     if (users != null) {
@@ -168,6 +177,7 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
         'username': tmpUser,
         'bookid': bookid,
         'bookpage': bookpage,
+        'pagesub': pagesub,
         'bookline': bookline,
       },
     );
@@ -192,13 +202,14 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
   }
 
   Future<void> _fetchDataUser(
-      String bookid, String bookpage, String bookline) async {
+      String bookid, String bookpage, String bookline, String pagesub) async {
     final response = await http.post(
       Uri.parse(tURLtitleUserInPage),
       body: {
         'token': tSecretAPIKey,
         'bookid': bookid,
         'bookpage': bookpage,
+        'pagesub': pagesub,
         'bookline': bookline,
       },
     );
@@ -222,13 +233,14 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
   }
 
   Future<void> _fetchDataUserCorrect(
-      String bookid, String bookpage, String bookline) async {
+      String bookid, String bookpage, String bookline, String pagesub) async {
     final response = await http.post(
       Uri.parse(tURLtitleUserInPageCorrect),
       body: {
         'token': tSecretAPIKey,
         'bookid': bookid,
         'bookpage': bookpage,
+        'pagesub': pagesub,
         'bookline': bookline,
       },
     );
@@ -252,13 +264,14 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
   }
 
   Future<void> _fetchConfirmSuscess(
-      String bookid, String bookpage, String bookline) async {
+      String bookid, String bookpage, String bookline, String pagesub) async {
     final response = await http.post(
       Uri.parse(tURLsuscessCorrectConfirm),
       body: {
         'token': tSecretAPIKey,
         'bookid': bookid,
         'bookpage': bookpage,
+        'pagesub': pagesub,
         'bookline': bookline,
       },
     );
@@ -285,12 +298,12 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
   }
 
   void _showDialogUser(BuildContext context, String title, String bookid,
-      String bookpage, String bookline) {
+      String bookpage, String bookline, String pagesub) {
     showDialog(
       context: context,
       builder: (BuildContext context) {
         return FutureBuilder(
-          future: _fetchDataUser(bookid, bookpage, bookline),
+          future: _fetchDataUser(bookid, bookpage, bookline, pagesub),
           builder: (BuildContext context, AsyncSnapshot<void> snapshot) {
             if (snapshot.connectionState == ConnectionState.done) {
               // Data has been fetched, show the dialog
@@ -344,12 +357,12 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
   }
 
   void _showDialogUserCorrect(BuildContext context, String title, String bookid,
-      String bookpage, String bookline) {
+      String bookpage, String bookline, String pagesub) {
     showDialog(
       context: context,
       builder: (BuildContext context) {
         return FutureBuilder(
-          future: _fetchDataUserCorrect(bookid, bookpage, bookline),
+          future: _fetchDataUserCorrect(bookid, bookpage, bookline, pagesub),
           builder: (BuildContext context, AsyncSnapshot<void> snapshot) {
             if (snapshot.connectionState == ConnectionState.done) {
               // Data has been fetched, show the dialog
@@ -409,7 +422,8 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
       String initialText,
       String bookid,
       String bookpage,
-      String bookline) {
+      String bookline,
+      String pagesub) {
     final TextEditingController textController =
         TextEditingController(text: initialText);
 
@@ -487,7 +501,7 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
                   bool? confirm = await _showConfirmationDialog(context);
                   if (confirm!) {
                     await _fetchUpdateInsertDataCorrect(
-                        inputData, bookid, bookpage, bookline);
+                        inputData, bookid, bookpage, bookline, pagesub);
                     // ignore: use_build_context_synchronously
                     Navigator.of(context).pop(); // ปิดหน้าต่าง
                   }
@@ -836,7 +850,8 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
                                         '${dataTitle[index]['detail_old']}',
                                         '${dataTitle[index]['tripitaka91_book']}',
                                         '${dataTitle[index]['tripitaka91_page']}',
-                                        '${dataTitle[index]['tripitaka91_line']}');
+                                        '${dataTitle[index]['tripitaka91_line']}',
+                                        '${dataTitle[index]['tripitaka91_page_sub'] ?? ''}');
                                   },
                                   child: const SizedBox(
                                     width: 150,
@@ -865,7 +880,8 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
                                                 await _fetchUpdateInsertDataCorrectConfirm(
                                                     '${dataTitle[index]['tripitaka91_book']}',
                                                     '${dataTitle[index]['tripitaka91_page']}',
-                                                    '${dataTitle[index]['tripitaka91_line']}');
+                                                    '${dataTitle[index]['tripitaka91_line']}',
+                                                    '${dataTitle[index]['tripitaka91_page_sub'] ?? ''}');
                                               }
                                             },
                                             child: Align(
@@ -894,7 +910,8 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
                                                   'รายชื่อสมาชิกที่ยืนยันแล้ว',
                                                   '${dataTitle[index]['tripitaka91_book']}',
                                                   '${dataTitle[index]['tripitaka91_page']}',
-                                                  '${dataTitle[index]['tripitaka91_line']}');
+                                                  '${dataTitle[index]['tripitaka91_line']}',
+                                                  '${dataTitle[index]['tripitaka91_page_sub'] ?? ''}');
                                             },
                                             child: Align(
                                               alignment: Alignment.centerLeft,
@@ -923,7 +940,8 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
                                                 'รายชื่อสมาชิกที่ยืนยันแล้ว',
                                                 '${dataTitle[index]['tripitaka91_book']}',
                                                 '${dataTitle[index]['tripitaka91_page']}',
-                                                '${dataTitle[index]['tripitaka91_line']}');
+                                                '${dataTitle[index]['tripitaka91_line']}',
+                                                '${dataTitle[index]['tripitaka91_page_sub'] ?? ''}');
                                           },
                                           child: Align(
                                             alignment: Alignment.centerLeft,
@@ -994,7 +1012,8 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
                                                               await _fetchConfirmSuscess(
                                                                   '${dataTitle[index]['tripitaka91_book']}',
                                                                   '${dataTitle[index]['tripitaka91_page']}',
-                                                                  '${dataTitle[index]['tripitaka91_line']}');
+                                                                  '${dataTitle[index]['tripitaka91_line']}',
+                                                                  '${dataTitle[index]['tripitaka91_page_sub'] ?? ''}');
                                                               if (!context
                                                                   .mounted) {
                                                                 return;
@@ -1058,7 +1077,8 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
                                                     'รายชื่อสมาชิกที่ยืนยันแล้ว',
                                                     '${dataTitle[index]['tripitaka91_book']}',
                                                     '${dataTitle[index]['tripitaka91_page']}',
-                                                    '${dataTitle[index]['tripitaka91_line']}');
+                                                    '${dataTitle[index]['tripitaka91_line']}',
+                                                    '${dataTitle[index]['tripitaka91_page_sub'] ?? ''}');
                                               },
                                               child: Align(
                                                 alignment: Alignment.centerLeft,
@@ -1095,7 +1115,8 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
                                   'รายชื่อสมาชิกที่แจ้งคำที่น่าจะผิด/คำที่น่าจะถูก',
                                   '${dataTitle[index]['tripitaka91_book']}',
                                   '${dataTitle[index]['tripitaka91_page']}',
-                                  '${dataTitle[index]['tripitaka91_line']}');
+                                  '${dataTitle[index]['tripitaka91_line']}',
+                                  '${dataTitle[index]['tripitaka91_page_sub'] ?? ''}');
                             },
                             child: Align(
                               alignment: Alignment.centerLeft,

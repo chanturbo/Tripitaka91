@@ -11,6 +11,7 @@ try {
     $bookid = isset($_POST["bookid"]) ? $_POST["bookid"] : '';
     $bookpage = isset($_POST["bookpage"]) ? $_POST["bookpage"] : '';
     $bookline = isset($_POST["bookline"]) ? $_POST["bookline"] : '';
+    $pagesub = isset($_POST["pagesub"]) ? $_POST["pagesub"] : '';
 
     $tokenkey = $webconfig->getToken();
     if ($token != $tokenkey) {
@@ -29,15 +30,17 @@ try {
         $sql = "SELECT users.*, CONVERT_TZ(log_edit_confirm.tripitaka91_dateconfirm, '+00:00', :timezone) AS tripitaka91_dateconfirm_local
         FROM log_edit_confirm 
         INNER JOIN users ON log_edit_confirm.tripitaka91_user = users.username 
-        WHERE log_edit_confirm.tripitaka91_book = :bookid 
-        AND log_edit_confirm.tripitaka91_page = :bookpage 
-        AND log_edit_confirm.tripitaka91_line = :bookline 
+        WHERE log_edit_confirm.tripitaka91_book = :bookid
+        AND log_edit_confirm.tripitaka91_page = :bookpage
+        AND log_edit_confirm.tripitaka91_page_sub = :pagesub
+        AND log_edit_confirm.tripitaka91_line = :bookline
         ORDER BY log_edit_confirm.tripitaka91_dateconfirm";
 
         $stmt = $conn->prepare($sql);
         $stmt->bindParam(':bookid', $bookid, PDO::PARAM_INT);
         $stmt->bindParam(':bookpage', $bookpage, PDO::PARAM_INT);
-        $stmt->bindParam(':bookline', $bookline, PDO::PARAM_INT);        
+        $stmt->bindParam(':pagesub', $pagesub, PDO::PARAM_STR);
+        $stmt->bindParam(':bookline', $bookline, PDO::PARAM_INT);
         $stmt->bindParam(':timezone', $local_timezone, PDO::PARAM_STR);
         $stmt->execute();
 

@@ -533,8 +533,13 @@ class _BookShowTitleState extends State<BookShowTitle> {
                                         ),
                                         const SizedBox(height: 6),
                                       ] else ...[
-                                        ATextTitleMedium(
-                                          text: '[ $triCatage ]',
+                                        Text(
+                                          '[ $triCatage ]',
+                                          style: const TextStyle(
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.bold,
+                                            color: TColors.primary,
+                                          ),
                                         ),
                                         ATextTitleMedium(
                                           text: 'มีทั้งหมด $numPageAll หน้า',
@@ -570,7 +575,7 @@ class _BookShowTitleState extends State<BookShowTitle> {
                                       ],
                                       const SizedBox(height: 5),
                                       if (lastBookAccess.isNotEmpty)
-                                        TextButton(
+                                        TextButton.icon(
                                           style: ButtonStyle(
                                             backgroundColor:
                                                 WidgetStateProperty.all<Color>(
@@ -582,18 +587,28 @@ class _BookShowTitleState extends State<BookShowTitle> {
                                               widget.isMobile,
                                             );
                                           },
-                                          child: const ATextDiskplayMedium(
+                                          icon: const Icon(
+                                            Icons.history,
+                                            size: 18,
+                                            color: TColors.white,
+                                          ),
+                                          label: const ATextDiskplayMedium(
                                             text:
                                                 'เปิดหน้าที่อ่านล่าสุด', // เล่ม ${lastBookAccess[0].bookLastAccess} หน้า ${lastBookAccess[0].pageLastAccess}',
                                           ),
                                         ),
                                       const SizedBox(height: 5),
-                                      TextButton(
+                                      TextButton.icon(
                                         style: ButtonStyle(
                                           backgroundColor:
                                               WidgetStateProperty.all<Color>(
                                                 TColors.buttonPrimary,
                                               ),
+                                        ),
+                                        icon: const Icon(
+                                          Icons.dialpad,
+                                          size: 18,
+                                          color: TColors.white,
                                         ),
                                         onPressed: () {
                                           showDialog(
@@ -702,7 +717,7 @@ class _BookShowTitleState extends State<BookShowTitle> {
                                             },
                                           );
                                         },
-                                        child: const ATextDiskplayMedium(
+                                        label: const ATextDiskplayMedium(
                                           text: 'เปิดระบุหน้า',
                                         ),
                                       ),
@@ -818,6 +833,12 @@ class _BookShowTitleState extends State<BookShowTitle> {
                                         String noTitle = textTitleReplace.getNo(
                                           title,
                                         );
+                                        String pageSub = textTitleReplace
+                                            .getPageSubFromTitle(
+                                              title,
+                                              bookIds,
+                                              pageId,
+                                            );
 
                                         String
                                         txtTitle = textTitleReplace.replaceText(
@@ -828,7 +849,7 @@ class _BookShowTitleState extends State<BookShowTitle> {
                                         String filename = noTitleCate
                                             .replaceAll('.', '');
                                         filename =
-                                            '$filename-$noTitle-$bookIds-$pageId-$bookLine';
+                                            '$filename-$noTitle-$bookIds-$pageId$pageSub-$bookLine';
                                         await audioPlayerManager.playAudio(
                                           '1',
                                           filename,
@@ -850,13 +871,19 @@ class _BookShowTitleState extends State<BookShowTitle> {
                                           .getPageId(title);
                                       String bookLine = textTitleReplace
                                           .getLineId(title);
+                                      String pageSub = textTitleReplace
+                                          .getPageSubFromTitle(
+                                            title,
+                                            bookIds,
+                                            pageId,
+                                          );
                                       String txtTitle =
                                           '${textTitleReplace.extractText(title).replaceAll(textTitleReplace.getBookBlue(title), '')} ';
                                       sharedImageGenerator.generateAndShare(
                                         context: context,
                                         bookTitle: txtTitle.replaceAll('', ''),
                                         bookid: bookIds,
-                                        pageid: pageId.toString(),
+                                        pageid: '$pageId$pageSub',
                                         lineid: bookLine,
                                         bookBlue: textTitleReplace.getBookBlue(
                                           title,
@@ -878,6 +905,12 @@ class _BookShowTitleState extends State<BookShowTitle> {
                                           .getPageId(title);
                                       String bookLine = textTitleReplace
                                           .getLineId(title);
+                                      String pageSub = textTitleReplace
+                                          .getPageSubFromTitle(
+                                            title,
+                                            bookIds,
+                                            pageId,
+                                          );
                                       String txtTitle =
                                           '${textTitleReplace.extractText(title).replaceAll(textTitleReplace.getBookBlue(title), '')} ';
                                       txtTitle +=
@@ -885,7 +918,7 @@ class _BookShowTitleState extends State<BookShowTitle> {
                                       Clipboard.setData(
                                         ClipboardData(
                                           text:
-                                              '$txtTitle อ่านรายละเอียด -> $tURLmain$bookIds-$pageId-$bookLine.htm',
+                                              '$txtTitle อ่านรายละเอียด -> $tURLmain$bookIds-$pageId$pageSub-$bookLine.htm',
                                         ),
                                       );
                                       _showSnackbar(
@@ -1010,6 +1043,12 @@ class _BookShowTitleState extends State<BookShowTitle> {
                                   triBookline: textTitleReplace.getLineId(
                                     title,
                                   ),
+                                  triBookPageSub: textTitleReplace
+                                      .getPageSubFromTitle(
+                                        title,
+                                        textTitleReplace.getBookId(title),
+                                        textTitleReplace.getPageId(title),
+                                      ),
                                   chkSearch: '',
                                   isMobile: widget.isMobile,
                                   online: widget.online,
@@ -1096,7 +1135,10 @@ class _BookShowTitleState extends State<BookShowTitle> {
           )
         : Scaffold(
             appBar: AppBar(
-              title: ATextDiskplayMedium(text: 'เล่ม $bookid $bookTitleTri91'),
+              title: ATextTitleMediumColor(
+                text: 'เล่ม $bookid $bookTitleTri91',
+                color: TColors.white,
+              ),
             ),
             body: SizedBox(
               //color: Colors.grey[200],
@@ -1141,7 +1183,14 @@ class _BookShowTitleState extends State<BookShowTitle> {
                                     const _SkeletonBox(height: 14, width: 100),
                                     const SizedBox(height: 6),
                                   ] else ...[
-                                    ATextTitleMedium(text: '[ $triCatage ]'),
+                                    Text(
+                                      '[ $triCatage ]',
+                                      style: const TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.bold,
+                                        color: TColors.primary,
+                                      ),
+                                    ),
                                     ATextTitleMedium(
                                       text: 'มีทั้งหมด $numPageAll หน้า',
                                     ),
@@ -1175,7 +1224,7 @@ class _BookShowTitleState extends State<BookShowTitle> {
                                     children: <Widget>[
                                       lastBookAccess.isEmpty
                                           ? const SizedBox.shrink()
-                                          : TextButton(
+                                          : TextButton.icon(
                                               style: ButtonStyle(
                                                 backgroundColor:
                                                     WidgetStateProperty.all<
@@ -1187,18 +1236,28 @@ class _BookShowTitleState extends State<BookShowTitle> {
                                                   widget.isMobile,
                                                 );
                                               },
-                                              child: const ATextDiskplayMedium(
+                                              icon: const Icon(
+                                                Icons.history,
+                                                size: 18,
+                                                color: TColors.white,
+                                              ),
+                                              label: const ATextDiskplayMedium(
                                                 text:
                                                     'เปิดหน้าที่อ่านล่าสุด', // เล่ม ${lastBookAccess[0].bookLastAccess} หน้า ${lastBookAccess[0].pageLastAccess}',
                                               ),
                                             ),
                                       const SizedBox(width: 5),
-                                      TextButton(
+                                      TextButton.icon(
                                         style: ButtonStyle(
                                           backgroundColor:
                                               WidgetStateProperty.all<Color>(
                                                 TColors.buttonPrimary,
                                               ),
+                                        ),
+                                        icon: const Icon(
+                                          Icons.dialpad,
+                                          size: 18,
+                                          color: TColors.white,
                                         ),
                                         onPressed: () {
                                           showDialog(
@@ -1307,7 +1366,7 @@ class _BookShowTitleState extends State<BookShowTitle> {
                                             },
                                           );
                                         },
-                                        child: const ATextDiskplayMedium(
+                                        label: const ATextDiskplayMedium(
                                           text: 'เปิดระบุหน้า',
                                         ),
                                       ),
@@ -1321,45 +1380,6 @@ class _BookShowTitleState extends State<BookShowTitle> {
                       ),
                     ),
                   ),
-                  Row(
-                    children: <Widget>[
-                      const Icon(Icons.book, size: 20, color: Colors.blue),
-                      const ATextBodyMedium(text: ' สารบัญหัวข้อธรรม'),
-                      const SizedBox(width: 10),
-                      IconButton(
-                        color: adaptiveTextColor(context),
-                        icon: const Icon(Icons.copy),
-                        onPressed: () {
-                          String code = widget.triBookid;
-                          String linkPhp = 'tripitaka91_1.php';
-                          Clipboard.setData(
-                            ClipboardData(
-                              text: '$tURLmain$linkPhp?book_code=$code',
-                            ),
-                          );
-                          _showSnackbar(context, 'คัดลอกข้อมูลเรียบร้อยแล้ว');
-                        },
-                      ),
-                      const SizedBox(width: 5),
-                      IconButton(
-                        color: adaptiveTextColor(context),
-                        icon: const Icon(Icons.share),
-                        onPressed: () async {
-                          String code = widget.triBookid;
-                          String linkPhp = 'tripitaka91_1.php';
-                          await SharePlus.instance.share(
-                            ShareParams(
-                              text: '$tURLmain$linkPhp?book_code=$code',
-                              subject: 'สารบัญหัวข้อธรรม เล่ม $code',
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(width: 5),
-                      _buildOpenWebModeButton(context),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
                   Expanded(
                     flex: widget.isMobile ? 4 : 3,
                     child: SearchShowPagesTitleList(

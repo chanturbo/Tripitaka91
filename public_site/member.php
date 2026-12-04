@@ -1,9 +1,26 @@
 <?php
 require_once 'workspace/member_session.php';
 member_require_login();
+require_once 'workspace/db_connect.php';
+
+$db = new Database();
+$conn = $db->getConnection();
 
 $me = member_current();
 $csrfToken = member_csrf_token();
+$isAdmin = member_is_admin($conn);
+
+// บัญชีที่ผูก Google ไว้ไม่เคยมีรหัสผ่านจริงให้กรอก (ดู google_auth.php) —
+// ไม่แสดงช่องกรอกรหัสผ่านตอนลบบัญชีสำหรับบัญชีกลุ่มนี้ ตรวจสอบสดจากฐานข้อมูล
+// เสมอ (คิวรีเดียว คอลัมน์เดียว ต้นทุนต่ำมาก) ไม่ใช้ค่าจาก session ที่ cache
+// ไว้ตั้งแต่ตอน login เพียงอย่างเดียว เพราะ session เก่าก่อนมีการ cache ค่านี้
+// จะไม่มีคีย์นี้เลย ทำให้บัญชี Google ล้วนที่ login ไว้นานแล้วเจอช่องขอ
+// รหัสผ่านที่ไม่มีจริงให้กรอก ทั้งที่ backend (member_api.php) เองก็เช็คสด
+// จากฐานข้อมูลอยู่แล้วและจะปล่อยผ่านได้โดยไม่ต้องใช้รหัสผ่าน
+$stmtGoogleSub = $conn->prepare('SELECT google_sub FROM users WHERE username = :username LIMIT 1');
+$stmtGoogleSub->bindValue(':username', $me['username'] ?? '', PDO::PARAM_STR);
+$stmtGoogleSub->execute();
+$needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
 ?>
 <!DOCTYPE html>
 <html lang="th">
@@ -139,6 +156,7 @@ $csrfToken = member_csrf_token();
         .pager-row{ text-align:center; margin-top:16px; }
         .pager-row .btn{ min-width:100px; }
         #speech-add-btn{ margin-bottom:18px; }
+        .panel-danger-zone{ border-color:rgba(231,76,60,.35); }
 
         /* ---------- Modals ---------- */
         .modal-content{ border:0; border-radius:var(--radius); box-shadow:0 20px 50px rgba(10,20,35,.25); }
@@ -155,6 +173,9 @@ $csrfToken = member_csrf_token();
         <span class="navbar-text pull-right">
             <span class="avatar-circle"><?php echo htmlspecialchars(mb_substr($me['name'], 0, 1, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?></span>
             สวัสดี, <?php echo htmlspecialchars($me['name'], ENT_QUOTES, 'UTF-8'); ?>
+            <?php if ($isAdmin): ?>
+                &nbsp;|&nbsp; <a href="console.php"><i class="fa fa-shield"></i> เครื่องมือผู้ดูแลระบบ</a>
+            <?php endif; ?>
             &nbsp;|&nbsp; <a href="logout.php"><i class="fa fa-sign-out"></i> ออกจากระบบ</a>
         </span>
     </div>
@@ -318,6 +339,18 @@ $csrfToken = member_csrf_token();
         </div>
     </div>
 
+    <div class="panel-member panel-danger-zone">
+        <h3 class="section-title tone-danger"><span class="icon-chip"><i class="fa fa-user-times"></i></span> บัญชีผู้ใช้งาน</h3>
+        <p class="text-muted" style="margin-bottom:16px;">
+            การลบบัญชีจะลบข้อมูลส่วนตัวของคุณออกจากระบบอย่างถาวรและไม่สามารถกู้คืนได้
+            ส่วนคำผิด-คำถูก/คำอ่านผิดที่คุณเคยแจ้งไว้จะยังแสดงอยู่เพื่อประโยชน์ของระบบ
+            แต่จะเปลี่ยนชื่อผู้แจ้งเป็น "บัญชีที่ถูกลบ" แทนชื่อของคุณ
+        </p>
+        <button class="btn btn-outline-danger" id="delete-account-btn">
+            <i class="fa fa-user-times"></i> ลบบัญชีผู้ใช้งาน
+        </button>
+    </div>
+
 </div>
 
 <!-- Modal: แจ้งคำอ่านผิด (speech report) -->
@@ -376,6 +409,34 @@ $csrfToken = member_csrf_token();
     </div>
 </div>
 
+<!-- Modal: ลบบัญชีผู้ใช้งาน -->
+<div class="modal fade" id="deleteAccountModal" tabindex="-1" role="dialog">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal">&times;</button>
+                <h4 class="modal-title">ยืนยันการลบบัญชีผู้ใช้งาน</h4>
+            </div>
+            <div class="modal-body">
+                <?php if ($needsPasswordToDelete): ?>
+                    <p>การลบบัญชีเป็นการดำเนินการถาวรและไม่สามารถย้อนกลับได้ กรุณากรอกรหัสผ่านปัจจุบันของคุณเพื่อยืนยัน</p>
+                    <div class="form-group">
+                        <label>รหัสผ่าน</label>
+                        <input type="password" class="form-control" id="delete-account-password">
+                    </div>
+                <?php else: ?>
+                    <p>การลบบัญชีเป็นการดำเนินการถาวรและไม่สามารถย้อนกลับได้ บัญชีนี้เข้าสู่ระบบด้วย Google กดยืนยันด้านล่างเพื่อลบบัญชี</p>
+                <?php endif; ?>
+                <div class="alert alert-danger" id="delete-account-error" style="display:none;"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">ยกเลิก</button>
+                <button type="button" class="btn btn-danger" id="delete-account-submit">ลบบัญชีถาวร</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script src="tri91_legacy/js/jquery.js"></script>
 <script src="tri91_legacy/js/bootstrap.min.js"></script>
 <script>
@@ -412,7 +473,7 @@ $csrfToken = member_csrf_token();
     }
 
     function bookLink(book, page, line) {
-        var url = 'tripitaka.php?book=' + encodeURIComponent(book) + '&page=' + encodeURIComponent(page) + '&line=' + encodeURIComponent(line);
+        var url = 'tripitaka91.php?book=' + encodeURIComponent(book) + '&page=' + encodeURIComponent(page) + '&line=' + encodeURIComponent(line);
         return '<a href="' + url + '" target="_blank">เล่ม ' + esc(book) + ' / หน้า ' + esc(page) + ' / บรรทัด ' + esc(line) + '</a>';
     }
 
@@ -703,6 +764,44 @@ $csrfToken = member_csrf_token();
                 window.jQuery('#speechModal').modal('hide');
                 loadSpeechList();
                 loadSpeechSummary();
+            });
+    });
+
+    // ===== ลบบัญชีผู้ใช้งาน =====
+    var deleteAccountNeedsPassword = <?php echo $needsPasswordToDelete ? 'true' : 'false'; ?>;
+    var deleteAccountPasswordInput = document.getElementById('delete-account-password');
+
+    document.getElementById('delete-account-btn').addEventListener('click', function () {
+        if (deleteAccountPasswordInput) { deleteAccountPasswordInput.value = ''; }
+        document.getElementById('delete-account-error').style.display = 'none';
+        window.jQuery('#deleteAccountModal').modal('show');
+    });
+
+    document.getElementById('delete-account-submit').addEventListener('click', function () {
+        var password = deleteAccountPasswordInput ? deleteAccountPasswordInput.value : '';
+        var errorBox = document.getElementById('delete-account-error');
+
+        if (deleteAccountNeedsPassword && password === '') {
+            errorBox.textContent = 'กรุณากรอกรหัสผ่าน';
+            errorBox.style.display = 'block';
+            return;
+        }
+
+        var body = new URLSearchParams();
+        body.set('action', 'delete_account');
+        body.set('csrf_token', CSRF_TOKEN);
+        body.set('password', password);
+
+        fetch('workspace/member_api.php', { method: 'POST', body: body })
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                if (!res.success) {
+                    errorBox.textContent = res.message || 'เกิดข้อผิดพลาด';
+                    errorBox.style.display = 'block';
+                    return;
+                }
+                window.jQuery('#deleteAccountModal').modal('hide');
+                window.location.href = 'login.php';
             });
     });
 
