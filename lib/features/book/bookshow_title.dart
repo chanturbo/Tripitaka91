@@ -131,6 +131,16 @@ class _BookShowTitleState extends State<BookShowTitle> {
     _getLastBook();
     getDataTri91();
     widget.online ? _fetchDataTitle() : _fetchDataTitleInBook();
+    // ซิงค์คำแก้ไข (typo correction) ของเล่มนี้เบื้องหลัง ตั้งแต่ตอนเปิดหน้า
+    // สารบัญ/หัวข้อของเล่ม (ก่อนที่จะเข้าไปอ่านหน้าจริงใน Tri91PageViewHtml
+    // ซึ่งก็เรียก wrapper เดียวกันนี้อีกที — DatabaseHelper.syncBookCorrections
+    // มี session-dedupe กันเรียกซ้ำอยู่แล้ว) เพื่อให้มีเวลาซิงค์เสร็จก่อนผู้ใช้
+    // ไปถึงหน้าอ่านจริง โดยเฉพาะ sync ครั้งแรกที่ต้องโหลดทั้งเล่ม
+    dbHelper.syncBookCorrectionsIfNeeded(
+      widget.triBookid,
+      widget.online,
+      tSecretAPIKey,
+    );
   }
 
   @override

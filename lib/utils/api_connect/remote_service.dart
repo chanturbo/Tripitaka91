@@ -535,6 +535,42 @@ class RemoteServiceBookTri91All {
   }
 }
 
+class RemoteServiceSyncBookLines {
+  // เนื้อหาตอบกลับเป็น {success, full, server_time, rows} ไม่ตรงกับ model ไหน
+  // ที่มีอยู่เลย (full=true คืนทั้งเล่ม, full=false คืนเฉพาะบรรทัดที่เปลี่ยน
+  // จาก log_edit_history) จึงคืนเป็น Map ตรงๆ แทนการสร้าง model ใหม่
+  Future<Map<String, dynamic>?> syncBook(
+      String bookId, String since, String token) async {
+    try {
+      var client = http.Client();
+      var uri = Uri.parse(tURLsyncBookLines);
+
+      var data = {
+        'bookid': bookId,
+        'since': since,
+        'token': token,
+      };
+
+      var response = await client.post(
+        uri,
+        body: data,
+      );
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      } else {
+        // ignore: avoid_print
+        print('Error: ${response.statusCode}');
+        return null;
+      }
+    } catch (e) {
+      // ignore: avoid_print
+      print('Error: $e');
+      return null;
+    }
+  }
+}
+
 class GetLastRead {
   static List<LastBookAccess> generateDummyData() {
     List<LastBookAccess> dummyDataList = [];

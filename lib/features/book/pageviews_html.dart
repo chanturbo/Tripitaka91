@@ -184,6 +184,16 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
     getBookTri91All();
     _loadShowLeftPanel();
     _loadColour();
+    // ซิงค์คำแก้ไข (typo correction) ของเล่มนี้เบื้องหลัง แบบ fire-and-forget
+    // ไม่ await เพราะไม่ต้องการให้หน้านี้รอ/แสดง loading — ผลจะโผล่ตอนเปิด
+    // เล่ม/หน้านี้ครั้งถัดไป (ดู DatabaseHelper.syncBookCorrectionsIfNeeded —
+    // รวม logic เช็คเว็บ/connectivity/dedupe ไว้ที่เดียว ใช้ร่วมกับ
+    // BookShowTitle.initState)
+    dbHelper.syncBookCorrectionsIfNeeded(
+      widget.triBookid,
+      widget.online,
+      tSecretAPIKey,
+    );
 
     pageController = PageController(
       initialPage: widget.triPageid,

@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 import 'dart:convert'; // เพิ่มการนำเข้าเพื่อใช้ jsonEncode
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:tripitaka91/utils/api_connect/remote_service.dart';
+import 'package:tripitaka91/utils/connectivity/check_internet_connection.dart';
 import 'package:tripitaka91/utils/models/book_tri91.dart';
 import 'package:tripitaka91/utils/models/last_book_access.dart';
 import 'package:tripitaka91/utils/models/rand_title.dart';
@@ -15,6 +17,12 @@ import 'package:tripitaka91/utils/models/tri91_bookall.dart';
 class DatabaseHelper {
   static final DatabaseHelper _instance = DatabaseHelper._internal();
   static Database? _database;
+
+  // กัน syncBookCorrections ยิงซ้ำสำหรับเล่มเดียวกันในรอบแอปเดียวกัน (เช่น
+  // เปิดหน้าสารบัญเล่ม (BookShowTitle) แล้วกดเข้าไปอ่านหน้า (Tri91PageViewHtml)
+  // ติดกันเร็วๆ ทั้งสองจุดเรียก method เดียวกันนี้) — sync แค่ครั้งแรกที่เปิด
+  // เล่มนั้นในรอบแอปนี้พอ เปิดแอปใหม่ค่อย sync ให้อีกครั้ง
+  static final Set<String> _syncedBooksThisSession = {};
 
   factory DatabaseHelper() {
     return _instance;
@@ -39,12 +47,27 @@ class DatabaseHelper {
 
     return await openDatabase(
       dbPath,
-      version: 1,
+      version: 2,
       // onCreate: (db, version) {
       //   return db.execute(
       //     'CREATE TABLE items(id INTEGER PRIMARY KEY, name TEXT)',
       //   );
       // },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          // DB ที่ฝังมากับแอป (assets/db/tripitaka91.zip) หลายเวอร์ชันถูกสร้าง
+          // ก่อนฟีเจอร์แยกหน้าย่อย (ดู LETTERED_SUBPAGE_MIGRATION.md) จึงไม่มี
+          // คอลัมน์ book_pages_sub เลย — เพิ่มให้ตอนนี้ครั้งเดียวตอนอัพเดตแอป
+          // ครอบ try/catch เผื่อ asset บางรุ่นในอนาคตมีคอลัมน์นี้มาแล้ว
+          try {
+            await db.execute(
+              "ALTER TABLE tripitaka91_91book_line ADD COLUMN book_pages_sub TEXT NOT NULL DEFAULT ''",
+            );
+          } catch (_) {
+            // คอลัมน์มีอยู่แล้ว ไม่ต้องทำอะไร
+          }
+        }
+      },
     );
   }
 
@@ -208,6 +231,121 @@ class DatabaseHelper {
       debugPrint('Error retrieving data from SQLite: $e');
       return null;
     }
+  }
+
+  // ซิงค์คำแก้ไข (typo correction) ของเล่มนี้จากฐานข้อมูลออนไลน์ลง local SQLite
+  // ทำงานแบบ best-effort เบื้องหลัง เรียกตอนเปิดเล่มนั้นๆ ตอนออนไลน์ (ดู
+  // Tri91PageViewHtml.initState) จึงต้องไม่ throw ออกไปให้ผู้เรียกเลย และไม่มี
+  // UI ใดๆ รองาน — คำแก้ไขจะโผล่ตอนเปิดเล่ม/หน้านั้นครั้งถัดไป
+  //
+  // ครั้งแรกที่ซิงค์เล่มนี้ (ยังไม่มี lastSync เก็บไว้) จะดึงทั้งเล่มมาแทนที่ของ
+  // เดิมทั้งหมด เพื่อให้ครอบคลุมกรณี local DB เก่าที่ book_lines ของหน้าย่อย
+  // (book_pages_sub) ยังปนกับหน้าหลักอยู่ด้วย ครั้งถัดไปจะซิงค์แบบ incremental
+  // จาก log_edit_history เท่านั้น
+  Future<void> syncBookCorrections(String bookId, String token) async {
+    // เช็ค+มาร์คว่า "กำลัง/ได้ sync แล้ว" ทันที (ก่อน await แรก) เพื่อกัน
+    // สองจุดเรียก (BookShowTitle + Tri91PageViewHtml) ที่เปิดเล่มเดียวกันเร็วๆ
+    // ติดกันยิง request ซ้ำซ้อน — แต่ถ้าสุดท้าย sync รอบนี้ล้มเหลว จะเอาออกจาก
+    // set อีกที (ดูทุกจุด "remove" ด้านล่าง) ไม่งั้นความล้มเหลวครั้งเดียวจะกัน
+    // ไม่ให้ลองใหม่เลยไปตลอดรอบแอปนี้
+    if (_syncedBooksThisSession.contains(bookId)) return;
+    _syncedBooksThisSession.add(bookId);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lastSyncKey = 'lastSync_book_$bookId';
+      final since = prefs.getString(lastSyncKey) ?? '';
+
+      final result = await RemoteServiceSyncBookLines().syncBook(
+        bookId,
+        since,
+        token,
+      );
+      if (result == null || result['success'] != true) {
+        _syncedBooksThisSession.remove(bookId);
+        return;
+      }
+
+      final bool isFull = result['full'] == true;
+      final List<dynamic> rows = result['rows'] ?? [];
+      final String? serverTime = result['server_time'];
+
+      // full sync ที่คืนแถวว่างผิดปกติ (เช่นปัญหาชั่วคราวฝั่ง server) ต้องไม่
+      // ลบข้อมูลเล่มนี้ทิ้งทั้งเล่มโดยไม่มีอะไรมาแทน และต้องไม่บันทึก lastSync
+      // ไว้ ไม่งั้นจะไม่มีทางดึง full sync รอบใหม่ได้อีกเลย (since จะไม่ว่างแล้ว)
+      if (isFull && rows.isEmpty) {
+        _syncedBooksThisSession.remove(bookId);
+        return;
+      }
+
+      final db = await database;
+
+      final bookIdInt = int.parse(bookId);
+
+      if (isFull) {
+        await db.transaction((txn) async {
+          await txn.delete(
+            'tripitaka91_91book_line',
+            where: 'book_id = ?',
+            whereArgs: [bookIdInt],
+          );
+          final batch = txn.batch();
+          for (final row in rows) {
+            batch.insert('tripitaka91_91book_line', {
+              'book_id': bookIdInt,
+              'book_pages': int.parse(row['book_pages'].toString()),
+              'book_pages_sub': row['book_pages_sub'] ?? '',
+              'book_line': int.parse(row['book_line'].toString()),
+              'book_lines': int.parse(row['book_lines'].toString()),
+              'book_detail': row['book_detail'] ?? '',
+            });
+          }
+          await batch.commit(noResult: true);
+        });
+      } else if (rows.isNotEmpty) {
+        final batch = db.batch();
+        for (final row in rows) {
+          batch.update(
+            'tripitaka91_91book_line',
+            {'book_detail': row['book_detail']},
+            where: 'book_id = ? AND book_pages = ? AND book_pages_sub = ? AND book_lines = ?',
+            whereArgs: [
+              bookIdInt,
+              int.parse(row['book_pages'].toString()),
+              row['book_pages_sub'] ?? '',
+              int.parse(row['book_lines'].toString()),
+            ],
+          );
+        }
+        await batch.commit(noResult: true);
+      }
+
+      if (serverTime != null) {
+        await prefs.setString(lastSyncKey, serverTime);
+      }
+    } catch (e) {
+      debugPrint('Error syncing book corrections: $e');
+      _syncedBooksThisSession.remove(bookId);
+    }
+  }
+
+  // Wrapper เดียวที่ widget ทุกจุด (BookShowTitle, Tri91PageViewHtml) ควรเรียก
+  // แทนการเช็ค kIsWeb/connectivity/dedupe กันเองซ้ำๆ ในแต่ละไฟล์ — รวม logic
+  // ไว้ที่เดียวกันดังนี้:
+  // 1. ข้ามทั้งหมดบนเว็บ (ไม่มี local SQLite ให้ซิงค์เข้า)
+  // 2. เช็ค session-dedupe ก่อนแม้แต่จะ probe เน็ต (เร็วและไม่มี network call
+  //    เลยถ้าเล่มนี้ sync ไปแล้ว/กำลังทำอยู่ในรอบแอปนี้)
+  // 3. ถ้ายังไม่ online ตาม flag ที่ส่งมา ค่อย probe เน็ตจริงอีกที (เผื่อ flag
+  //    เก่าจากตอนเปิดแอป)
+  Future<void> syncBookCorrectionsIfNeeded(
+    String bookId,
+    bool knownOnline,
+    String token,
+  ) async {
+    if (kIsWeb) return;
+    if (_syncedBooksThisSession.contains(bookId)) return;
+    final isOnline = knownOnline || await checkInternetConnection();
+    if (!isOnline) return;
+    await syncBookCorrections(bookId, token);
   }
 
   Future<List<RandTitle>?> getTitle(String bookId) async {

@@ -78,6 +78,7 @@ const String tURLresolveLogEditDispute = "${tURL}resolve_logedit_dispute.php";
 const String tURLwords = "${tURL}show_words.php";
 const String tURLdeleteUser = "${tURL}delete_user.php";
 const String tURLgoogleLogin = "${tURL}google_login.php";
+const String tURLsyncBookLines = "${tURL}sync_book_lines.php";
 
 // Web application OAuth client ID จาก Google Cloud Console (โปรเจกต์ Tripitaka91)
 // ใช้เป็น serverClientId ตอนเรียก GoogleSignIn.instance.initialize() เพื่อให้
