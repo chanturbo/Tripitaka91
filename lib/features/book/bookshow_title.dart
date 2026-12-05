@@ -1386,6 +1386,7 @@ class _BookShowTitleState extends State<BookShowTitle> {
                       bookid: widget.triBookid,
                       isMobile: widget.isMobile,
                       online: widget.online,
+                      bookTitle: bookTitleTri91,
                     ),
                   ),
                 ],

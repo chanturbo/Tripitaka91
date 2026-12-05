@@ -10,11 +10,13 @@ import 'package:tripitaka91/utils/db_helper/db_helper.dart';
 import 'package:tripitaka91/utils/img_service/shared_image_generator.dart';
 import 'package:tripitaka91/utils/launch_url/launch_url.dart';
 import 'package:tripitaka91/utils/models/users.dart';
+import 'package:tripitaka91/utils/pdf_export/export_title_list_pdf.dart';
 import 'package:tripitaka91/utils/pdf_viewer/open_asset_pdf.dart';
 import 'package:tripitaka91/utils/play_audio/audio_manager.dart';
 import 'package:tripitaka91/utils/providers/user_provider.dart';
 import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
 import 'package:tripitaka91/utils/text_title_replace/text_title_replace.dart';
+import 'package:tripitaka91/utils/theme/theme_helpers.dart';
 import 'package:tripitaka91/widget/audio/edit_speak.dart';
 import 'package:tripitaka91/widget/auto_text/auto_text.dart';
 import 'package:tripitaka91/widget/dialogs/edit_dhamma_topic_dialog.dart';
@@ -197,8 +199,42 @@ class _ShowTitlePagesState extends State<ShowTitlePages> {
               ),
             ),
           ),
+          Tooltip(
+            message: 'ส่งออกเป็น PDF',
+            child: IconButton(
+              color: adaptiveTextColor(context),
+              icon: const Icon(Icons.picture_as_pdf),
+              iconSize: 18,
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              onPressed: _exportPdf,
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  // รวบรวมแถวที่โหลดมาแล้วทั้งหมดใน dataTitle ให้เป็นข้อมูลสำหรับสร้าง PDF
+  // สารบัญแนวตั้ง (ตรงกับที่แสดงบนจอ: เลขลำดับ/รายละเอียด/ป้ายเล่ม-หน้า)
+  Future<void> _exportPdf() async {
+    final entries = dataTitle.map((raw) {
+      final detail =
+          '${textTitleReplace.extractText(raw).replaceAll(textTitleReplace.getBookBlue(raw), '')} ';
+      return TitleListPdfEntry(
+        detail: detail,
+        blueTag: textTitleReplace.extractRemainingText(raw),
+        redTag: 'เล่มสีแดง ${textTitleReplace.getBookRed(raw)}',
+        bookId: textTitleReplace.getBookId(raw),
+        pageId: textTitleReplace.getPageId(raw),
+        lineId: textTitleReplace.getLineId(raw),
+      );
+    }).toList();
+
+    await exportTitleListAsPdf(
+      title: 'ผลค้นหา: ${widget.wordSearch}',
+      entries: entries,
     );
   }
 
@@ -277,9 +313,7 @@ class _ShowTitlePagesState extends State<ShowTitlePages> {
             message: 'เปิดในโหมดเว็บ',
             child: IconButton(
               color: Colors.white,
-              icon: widget.isM
-                  ? const Icon(Icons.language, size: 25)
-                  : const ATextDiskplayMedium(text: ' เปิดในโหมดเว็บ '),
+              icon: const Icon(Icons.language),
               onPressed: () async {
                 String searchText = widget.wordSearch;
                 int index = widget.menuList.indexWhere(

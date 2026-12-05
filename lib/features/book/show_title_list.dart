@@ -10,6 +10,7 @@ import 'package:tripitaka91/utils/db_helper/db_helper.dart';
 import 'package:tripitaka91/utils/img_service/shared_image_generator.dart';
 import 'package:tripitaka91/utils/launch_url/launch_url.dart';
 import 'package:tripitaka91/utils/models/users.dart';
+import 'package:tripitaka91/utils/pdf_export/export_title_list_pdf.dart';
 import 'package:tripitaka91/utils/play_audio/audio_manager.dart';
 import 'package:tripitaka91/utils/providers/user_provider.dart';
 import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
@@ -28,11 +29,15 @@ class SearchShowPagesTitleList extends StatefulWidget {
   final String bookid;
   final bool isMobile;
   final bool online;
+  // ชื่อหนังสือ (เช่น "มหาวิภังค์ เล่ม ๑ ภาค ๑") ต่อจาก "เล่ม X" ในหัวเรื่อง
+  // PDF ที่ส่งออก — ว่างได้ถ้าผู้เรียกไม่มีให้ (ไม่กระทบการแสดงผลหน้าจอปกติ)
+  final String bookTitle;
   const SearchShowPagesTitleList({
     super.key,
     required this.bookid,
     required this.isMobile,
     required this.online,
+    this.bookTitle = '',
   });
 
   @override
@@ -253,12 +258,47 @@ class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
                   ),
                   const SizedBox(width: 10),
                   _buildOpenWebModeButton(context),
+                  const SizedBox(width: 10),
+                  Tooltip(
+                    message: 'ส่งออกเป็น PDF',
+                    child: IconButton(
+                      color: adaptiveTextColor(context),
+                      icon: const Icon(Icons.picture_as_pdf),
+                      iconSize: 18,
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      onPressed: _exportPdf,
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  // รวบรวมแถวที่โหลดมาแล้วทั้งหมดใน dataTitle ให้เป็นข้อมูลสำหรับสร้าง PDF
+  // สารบัญแนวตั้ง (ตรงกับที่แสดงบนจอ: เลขลำดับ/รายละเอียด/ป้ายเล่ม-หน้า)
+  Future<void> _exportPdf() async {
+    final entries = dataTitle.map((raw) {
+      final detail =
+          '${textTitleReplace.extractText(raw).replaceAll(textTitleReplace.getBookBlue(raw), '')} ';
+      return TitleListPdfEntry(
+        detail: detail,
+        blueTag: textTitleReplace.extractRemainingText(raw),
+        redTag: 'เล่มสีแดง ${textTitleReplace.getBookRed(raw)}',
+        bookId: textTitleReplace.getBookId(raw),
+        pageId: textTitleReplace.getPageId(raw),
+        lineId: textTitleReplace.getLineId(raw),
+      );
+    }).toList();
+
+    await exportTitleListAsPdf(
+      title: 'สารบัญหัวข้อธรรม เล่ม ${widget.bookid} ${widget.bookTitle}',
+      entries: entries,
     );
   }
 
