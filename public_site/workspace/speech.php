@@ -99,43 +99,59 @@ function thaiRelece($thaiText) {
 // เท่านั้น ไม่เขียนกลับฐานข้อมูล และ query ด้วย SELECT อย่างเดียว จึงไม่กระทบ
 // ข้อมูลพระไตรปิฎกที่เก็บไว้จริงแต่อย่างใด
 function applyConfirmedPronunciations($text) {
+    $rows = [];
     try {
         $db = new Database();
         $conn = $db->getConnection();
         $stmt = $conn->query('SELECT words, words_speak FROM log_speak WHERE speak_suscess = 1');
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        if (!$rows) {
-            return $text;
-        }
+    } catch (Exception $e) {
+        // อ่านคำอ่านไม่สำเร็จ (เช่น ต่อฐานข้อมูลไม่ได้) ใช้ข้อความเดิมแทน
+        // ไม่ควรทำให้การอ่านออกเสียงทั้งหมดล้มเหลวไปด้วย ถือว่าไม่มีคำยืนยัน
+        $rows = [];
+    }
 
+    if ($rows) {
         // เรียงคำยาวไปสั้นก่อนแทนที่ — ถ้าคำสั้นเป็น substring ของคำยาวกว่า
         // (เช่น "สัง" อยู่ใน "สังฆ") แทนคำสั้นก่อนจะไปกินพื้นที่ของคำยาว จน
         // ไม่เหลือให้แทนที่คำยาวอีกต่อไป
         usort($rows, function ($a, $b) {
             return mb_strlen($b['words'], 'UTF-8') - mb_strlen($a['words'], 'UTF-8');
         });
-
-        foreach ($rows as $row) {
-            $wordOld = $row['words'];
-            $wordNew = $row['words_speak'];
-            if ($wordOld !== '' && $wordOld !== null && strpos($text, $wordOld) !== false) {
-                $text = str_replace($wordOld, $wordNew, $text);
-            }
-        }
-        return $text;
-    } catch (Exception $e) {
-        // อ่านคำอ่านไม่สำเร็จ (เช่น ต่อฐานข้อมูลไม่ได้) ใช้ข้อความเดิมแทน
-        // ไม่ควรทำให้การอ่านออกเสียงทั้งหมดล้มเหลวไปด้วย
-        return $text;
     }
+
+    // ต้องแทนคำยืนยันในข้อความ "ดิบ" ก่อนที่ thaiRelece() จะได้แก้ไขมัน (เช่น
+    // ถ้ามีคนแจ้งแก้คำว่า "ก" ตัวเดียวคั่นด้วยเว้นวรรค ถ้า thaiRelece() ทำก่อน
+    // จะเติมสระ "ะ" ไปแล้ว ทำให้หาคำเดิมที่ยืนยันไว้ไม่เจอ) แต่ก็ต้องกันไม่ให้
+    // thaiRelece() ที่รันต่อจากนี้ไปแก้ไขคำอ่านที่ยืนยันแล้วซ้ำอีกที (เช่นถ้า
+    // คำอ่านที่ยืนยันเองก็เป็นพยัญชนะเดี่ยวคั่นด้วยเว้นวรรค) จึงสลับคำยืนยัน
+    // เป็น placeholder ที่ไม่มีอักษรไทยไว้ก่อน ให้ thaiRelece() ผ่านไปเฉย ๆ
+    // แล้วค่อยแทน placeholder กลับเป็นคำอ่านจริงหลัง thaiRelece() เสร็จแล้ว
+    $placeholders = [];
+    foreach ($rows as $i => $row) {
+        $wordOld = $row['words'];
+        $wordNew = $row['words_speak'];
+        if ($wordOld === '' || $wordOld === null || strpos($text, $wordOld) === false) {
+            continue;
+        }
+        $placeholder = "\x01{$i}\x02";
+        $text = str_replace($wordOld, $placeholder, $text);
+        $placeholders[$placeholder] = $wordNew;
+    }
+
+    $text = thaiRelece($text);
+
+    return $placeholders
+        ? str_replace(array_keys($placeholders), array_values($placeholders), $text)
+        : $text;
 }
 
   $text_to_convert = thaiToArabic($text_to_convert);
-  $text_to_convert = thaiRelece($text_to_convert);
 
-  // แทนที่คำอ่านที่ยืนยันแล้วทุกประเภทเนื้อหา (ดูเหตุผลที่ฟังก์ชัน
-  // applyConfirmedPronunciations ด้านบน) — ไม่จำกัดเฉพาะ title ใดค่าหนึ่ง
-  // เพราะใช้ได้ทั้งบรรทัดพระไตรปิฎก, หัวข้อธรรม/สารบัญ, พจนานุกรม, ผลค้นหา
+  // แทนที่คำอ่านที่ยืนยันแล้วทุกประเภทเนื้อหา และรัน thaiRelece() ให้ (ดู
+  // เหตุผลของลำดับการทำงานในฟังก์ชัน applyConfirmedPronunciations ด้านบน) —
+  // ไม่จำกัดเฉพาะ title ใดค่าหนึ่ง เพราะใช้ได้ทั้งบรรทัดพระไตรปิฎก, หัวข้อธรรม/
+  // สารบัญ, พจนานุกรม, ผลค้นหา
   $text_to_convert = applyConfirmedPronunciations($text_to_convert);
 
 if ($title == '4'){

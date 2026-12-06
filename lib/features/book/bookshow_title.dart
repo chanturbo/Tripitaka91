@@ -16,6 +16,8 @@ import 'package:tripitaka91/utils/models/last_book_access.dart';
 import 'package:tripitaka91/utils/models/rand_title.dart';
 import 'package:tripitaka91/utils/models/tri91_bookall.dart';
 import 'package:tripitaka91/utils/models/users.dart';
+import 'package:tripitaka91/utils/pdf_export/export_title_list_pdf.dart';
+import 'package:tripitaka91/utils/pdf_export/fetch_all_paginated.dart';
 import 'package:tripitaka91/utils/play_audio/audio_manager.dart';
 import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
 import 'package:tripitaka91/utils/text_title_replace/text_title_replace.dart';
@@ -28,7 +30,6 @@ import 'package:tripitaka91/widget/dialogs/online_speech_consent_dialog.dart';
 import 'package:tripitaka91/widget/login/loading_dialog.dart';
 import 'package:tripitaka91/features/book/pageviews_html.dart';
 import 'package:tripitaka91/utils/theme/theme_helpers.dart';
-import 'package:tripitaka91/widget/right_clipper/center_clipper.dart';
 import 'package:tripitaka91/widget/volume_helper/volume_helper.dart';
 
 // Pulsing grey placeholder block shown while the header/title data is
@@ -431,20 +432,34 @@ class _BookShowTitleState extends State<BookShowTitle> {
     }
   }
 
+  // ฟอนต์/ขนาดเดียวกับ show_title_list.dart (THSarabunNew 22, บีบ line height
+  // ลงด้วย height ตรงๆ เพราะ THSarabunNew มี line height ตามธรรมชาติสูง)
   Widget _showText(String title, String mark) {
-    if (mark == 'TRUE') {
-      return Text(
-        title,
-        style: TextStyle(
-          fontSize: widget.isMobile ? 18 : 16,
-          color: Colors.red,
-        ),
-      );
-    } else {
-      return widget.isMobile
-          ? ATextTitleMedium18(text: title)
-          : ATextTitleMedium(text: title);
-    }
+    const double titleFontSize = 22.0;
+    const double titleLineHeight = 1.6;
+    return Text(
+      title,
+      style: TextStyle(
+        fontFamily: 'THSarabunNew',
+        fontSize: titleFontSize,
+        height: titleLineHeight,
+        color: mark == 'TRUE' ? Colors.red : null,
+      ),
+    );
+  }
+
+  // ป้ายเล่ม/หน้าแบบ chip มุมโค้ง แทนทรงริบบิ้นสามเหลี่ยมคู่เดิม
+  // (DoubleTriangleRectangleClipper) ให้ดูสะอาดและเข้ากับโทนมุมโค้ง/การ์ด
+  // ที่เหลือของแอปมากขึ้น (เหมือน show_title_list.dart)
+  Widget _tagChip(String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: ATextLabelSmall(text: text),
+    );
   }
 
   void _showInputDialog(
@@ -779,6 +794,14 @@ class _BookShowTitleState extends State<BookShowTitle> {
                               },
                             ),
                             _buildOpenWebModeButton(context),
+                            Tooltip(
+                              message: 'ส่งออกเป็น PDF',
+                              child: IconButton(
+                                color: adaptiveTextColor(context),
+                                icon: const Icon(Icons.picture_as_pdf),
+                                onPressed: _exportPdf,
+                              ),
+                            ),
                           ],
                         ),
                         // ไม่มีช่องค้นหาหัวข้อในหน้าจอมือถือ (ตัดออกตามคำขอ) —
@@ -796,276 +819,331 @@ class _BookShowTitleState extends State<BookShowTitle> {
                       if (index < items.length) {
                         final title = items[index];
                         // จัดการข้อมูลที่จะแสดงใน ListTile
-                        return ListTile(
-                          dense: true,
-                          contentPadding: const EdgeInsets.fromLTRB(
-                            12,
-                            8,
-                            12,
-                            2,
-                          ),
-                          leading: CircleAvatar(
-                            radius: 16,
-                            backgroundColor: Colors.blue[900],
-                            foregroundColor: Colors.white,
-                            child: ATextDiskplayMedium(text: '${index + 1}'),
-                          ),
-                          title: _showText(
-                            '${textTitleReplace.extractText(title).replaceAll(textTitleReplace.getBookBlue(title), '')} ',
-                            textTitleReplace.getMark(title),
-                          ),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                        // สลับสีพื้นหลังระหว่างแถวคู่/คี่ เหมือนตารางบนหน้าเว็บ
+                        // ใช้ Material แทน Container เพราะ ListTile ต้องวาด
+                        // ink splash บน Material ที่ใกล้ที่สุด (เหมือน
+                        // show_title_list.dart)
+                        return Material(
+                          color: index.isEven
+                              ? adaptiveSurfaceColor(context)
+                              : adaptivePageColor(context),
+                          child: Column(
                             children: [
-                              Row(
-                                children: [
-                                  if (widget.online || volumeHelper.showVolume)
+                              ListTile(
+                                dense: true,
+                                visualDensity: VisualDensity.compact,
+                                minVerticalPadding: 0,
+                                contentPadding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  4,
+                                  12,
+                                  0,
+                                ),
+                                leading: SizedBox(
+                                  width: 32,
+                                  child: Align(
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      '${index + 1}',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: Colors.grey.shade700,
+                                        fontSize: 14.0,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                title: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Expanded(
+                                      child: _showText(
+                                        '${textTitleReplace.extractText(title).replaceAll(textTitleReplace.getBookBlue(title), '')} ',
+                                        textTitleReplace.getMark(title),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    if (widget.online ||
+                                        volumeHelper.showVolume)
+                                      CircularIconButton(
+                                        icon: Icons.volume_up,
+                                        size: widget.isMobile ? 22 : 18,
+                                        color: Colors.blue[300]!,
+                                        onTap: () async {
+                                          if (!await ensureOnlineSpeechConsent(
+                                            context,
+                                          )) {
+                                            return;
+                                          }
+                                          // ignore: use_build_context_synchronously
+                                          LoadingDialog.show(context);
+                                          String bookIds = textTitleReplace
+                                              .getBookId(title);
+                                          String pageId = textTitleReplace
+                                              .getPageId(title);
+                                          String bookLine = textTitleReplace
+                                              .getLineId(title);
+                                          String noTitleCate = textTitleReplace
+                                              .getCate(title);
+                                          String noTitle = textTitleReplace
+                                              .getNo(title);
+                                          String pageSub = textTitleReplace
+                                              .getPageSubFromTitle(
+                                                title,
+                                                bookIds,
+                                                pageId,
+                                              );
+
+                                          String txtTitle = textTitleReplace
+                                              .replaceText(
+                                                textTitleReplace.extractText(
+                                                  title,
+                                                ),
+                                                textTitleReplace.getBookBlue(
+                                                  title,
+                                                ),
+                                              );
+
+                                          String filename = noTitleCate
+                                              .replaceAll('.', '');
+                                          filename =
+                                              '$filename-$noTitle-$bookIds-$pageId$pageSub-$bookLine';
+                                          await audioPlayerManager.playAudio(
+                                            '1',
+                                            filename,
+                                            txtTitle,
+                                          );
+
+                                          // ignore: use_build_context_synchronously
+                                          LoadingDialog.hide(context);
+                                        },
+                                      ),
                                     CircularIconButton(
-                                      icon: Icons.volume_up,
-                                      size: widget.isMobile ? 22 : 18,
+                                      icon: Icons.share,
+                                      size: widget.isMobile ? 21 : 16,
                                       color: Colors.blue[300]!,
-                                      onTap: () async {
-                                        if (!await ensureOnlineSpeechConsent(
-                                          context,
-                                        )) {
-                                          return;
-                                        }
-                                        // ignore: use_build_context_synchronously
-                                        LoadingDialog.show(context);
+                                      onTap: () {
                                         String bookIds = textTitleReplace
                                             .getBookId(title);
                                         String pageId = textTitleReplace
                                             .getPageId(title);
                                         String bookLine = textTitleReplace
                                             .getLineId(title);
-                                        String noTitleCate = textTitleReplace
-                                            .getCate(title);
-                                        String noTitle = textTitleReplace.getNo(
-                                          title,
-                                        );
                                         String pageSub = textTitleReplace
                                             .getPageSubFromTitle(
                                               title,
                                               bookIds,
                                               pageId,
                                             );
-
-                                        String
-                                        txtTitle = textTitleReplace.replaceText(
-                                          textTitleReplace.extractText(title),
-                                          textTitleReplace.getBookBlue(title),
-                                        );
-
-                                        String filename = noTitleCate
-                                            .replaceAll('.', '');
-                                        filename =
-                                            '$filename-$noTitle-$bookIds-$pageId$pageSub-$bookLine';
-                                        await audioPlayerManager.playAudio(
-                                          '1',
-                                          filename,
-                                          txtTitle,
-                                        );
-
-                                        // ignore: use_build_context_synchronously
-                                        LoadingDialog.hide(context);
-                                      },
-                                    ),
-                                  CircularIconButton(
-                                    icon: Icons.share,
-                                    size: widget.isMobile ? 21 : 16,
-                                    color: Colors.blue[300]!,
-                                    onTap: () {
-                                      String bookIds = textTitleReplace
-                                          .getBookId(title);
-                                      String pageId = textTitleReplace
-                                          .getPageId(title);
-                                      String bookLine = textTitleReplace
-                                          .getLineId(title);
-                                      String pageSub = textTitleReplace
-                                          .getPageSubFromTitle(
-                                            title,
-                                            bookIds,
-                                            pageId,
-                                          );
-                                      String txtTitle =
-                                          '${textTitleReplace.extractText(title).replaceAll(textTitleReplace.getBookBlue(title), '')} ';
-                                      sharedImageGenerator.generateAndShare(
-                                        context: context,
-                                        bookTitle: txtTitle.replaceAll('', ''),
-                                        bookid: bookIds,
-                                        pageid: '$pageId$pageSub',
-                                        lineid: bookLine,
-                                        bookBlue: textTitleReplace.getBookBlue(
-                                          title,
-                                        ),
-                                        bookRed: textTitleReplace.getBookRed(
-                                          title,
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                  CircularIconButton(
-                                    icon: Icons.copy,
-                                    size: widget.isMobile ? 21 : 16,
-                                    color: Colors.blue[300]!,
-                                    onTap: () {
-                                      String bookIds = textTitleReplace
-                                          .getBookId(title);
-                                      String pageId = textTitleReplace
-                                          .getPageId(title);
-                                      String bookLine = textTitleReplace
-                                          .getLineId(title);
-                                      String pageSub = textTitleReplace
-                                          .getPageSubFromTitle(
-                                            title,
-                                            bookIds,
-                                            pageId,
-                                          );
-                                      String txtTitle =
-                                          '${textTitleReplace.extractText(title).replaceAll(textTitleReplace.getBookBlue(title), '')} ';
-                                      txtTitle +=
-                                          'สรุปเนื้อความจากพระไตรปิฎก ฉบับ มมร. เล่ม $bookIds หน้า $pageId บรรทัด $bookLine';
-                                      Clipboard.setData(
-                                        ClipboardData(
-                                          text:
-                                              '$txtTitle อ่านรายละเอียด -> $tURLmain$bookIds-$pageId$pageSub-$bookLine.htm',
-                                        ),
-                                      );
-                                      _showSnackbar(
-                                        context,
-                                        'คัดลอกข้อมูลเรียบร้อยแล้ว',
-                                      );
-                                    },
-                                  ),
-                                  if (usersChk != null &&
-                                      usersChk?.levelAccess == '1')
-                                    CircularIconButton(
-                                      icon: Icons.edit,
-                                      size: widget.isMobile ? 21 : 16,
-                                      color: Colors.blue[300]!,
-                                      onTap: () {
-                                        _showInputDialog(
-                                          context,
-                                          textTitleReplace.extractText(title),
-                                          textTitleReplace.getNo(title),
-                                          textTitleReplace.getCate(title),
-                                        );
-                                      },
-                                    ),
-                                  if (usersChk != null)
-                                    CircularIconButton(
-                                      icon: Icons.record_voice_over,
-                                      size: widget.isMobile ? 21 : 16,
-                                      color: Colors.blue[300]!,
-                                      onTap: () {
-                                        showDialog(
+                                        String txtTitle =
+                                            '${textTitleReplace.extractText(title).replaceAll(textTitleReplace.getBookBlue(title), '')} ';
+                                        sharedImageGenerator.generateAndShare(
                                           context: context,
-                                          builder: (BuildContext context) {
-                                            return AlertDialog(
-                                              contentPadding:
-                                                  const EdgeInsets.all(5),
-                                              title: const Text(
-                                                'แจ้งการอ่านออกเสียง',
-                                              ),
-                                              content: const EditSpeakScreen(
-                                                comments: '-',
-                                              ),
-                                              actions: <Widget>[
-                                                TextButton(
-                                                  onPressed: () {
-                                                    Navigator.of(context).pop();
-                                                  },
-                                                  child: const Text(
-                                                    'ปิดหน้าจอ',
-                                                  ),
-                                                ),
-                                              ],
-                                            );
-                                          },
+                                          bookTitle: txtTitle.replaceAll(
+                                            '',
+                                            '',
+                                          ),
+                                          bookid: bookIds,
+                                          pageid: '$pageId$pageSub',
+                                          lineid: bookLine,
+                                          bookBlue: textTitleReplace
+                                              .getBookBlue(title),
+                                          bookRed: textTitleReplace.getBookRed(
+                                            title,
+                                          ),
                                         );
                                       },
                                     ),
-                                  Expanded(
-                                    child: Align(
-                                      alignment: Alignment.centerRight,
-                                      child: SingleChildScrollView(
-                                        scrollDirection: Axis.horizontal,
-                                        reverse: true,
-                                        child: Row(
-                                          children: [
-                                            ClipPath(
-                                              clipper:
-                                                  DoubleTriangleRectangleClipper(),
-                                              child: Container(
-                                                padding: const EdgeInsets.all(
-                                                  3.0,
-                                                ),
-                                                color: Colors.blue[900],
-                                                child: ATextLabelSmall(
-                                                  text:
-                                                      '${textTitleReplace.extractRemainingText(title)} ',
-                                                ),
+                                    const SizedBox(width: 10),
+                                    PopupMenuButton<String>(
+                                      padding: EdgeInsets.zero,
+                                      icon: Icon(
+                                        Icons.more_vert,
+                                        size: widget.isMobile ? 21 : 16,
+                                        color: Colors.blue[300],
+                                      ),
+                                      onSelected: (value) async {
+                                        String bookIds = textTitleReplace
+                                            .getBookId(title);
+                                        String pageId = textTitleReplace
+                                            .getPageId(title);
+                                        String bookLine = textTitleReplace
+                                            .getLineId(title);
+                                        String pageSub = textTitleReplace
+                                            .getPageSubFromTitle(
+                                              title,
+                                              bookIds,
+                                              pageId,
+                                            );
+                                        switch (value) {
+                                          case 'web':
+                                            await openLinkInNewTab(
+                                              '$tURLmain$bookIds-$pageId$pageSub-$bookLine.htm',
+                                            );
+                                            break;
+                                          case 'copy':
+                                            String txtTitle =
+                                                '${textTitleReplace.extractText(title).replaceAll(textTitleReplace.getBookBlue(title), '')} ';
+                                            txtTitle +=
+                                                'สรุปเนื้อความจากพระไตรปิฎก ฉบับ มมร. เล่ม $bookIds หน้า $pageId บรรทัด $bookLine';
+                                            Clipboard.setData(
+                                              ClipboardData(
+                                                text:
+                                                    '$txtTitle อ่านรายละเอียด -> $tURLmain$bookIds-$pageId$pageSub-$bookLine.htm',
                                               ),
-                                            ),
-                                            const SizedBox(width: 10),
-                                            ClipPath(
-                                              clipper:
-                                                  DoubleTriangleRectangleClipper(),
-                                              child: Container(
-                                                padding: const EdgeInsets.all(
-                                                  3.0,
-                                                ),
-                                                color: Colors
-                                                    .red, // Change color as needed
-                                                child: Center(
-                                                  child: ATextLabelSmall(
-                                                    text:
-                                                        'เล่มสีแดง ${textTitleReplace.getBookRed(title)}', // Access widget property
+                                            );
+                                            // ignore: use_build_context_synchronously
+                                            _showSnackbar(
+                                              context,
+                                              'คัดลอกข้อมูลเรียบร้อยแล้ว',
+                                            );
+                                            break;
+                                          case 'edit':
+                                            _showInputDialog(
+                                              context,
+                                              textTitleReplace.extractText(
+                                                title,
+                                              ),
+                                              textTitleReplace.getNo(title),
+                                              textTitleReplace.getCate(title),
+                                            );
+                                            break;
+                                          case 'speak':
+                                            showDialog(
+                                              context: context,
+                                              builder: (BuildContext context) {
+                                                return AlertDialog(
+                                                  contentPadding:
+                                                      const EdgeInsets.all(5),
+                                                  title: const Text(
+                                                    'แจ้งการอ่านออกเสียง',
                                                   ),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
+                                                  content:
+                                                      const EditSpeakScreen(
+                                                        comments: '-',
+                                                      ),
+                                                  actions: <Widget>[
+                                                    TextButton(
+                                                      onPressed: () {
+                                                        Navigator.of(
+                                                          context,
+                                                        ).pop();
+                                                      },
+                                                      child: const Text(
+                                                        'ปิดหน้าจอ',
+                                                      ),
+                                                    ),
+                                                  ],
+                                                );
+                                              },
+                                            );
+                                            break;
+                                        }
+                                      },
+                                      itemBuilder: (context) => [
+                                        const PopupMenuItem(
+                                          value: 'web',
+                                          child: Row(
+                                            children: [
+                                              Icon(Icons.language, size: 18),
+                                              SizedBox(width: 8),
+                                              Text('เปิดในโหมดเว็บ'),
+                                            ],
+                                          ),
                                         ),
+                                        const PopupMenuItem(
+                                          value: 'copy',
+                                          child: Row(
+                                            children: [
+                                              Icon(Icons.copy, size: 18),
+                                              SizedBox(width: 8),
+                                              Text('คัดลอก'),
+                                            ],
+                                          ),
+                                        ),
+                                        if (usersChk != null &&
+                                            usersChk?.levelAccess == '1')
+                                          const PopupMenuItem(
+                                            value: 'edit',
+                                            child: Row(
+                                              children: [
+                                                Icon(Icons.edit, size: 18),
+                                                SizedBox(width: 8),
+                                                Text('แก้ไขหัวข้อ'),
+                                              ],
+                                            ),
+                                          ),
+                                        if (usersChk != null)
+                                          const PopupMenuItem(
+                                            value: 'speak',
+                                            child: Row(
+                                              children: [
+                                                Icon(
+                                                  Icons.record_voice_over,
+                                                  size: 18,
+                                                ),
+                                                SizedBox(width: 8),
+                                                Text('แจ้งการอ่านออกเสียง'),
+                                              ],
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    SingleChildScrollView(
+                                      scrollDirection: Axis.horizontal,
+                                      child: Row(
+                                        children: [
+                                          _tagChip(
+                                            '${textTitleReplace.extractRemainingText(title)} ',
+                                            Colors.blue[900]!,
+                                          ),
+                                          const SizedBox(width: 10),
+                                          _tagChip(
+                                            'เล่มสีแดง ${textTitleReplace.getBookRed(title)}',
+                                            Colors.red,
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
+                                onTap: () {
+                                  audioPlayerManager.stop();
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (context) => Tri91PageViewHtml(
+                                        triBookid: textTitleReplace.getBookId(
+                                          title,
+                                        ),
+                                        triPageid: int.parse(
+                                          textTitleReplace.getPageId(title),
+                                        ),
+                                        triBookline: textTitleReplace.getLineId(
+                                          title,
+                                        ),
+                                        triBookPageSub: textTitleReplace
+                                            .getPageSubFromTitle(
+                                              title,
+                                              textTitleReplace.getBookId(title),
+                                              textTitleReplace.getPageId(title),
+                                            ),
+                                        chkSearch: '',
+                                        isMobile: widget.isMobile,
+                                        online: widget.online,
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
                               const Divider(
                                 height: 1,
-                                thickness: 0.6,
-                                indent: 12,
-                                endIndent: 12,
+                                thickness: 1,
+                                color: Colors.grey,
                               ),
                             ],
                           ),
-                          onTap: () {
-                            audioPlayerManager.stop();
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => Tri91PageViewHtml(
-                                  triBookid: textTitleReplace.getBookId(title),
-                                  triPageid: int.parse(
-                                    textTitleReplace.getPageId(title),
-                                  ),
-                                  triBookline: textTitleReplace.getLineId(
-                                    title,
-                                  ),
-                                  triBookPageSub: textTitleReplace
-                                      .getPageSubFromTitle(
-                                        title,
-                                        textTitleReplace.getBookId(title),
-                                        textTitleReplace.getPageId(title),
-                                      ),
-                                  chkSearch: '',
-                                  isMobile: widget.isMobile,
-                                  online: widget.online,
-                                ),
-                              ),
-                            );
-                          },
                         );
                       } else if (_filterQuery.trim().isNotEmpty) {
                         // ค้นหาแล้วไม่พบหัวข้อที่ตรงกัน (เฉพาะในส่วนที่โหลดมาแล้ว)
@@ -1428,6 +1506,64 @@ class _BookShowTitleState extends State<BookShowTitle> {
           await openLinkInNewTab('$tURLmain$linkPhp?book_code=$code');
         },
       ),
+    );
+  }
+
+  // ดึงหัวข้อหน้าเดียว (ไม่แก้ state ของ list ที่เลื่อนอยู่บนจอ) ใช้เฉพาะตอน
+  // ส่งออก PDF ที่ต้องมีข้อมูล "ทั้งเล่ม" ไม่ใช่แค่ส่วนที่โหลดมาแล้ว
+  Future<List<String>> _fetchTitlePageForExport(int page) async {
+    Users? users = await getUsersList();
+    String tmpUser = users?.username ?? 'guest';
+    final response = await http.post(
+      Uri.parse(tURLtitleShowInPage),
+      body: {
+        'bookid': widget.triBookid,
+        'token': tSecretAPIKey,
+        'username': tmpUser,
+        'page': page.toString(),
+      },
+    );
+    if (response.statusCode != 200) return [];
+    final jsonResponse = jsonDecode(response.body);
+    if (jsonResponse['success'] != true) return [];
+    return List<String>.from(jsonResponse['message']);
+  }
+
+  // ส่งออกสารบัญ "ทั้งเล่ม" (ไม่ใช่แค่ที่โหลดมาแล้วตามการเลื่อนจอ) ตามตัวกรอง
+  // ค้นหาถ้ามี เป็น PDF — ใช้เฉพาะเวอร์ชันมือถือของหน้านี้ เพราะเวอร์ชันจอใหญ่
+  // ใช้ SearchShowPagesTitleList (show_title_list.dart) ซึ่งมีปุ่มส่งออก PDF
+  // ของตัวเองอยู่แล้ว
+  Future<void> _exportPdf() async {
+    LoadingDialog.show(context);
+    final allTitles = widget.online
+        ? await fetchAllPaginated(_fetchTitlePageForExport)
+        : await DatabaseHelper().fetchAllTitlesInBook(widget.triBookid);
+    // ignore: use_build_context_synchronously
+    LoadingDialog.hide(context);
+
+    final query = _filterQuery.trim();
+    final filteredTitles = query.isEmpty
+        ? allTitles
+        : allTitles
+              .where((t) => textTitleReplace.extractText(t).contains(query))
+              .toList();
+
+    final entries = filteredTitles.map((raw) {
+      final detail =
+          '${textTitleReplace.extractText(raw).replaceAll(textTitleReplace.getBookBlue(raw), '')} ';
+      return TitleListPdfEntry(
+        detail: detail,
+        blueTag: textTitleReplace.extractRemainingText(raw),
+        redTag: 'เล่มสีแดง ${textTitleReplace.getBookRed(raw)}',
+        bookId: textTitleReplace.getBookId(raw),
+        pageId: textTitleReplace.getPageId(raw),
+        lineId: textTitleReplace.getLineId(raw),
+      );
+    }).toList();
+
+    await exportTitleListAsPdf(
+      title: 'สารบัญหัวข้อธรรม เล่ม ${widget.triBookid} $bookTitleTri91',
+      entries: entries,
     );
   }
 }

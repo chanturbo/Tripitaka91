@@ -4,6 +4,12 @@
 
 RewriteEngine On
 
+# ให้ index.html (หน้าแรกจาก Flutter web build) เป็นหน้า root ก่อน index.php
+# เผื่อ host ไม่ได้ตั้ง DirectoryIndex แบบนี้ไว้เป็นค่าเริ่มต้น — ตอนนี้ยังไม่มี
+# ไฟล์ index.php ใน public_site/ แต่ตั้งลำดับไว้ให้ชัดเจนไม่ให้ขึ้นกับ default
+# ของ host
+DirectoryIndex index.html index.php
+
 # ปิดการแสดง directory listing
 Options -Indexes
 
@@ -55,3 +61,11 @@ RewriteRule .* - [F,L]
 
 RewriteRule ^([^-]*)-([^-]*)-([^-]*)\.htm$ /tripitaka91.php?book=$1&page=$2&line=$3 [L,QSA]
 RewriteRule ^([^-]*)-([^-]*)-([^-]*)\.html$ /tripitaka91.php?book=$1&page=$2&line=$3 [L,QSA]
+
+# /search (พร้อม query string เช่น /search?keyword=... หรือ /search/) เปิด
+# search.php แบบ internal rewrite (ไม่ redirect) แถบ URL ของเบราว์เซอร์จึงยัง
+# แสดงเป็น /search เหมือนเดิม ไม่เปลี่ยนไปโผล่เป็น /search.php ให้เห็น
+RewriteRule ^search/?$ /search.php [L,QSA]
+
+# /web เปิด web.php (หน้าแรกของเว็บไซต์) แบบ internal rewrite เหมือนกับ /search
+RewriteRule ^web/?$ /web.php [L,QSA]

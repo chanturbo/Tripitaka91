@@ -291,14 +291,17 @@ class _SearchPagesState extends State<SearchPages> {
               foregroundColor: Colors.white,
               child: Text(total.toString()),
             ),
-            title: DefaultTextStyle.merge(
-              style: TextStyle(color: total > 0 ? null : Colors.grey),
-              child: widget.isM
-                  ? ATextTitleMedium18(
+            title: widget.isM
+                ? DefaultTextStyle.merge(
+                    style: TextStyle(color: total > 0 ? null : Colors.grey),
+                    child: ATextTitleMedium18(
                       text: '$titleDict พบจำนวน $total รายการ',
-                    )
-                  : ATextTitleLarge(text: '$titleDict พบจำนวน $total รายการ'),
-            ),
+                    ),
+                  )
+                : ATextTitleLarge(
+                    text: '$titleDict พบจำนวน $total รายการ',
+                    color: total > 0 ? null : Colors.grey,
+                  ),
             onTap: total > 0
                 ? () {
                     Navigator.push(
@@ -684,18 +687,21 @@ class _SearchPagesState extends State<SearchPages> {
                                     foregroundColor: Colors.white,
                                     child: Text(total.toString()),
                                   ),
-                                  title: DefaultTextStyle.merge(
-                                    style: const TextStyle(color: Colors.grey),
-                                    child: widget.isM
-                                        ? ATextTitleMedium18(
-                                            text:
-                                                'พจนานุกรม ไทย-บาลี พบจำนวน $total รายการ',
-                                          )
-                                        : ATextTitleMedium(
+                                  title: widget.isM
+                                      ? DefaultTextStyle.merge(
+                                          style: const TextStyle(
+                                            color: Colors.grey,
+                                          ),
+                                          child: ATextTitleMedium18(
                                             text:
                                                 'พจนานุกรม ไทย-บาลี พบจำนวน $total รายการ',
                                           ),
-                                  ),
+                                        )
+                                      : ATextTitleLarge(
+                                          text:
+                                              'พจนานุกรม ไทย-บาลี พบจำนวน $total รายการ',
+                                          color: Colors.grey,
+                                        ),
                                 );
                               }
                             }

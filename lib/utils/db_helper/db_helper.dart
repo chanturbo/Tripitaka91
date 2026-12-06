@@ -307,7 +307,8 @@ class DatabaseHelper {
           batch.update(
             'tripitaka91_91book_line',
             {'book_detail': row['book_detail']},
-            where: 'book_id = ? AND book_pages = ? AND book_pages_sub = ? AND book_lines = ?',
+            where:
+                'book_id = ? AND book_pages = ? AND book_pages_sub = ? AND book_lines = ?',
             whereArgs: [
               bookIdInt,
               int.parse(row['book_pages'].toString()),
@@ -661,6 +662,57 @@ class DatabaseHelper {
       orderBy: 'tripitaka91_no',
       limit: recordsPerPage,
       offset: startFrom,
+    );
+
+    List<String> response = [];
+    for (var rowTitle in result) {
+      String cleanedString =
+          '${rowTitle['tripitaka91_title']}|${rowTitle['tripitaka91_book']}|${rowTitle['tripitaka91_page']}|'
+          '${rowTitle['tripitaka91_line']}|${rowTitle['tripitaka91_book_red']}|${rowTitle['tripitaka91_code']}|'
+          '${rowTitle['tripitaka91_no']}|${rowTitle['tripitaka91_mark']}|${rowTitle['tripitaka91_group']}|'
+          '${rowTitle['tripitaka91_category']}|${rowTitle['tripitaka91_detail']}';
+      response.add(cleanedString);
+    }
+
+    return response;
+  }
+
+  // ดึงหัวข้อ "ทั้งเล่ม" แบบไม่จำกัดจำนวน (ไม่ใช้ limit/offset) สำหรับใช้ส่งออก
+  // PDF สารบัญทั้งเล่ม ต่างจาก fetchTitlesInBook ที่แบ่งหน้าไว้ใช้กับ list ที่
+  // โหลดแบบ lazy ตามการเลื่อนจอ
+  Future<List<String>> fetchAllTitlesInBook(String bookid) async {
+    final db = await database;
+
+    final List<Map<String, dynamic>> result = await db.query(
+      'tripitaka91_91title',
+      where: 'tripitaka91_code = ?',
+      whereArgs: [bookid],
+      orderBy: 'tripitaka91_no',
+    );
+
+    List<String> response = [];
+    for (var rowTitle in result) {
+      String cleanedString =
+          '${rowTitle['tripitaka91_title']}|${rowTitle['tripitaka91_book']}|${rowTitle['tripitaka91_page']}|'
+          '${rowTitle['tripitaka91_line']}|${rowTitle['tripitaka91_book_red']}|${rowTitle['tripitaka91_code']}|'
+          '${rowTitle['tripitaka91_no']}|${rowTitle['tripitaka91_mark']}|${rowTitle['tripitaka91_group']}|'
+          '${rowTitle['tripitaka91_category']}|${rowTitle['tripitaka91_detail']}';
+      response.add(cleanedString);
+    }
+
+    return response;
+  }
+
+  // ดึงผลค้นหา "ทั้งหมด" แบบไม่จำกัดจำนวน สำหรับใช้ส่งออก PDF ผลค้นหา
+  // (เทียบกับ fetchTitlesDetail ด้านล่างที่แบ่งหน้าไว้ใช้กับ list แบบ lazy)
+  Future<List<String>> fetchAllTitlesDetail(String wordsearch) async {
+    final db = await database;
+
+    final List<Map<String, dynamic>> result = await db.query(
+      'tripitaka91_91title',
+      where: 'tripitaka91_detail LIKE ?',
+      whereArgs: ['%$wordsearch%'],
+      orderBy: 'tripitaka91_book',
     );
 
     List<String> response = [];

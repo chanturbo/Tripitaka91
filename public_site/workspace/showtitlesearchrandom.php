@@ -27,7 +27,11 @@ $top_k = isset($_POST["top_k"]) ? $_POST["top_k"] : '100';
 	$url = "https://search.tripitaka91.com/search";
 
 	$data = array("query" => $query,"top_k" => $top_k);
-	$data_string = json_encode($data);
+	// สำคัญ: ต้องใส่ JSON_UNESCAPED_UNICODE เพราะบริการนี้ตอบ 400
+	// "There was an error parsing the body" ถ้าคำค้นภาษาไทยถูกเข้ารหัสเป็น
+	// \uXXXX แบบที่ json_encode() ไม่ใส่ flag นี้ทำโดย default
+	// (ยืนยันจากการยิงทดสอบจริงกับ https://search.tripitaka91.com/search)
+	$data_string = json_encode($data, JSON_UNESCAPED_UNICODE);
 
 	$ch = curl_init($url);
 	curl_setopt($ch, CURLOPT_CUSTOMREQUEST, "POST");

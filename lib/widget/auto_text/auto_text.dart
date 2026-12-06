@@ -61,14 +61,15 @@ class ATextLabelSmall extends StatelessWidget {
 
 class ATextTitleLarge extends StatelessWidget {
   final String text;
+  final Color? color; // ระบุเพื่อ override สีจาก theme เช่น เทาเมื่อไม่พบข้อมูล
 
-  const ATextTitleLarge({super.key, required this.text});
+  const ATextTitleLarge({super.key, required this.text, this.color});
 
   @override
   Widget build(BuildContext context) {
     return AutoSizeText(
       text,
-      style: Theme.of(context).textTheme.titleLarge,
+      style: Theme.of(context).textTheme.titleLarge?.copyWith(color: color),
     );
   }
 }

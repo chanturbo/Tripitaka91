@@ -11,6 +11,7 @@ import 'package:tripitaka91/utils/img_service/shared_image_generator.dart';
 import 'package:tripitaka91/utils/launch_url/launch_url.dart';
 import 'package:tripitaka91/utils/models/users.dart';
 import 'package:tripitaka91/utils/pdf_export/export_title_list_pdf.dart';
+import 'package:tripitaka91/utils/pdf_export/fetch_all_paginated.dart';
 import 'package:tripitaka91/utils/play_audio/audio_manager.dart';
 import 'package:tripitaka91/utils/providers/user_provider.dart';
 import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
@@ -280,10 +281,37 @@ class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
     );
   }
 
-  // รวบรวมแถวที่โหลดมาแล้วทั้งหมดใน dataTitle ให้เป็นข้อมูลสำหรับสร้าง PDF
-  // สารบัญแนวตั้ง (ตรงกับที่แสดงบนจอ: เลขลำดับ/รายละเอียด/ป้ายเล่ม-หน้า)
+  // ดึงหัวข้อหน้าเดียว (ไม่แก้ state ของ list ที่เลื่อนอยู่บนจอ) ใช้เฉพาะตอน
+  // ส่งออก PDF ที่ต้องมีข้อมูล "ทั้งเล่ม" ไม่ใช่แค่ส่วนที่โหลดมาแล้ว
+  Future<List<String>> _fetchTitlePageForExport(int page) async {
+    Users? users = await getUsersList();
+    String tmpUser = users?.username ?? 'guest';
+    final response = await http.post(
+      Uri.parse(tURLtitleShowInPage),
+      body: {
+        'bookid': widget.bookid,
+        'token': tSecretAPIKey,
+        'username': tmpUser,
+        'page': page.toString(),
+      },
+    );
+    if (response.statusCode != 200) return [];
+    final jsonResponse = jsonDecode(response.body);
+    if (jsonResponse['success'] != true) return [];
+    return List<String>.from(jsonResponse['message']);
+  }
+
+  // รวบรวมหัวข้อ "ทั้งเล่ม" (ไม่ใช่แค่ที่โหลดมาแล้วใน dataTitle ตามการเลื่อนจอ)
+  // ให้เป็นข้อมูลสำหรับสร้าง PDF สารบัญแนวตั้ง
   Future<void> _exportPdf() async {
-    final entries = dataTitle.map((raw) {
+    LoadingDialog.show(context);
+    final allTitles = widget.online
+        ? await fetchAllPaginated(_fetchTitlePageForExport)
+        : await DatabaseHelper().fetchAllTitlesInBook(widget.bookid);
+    // ignore: use_build_context_synchronously
+    LoadingDialog.hide(context);
+
+    final entries = allTitles.map((raw) {
       final detail =
           '${textTitleReplace.extractText(raw).replaceAll(textTitleReplace.getBookBlue(raw), '')} ';
       return TitleListPdfEntry(
@@ -317,7 +345,7 @@ class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
   }
 
   Widget _showText(String title, String mark) {
-    const double titleFontSize = 24.0;
+    const double titleFontSize = 22.0;
     // THSarabunNew มี line height ตามธรรมชาติสูง กำหนด height ตรงๆ เพื่อบีบ
     // ความสูงแถวลง ปรับค่านี้ขึ้น/ลงได้ถ้ายังไม่พอดี
     const double titleLineHeight = 1.6;
@@ -419,8 +447,8 @@ class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
                     // จะบังเงา ripple ตอนแตะ (Flutter เตือน "ink splashes may be
                     // invisible")
                     color: index.isEven
-                        ? Colors.white
-                        : Colors.blueGrey.shade50,
+                        ? adaptiveSurfaceColor(context)
+                        : adaptivePageColor(context),
                     child: Column(
                       children: [
                         ListTile(

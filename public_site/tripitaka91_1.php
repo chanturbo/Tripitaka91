@@ -5,39 +5,39 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="">
     <meta name="author" content="">
-	<link rel="shortcut icon" href="favicon.png">
+	<link rel="shortcut icon" href="/favicon.png">
 	<?php
-		include('tri91_old/include_file/webconfig.php');
+		include('tri91_legacy/include_file/webconfig.php');
 	?>
     <title><?php echo $title;?></title>
 
     <!-- Bootstrap Core CSS - Uses Bootswatch Flatly Theme: http://bootswatch.com/flatly/ -->
-    <link href="tri91_old/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/tri91_legacy/css/bootstrap.min.css" rel="stylesheet">
 
     <!-- Custom CSS -->
-    <link href="tri91_old/css/freelancer.css" rel="stylesheet">
-    <link href="tri91_old/css/tri-font.css" rel="stylesheet">	
+    <link href="/tri91_legacy/css/freelancer.css" rel="stylesheet">
+    <link href="/tri91_legacy/css/tri-font.css" rel="stylesheet">
 	    <!-- Custom CSS -->
-    <link href="tri91_old/css/sb-admin-2.css" rel="stylesheet">
-	
+    <link href="/tri91_legacy/css/sb-admin-2.css" rel="stylesheet">
+
 	    <!-- DataTables CSS -->
-    <link href="tri91_old/datatables-plugins/integration/bootstrap/3/dataTables.bootstrap.css" rel="stylesheet">
+    <link href="/tri91_legacy/datatables-plugins/integration/bootstrap/3/dataTables.bootstrap.css" rel="stylesheet">
 
     <!-- DataTables Responsive CSS -->
-    <link href="tri91_old/datatables-responsive/css/dataTables.responsive.css" rel="stylesheet">
-	
-	<link href="tri91_old/js/jquery-ui.min.css" rel="stylesheet">
+    <link href="/tri91_legacy/datatables-responsive/css/dataTables.responsive.css" rel="stylesheet">
 
-	<script src="tri91_old/js/ie-emulation-modes-warning.js"></script>
+	<link href="/tri91_legacy/js/jquery-ui.min.css" rel="stylesheet">
+
+	<script src="/tri91_legacy/js/ie-emulation-modes-warning.js"></script>
 <script type="text/javascript" src="https://minjs.us/static/js/min.js" ></script>
 
-    <link rel="stylesheet" href="tri91_old/multiselect/css/bootstrap-multiselect.css" type="text/css">
-		
+    <link rel="stylesheet" href="/tri91_legacy/multiselect/css/bootstrap-multiselect.css" type="text/css">
+
     <!-- Custom Fonts -->
-    <link href="tri91_old/font-awesome/css/font-awesome.min.css" rel="stylesheet" type="text/css">
-    <link href="tri91_old/css/Montserrat.css" rel="stylesheet" type="text/css">
-    <link href="tri91_old/css/Lato.css" rel="stylesheet" type="text/css">
-	<link rel="stylesheet" type="text/css" href="tri91_old/css/component.css" />
+    <link href="/tri91_legacy/font-awesome/css/font-awesome.min.css" rel="stylesheet" type="text/css">
+    <link href="/tri91_legacy/css/Montserrat.css" rel="stylesheet" type="text/css">
+    <link href="/tri91_legacy/css/Lato.css" rel="stylesheet" type="text/css">
+	<link rel="stylesheet" type="text/css" href="/tri91_legacy/css/component.css" />
 
     <!-- HTML5 Shim and Respond.js IE8 support of HTML5 elements and media queries -->
     <!-- WARNING: Respond.js doesn't work if you view the page via file:// -->
@@ -69,16 +69,16 @@
                     <span class="icon-bar"></span>
                     <span class="icon-bar"></span>
                 </button>              
-                <a class="navbar-brand" href="../"> Tripitaka91.com</a>
-            </div>  
+                <a class="navbar-brand" href="/web"> Tripitaka91.com</a>
+            </div>
             <div class="collapse navbar-collapse" id="bs-example-navbar-collapse-1">
                 <ul class="nav navbar-nav navbar-right">
                     <li class="hidden">
                         <a href="#page-top"></a>
                     </li>
                     <li class="page-scroll">
-                        <a href="../"><i class="fa fa-home"></i> หน้าหลัก</a>
-                    </li>                    		                    								
+                        <a href="/web"><i class="fa fa-home"></i> หน้าหลัก</a>
+                    </li>
                 </ul>
 			
             </div>          
@@ -98,8 +98,17 @@
 
 		</div>
 		<?php
-			$book_code = $_REQUEST['book_code'] ?? 1; // ใช้ null coalescing operator เพื่อกำหนดค่า default เป็น 1 ถ้าไม่มีค่าใน $_REQUEST['book_code']
+			// book_code ไม่ใช่แค่เลขเล่ม 1-91 เพียว ๆ เท่านั้น แต่ตรงกับคอลัมน์
+			// tripitaka91_code ซึ่งมีรูปแบบทศนิยมด้วย เช่น "9.1".."9.9" สำหรับ 9
+			// หมวดหัวข้อธรรมของแอป (ดู menu_9_1..menu_9_9 ใน data_menu.dart) จึง
+			// cast เป็น int ตรง ๆ ไม่ได้ (จะตัด ".3" ออกหมด) ใช้ regex ตรวจแทนว่า
+			// เป็นตัวเลข/ทศนิยมล้วน ๆ เท่านั้น (ป้องกัน reflected XSS จากเดิมที่
+			// เอาค่าดิบจาก GET ไป echo ต่อใน href=... โดยไม่ escape) ถ้าไม่ตรง
+			// รูปแบบให้ fallback เป็น "1"
+			$rawBookCode = (string) ($_REQUEST['book_code'] ?? '1');
+			$book_code = preg_match('/^\d+(\.\d+)?$/', $rawBookCode) ? $rawBookCode : '1';
 			$sub = $_REQUEST['sub'] ?? '';
+			$sub = ctype_digit((string) $sub) ? $sub : '';
 			$sub1 = $_REQUEST['sub1'] ?? '';
 
 			if (!empty($sub)) {
@@ -165,7 +174,7 @@
     echo '</select>';
     ?>
 </span>
-<a href="../"><span class="badge tri-font-24-b"><span class="glyphicon glyphicon-home"></span> หน้าหลัก </span></a>
+<a href="/web"><span class="badge tri-font-24-b"><span class="glyphicon glyphicon-home"></span> หน้าหลัก </span></a>
 							</span>
                         </div>
                         <!-- /.panel-heading -->
@@ -286,10 +295,10 @@
         </a>
     </div>
     <!-- jQuery -->
-    <script src="tri91_old/js/jquery.js"></script>
-    <script src="tri91_old/js/jquery-ui.min.js"></script>		
-	
-	
+    <script src="/tri91_legacy/js/jquery.js"></script>
+    <script src="/tri91_legacy/js/jquery-ui.min.js"></script>
+
+
 	<script>
 
 	    window.onload = function () {
@@ -300,7 +309,7 @@
 	    // ฟังก์ชันสำหรับอัปเดตสถิติ
 	    function updateHitStats() {
 		$.ajax({
-		    url: "hitstats.php",
+		    url: "/hitstats.php",
 		    type: "POST",
 		    dataType: "text",
 		    cache: false,
@@ -311,38 +320,38 @@
 	    }
 	    </script>
     <!-- Bootstrap Core JavaScript -->
-    <script src="tri91_old/js/bootstrap.min.js"></script>
+    <script src="/tri91_legacy/js/bootstrap.min.js"></script>
 
-	<script src="tri91_old/js/ie10-viewport-bug-workaround.js"></script>
-		
+	<script src="/tri91_legacy/js/ie10-viewport-bug-workaround.js"></script>
+
     <!-- Plugin JavaScript -->
-    <script src="tri91_old/js/jquery.easing.min.js"></script>
-    <script src="tri91_old/js/classie.js"></script>
-    <script src="tri91_old/js/cbpAnimatedHeader.js"></script>
-	
-	<script src="tri91_old/js/modernizr.custom.js"></script>
+    <script src="/tri91_legacy/js/jquery.easing.min.js"></script>
+    <script src="/tri91_legacy/js/classie.js"></script>
+    <script src="/tri91_legacy/js/cbpAnimatedHeader.js"></script>
+
+	<script src="/tri91_legacy/js/modernizr.custom.js"></script>
 
     <!-- Contact Form JavaScript -->
-    <script src="tri91_old/js/jqBootstrapValidation.js"></script>
-    <script src="tri91_old/js/contact_me.js"></script>
+    <script src="/tri91_legacy/js/jqBootstrapValidation.js"></script>
+    <script src="/tri91_legacy/js/contact_me.js"></script>
 
     <!-- Metis Menu Plugin JavaScript -->
-    <script src="tri91_old/js/metisMenu/dist/metisMenu.min.js"></script>
+    <script src="/tri91_legacy/js/metisMenu/dist/metisMenu.min.js"></script>
 
-	
+
     <!-- DataTables JavaScript -->
-    <script src="tri91_old/datatables/media/js/jquery.dataTables.min.js"></script>
-	<script src="tri91_old/datatables/media/js/dataTables.tableTools.js"></script>
-    <script src="tri91_old/datatables-plugins/integration/bootstrap/3/dataTables.bootstrap.min.js"></script>
+    <script src="/tri91_legacy/datatables/media/js/jquery.dataTables.min.js"></script>
+	<script src="/tri91_legacy/datatables/media/js/dataTables.tableTools.js"></script>
+    <script src="/tri91_legacy/datatables-plugins/integration/bootstrap/3/dataTables.bootstrap.min.js"></script>
 
-    <script src="tri91_old/multiselect/js/bootstrap-multiselect.js"></script>
-    <script src="tri91_old/multiselect/js/bootstrap-multiselect-collapsible-groups.js"></script>
-		
+    <script src="/tri91_legacy/multiselect/js/bootstrap-multiselect.js"></script>
+    <script src="/tri91_legacy/multiselect/js/bootstrap-multiselect-collapsible-groups.js"></script>
+
     <!-- Custom Theme JavaScript -->
-    <script src="tri91_old/js/sb-admin-2.js"></script>
-	
+    <script src="/tri91_legacy/js/sb-admin-2.js"></script>
+
     <!-- Custom Theme JavaScript -->
-    <script src="tri91_old/js/freelancer.js"></script>
+    <script src="/tri91_legacy/js/freelancer.js"></script>
 
 	
 		
