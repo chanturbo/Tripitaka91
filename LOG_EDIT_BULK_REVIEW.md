@@ -165,3 +165,92 @@ re-explaining from scratch, then asked to just log this check-in rather
 than start immediately. Offered to rerun the analysis script first (per
 the note above) before applying anything; user hasn't said go yet. Status
 unchanged otherwise: still nothing written to production from this backlog.
+
+## Status update (2026-12-05/06) — tooling built, verified locally, dry-run on production
+
+User asked to go ahead and build the actual apply tooling, in two forms:
+a one-off Python script (to run directly against production, timed to
+happen before/independent of an upcoming database host migration) **and**
+a reusable PHP admin-console tool (for future recurring backlog cleanup).
+Both reuse the "safe" bucket definition from the live PHP classifier built
+in `LOG_EDIT_MEMBER_REVIEW_FEATURE.md` (`auto_apply` + `manual_fulltext`
+with `matches_old=true`), not the older one-off Python analysis above —
+the live classifier is page_sub-aware and splits out
+`manual_fulltext_changed`, which this analysis predates.
+
+### What got built
+
+- **`tools/log_edit_bulk_review/bulk_apply_safe.py`** (new) — classifies
+  everything live (no dependency on any cached column), dry-run by default,
+  `--apply --yes` required together to write, `--target {local,production}`
+  required with no default, `--limit N` for a canary run, interactive typed
+  confirmation (`APPLY-PRODUCTION`) required before any production write.
+- **`public_site/workspace/log_edit_bulk_apply.php`** (new) + two new
+  `admin_api.php` actions (`bulk_apply_preview`, `bulk_apply_execute`) + a
+  new "แก้ไขอัตโนมัติแบบกลุ่ม" tab in `console.php` — the reusable version,
+  same logic, gated by session admin auth instead of a CLI flag.
+
+Both snapshot into the existing `log_edit_history` table
+(`source='bulk_auto_apply'`) before every overwrite, so every bulk-applied
+location is revertible for free through the existing dispute/revert admin
+screen (`resolve_logedit_dispute.php` restores by `log_edit_history`
+regardless of `source` — this was directly tested, not just assumed: reverted
+a bulk-applied location and confirmed content + `log_edit`/`log_edit_confirm`
+state restored correctly).
+
+**The `book_detail_old` decision** (no single bucket-wide answer existed
+before this): for `manual_fulltext`, mirror `confirm_correct.php` exactly
+(reported old text). For `auto_apply` (no single "reported old full line"
+exists — it's derived from word-level pairs), write the line's own
+`current_text` (its value immediately before the overwrite) — consistent
+with what the column already means everywhere else in this codebase, and
+independently cross-checkable against `log_edit_history.book_detail_before`.
+
+### A real bug found and fixed during local verification
+
+`tripitaka91_91book_line.book_detail` and `log_edit_history.book_detail_before/
+after` are all `VARCHAR(150)` — a correction that lengthens a line
+(replacing a shorter reported word with a longer correct one) can push the
+result over that limit. First implementation wrapped each chunk of 500
+locations in one transaction with no inner isolation, so a single
+over-length location's DB error (`1406 Data too long`) rolled back the
+**entire chunk** — collateral damage, not just the bad location (surfaced
+exactly 3,500 false skips out of 35,033 candidates on the first local test
+run). **Fixed**: wrap each location's 3 writes in its own `SAVEPOINT`/
+`ROLLBACK TO SAVEPOINT`, so one bad location only loses itself. Re-ran:
+only the genuine 7 over-length locations were skipped (reported clearly,
+not silently truncated), the other 3,493 applied correctly. Both the
+Python script and the PHP admin tool independently flag the **exact same 7
+locations** — strong cross-validation that the two implementations agree.
+
+### Verification done (local copy, same dataset as the classifier work)
+
+- Canary (`--limit 10`) then full apply, both via the Python script:
+  bucket-count math checked two independent ways (row-level:
+  `74285 = 61524 book_suscess=1 + 12761 remaining`; location-level:
+  `42309 total = 35035 applied + 7267 non-safe + 7 stuck`) — both exactly
+  consistent.
+- Reverted a bulk-applied location through the exact SQL
+  `resolve_logedit_dispute.php` runs — confirmed full restore (content +
+  `log_edit.book_suscess`/`book_confirm` reset).
+- PHP admin tool exercised directly (not just the Python script): reverted
+  30 already-applied locations back to pending, ran `le_bulk_apply_preview`/
+  `le_bulk_apply_execute`, confirmed 30/30 applied, the same 7 stuck
+  locations correctly skipped, content matches `log_edit_history` exactly,
+  and a second preview call afterward shows only the 7 stuck ones remaining
+  (idempotent, safe to re-run).
+
+### Production status
+
+Ran a dry-run against production (`--target production`, no `--apply` —
+read-only, 8s): **45,430 safe locations** (44,938 `auto_apply` + 492
+`manual_fulltext`) — slightly more than the 43,847 found in the original
+2026-11-26 analysis above, since new reports keep coming in. No writes made.
+
+**Still pending, needs explicit go-ahead each time**: an actual
+`--apply --yes` run against production (canary or full). The PHP admin
+console tool additionally needs its migration
+(`tools/log_edit_review_migration/migration.sql`, see
+`LOG_EDIT_MEMBER_REVIEW_FEATURE.md`) and the touched PHP files deployed to
+the live server before it works there at all — the Python script has no
+such dependency and is ready to run against production as-is.

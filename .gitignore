@@ -32,6 +32,9 @@ public_site/workspace/websiteconfig.php
 public_site/tri91_legacy/include_file/dbconnect.php
 public_site/tri91_legacy/include_file/dbconnect1.php
 public_site/tri91_legacy/include_file/dbconnect_odbc.php
+# Hardcodes the production DB root password + host IP directly (pymysql
+# connection target table) rather than reading from a gitignored config.
+tools/log_edit_bulk_review/bulk_apply_safe.py
 
 # Runtime-generated TTS audio cache, not source.
 public_site/workspace/sounds/

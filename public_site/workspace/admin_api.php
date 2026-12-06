@@ -20,6 +20,9 @@
 require_once 'member_session.php';
 require_once 'db_connect.php';
 require_once 'create_folder.php';
+require_once 'log_edit_classifier.php';
+require_once 'log_edit_bulk_apply.php';
+require_once 'speech_bulk_apply.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -278,118 +281,131 @@ try {
 
             $wordsearch = (string) ($_POST['words'] ?? '');
             $bookSpeak = (string) ($_POST['book_speak'] ?? '');
-            if ($wordsearch === '') {
-                echo json_encode(['success' => false, 'message' => 'คุณยังไม่ป้อนคำที่ต้องการยืนยัน'], JSON_UNESCAPED_UNICODE);
+
+            $outcome = sp_apply_one($conn, $wordsearch, $bookSpeak);
+            if (!$outcome['ok']) {
+                echo json_encode(['success' => false, 'message' => $outcome['message']], JSON_UNESCAPED_UNICODE);
                 break;
             }
 
-            $conn->beginTransaction();
+            $message = 'บันทึกข้อมูลสำเร็จ';
+            if ($outcome['skipped_too_long'] > 0) {
+                $message .= " (ข้าม {$outcome['skipped_too_long']} ตำแหน่งเพราะคำอ่านสะสมยาวเกิน 255 ตัวอักษร)";
+            }
+            admin_log_activity($conn, $adminEmail, "speak word \"$wordsearch\" applied by $adminUsername");
+            echo json_encode(['success' => true, 'message' => $message], JSON_UNESCAPED_UNICODE);
+            break;
+        }
 
-            $stmtUpdateLog = $conn->prepare('UPDATE log_speak SET speak_suscess = 1 WHERE words = :wordsearch');
-            $stmtUpdateLog->bindParam(':wordsearch', $wordsearch, PDO::PARAM_STR);
-            $stmtUpdateLog->execute();
-
-            $searchTerm = '%' . $wordsearch . '%';
-
-            $stmtDict = $conn->prepare('SELECT * FROM tripitaka91_dict WHERE buddic_detail LIKE :w OR buddic_word LIKE :w');
-            $stmtDict->bindParam(':w', $searchTerm, PDO::PARAM_STR);
-            $stmtDict->execute();
-            foreach ($stmtDict->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                $name = preg_replace('/\s+/', '', $row['buddic_word']);
-                $path = 'sounds/dict/dict_' . $name . '.mp3';
-                if (file_exists($path) && is_file($path)) {
-                    unlink($path);
-                }
+        case 'speech_confirm_bulk': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['success' => false, 'message' => 'Method not allowed'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            if (!member_csrf_check($_POST['csrf_token'] ?? null)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'เซสชันหมดอายุ กรุณาโหลดหน้าใหม่'], JSON_UNESCAPED_UNICODE);
+                break;
             }
 
-            $stmtDictBt = $conn->prepare('SELECT * FROM tripitaka91_dictbt WHERE buddic_bt_detail LIKE :w OR buddic_bt_word LIKE :w');
-            $stmtDictBt->bindParam(':w', $searchTerm, PDO::PARAM_STR);
-            $stmtDictBt->execute();
-            foreach ($stmtDictBt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                $name = preg_replace('/\s+/', '', $row['buddic_bt_word']);
-                $path = 'sounds/dict/dict_' . $name . '.mp3';
-                if (file_exists($path) && is_file($path)) {
-                    unlink($path);
-                }
+            $words = isset($_POST['words']) && is_array($_POST['words']) ? $_POST['words'] : [];
+            $words = array_slice(array_values(array_unique(array_map('strval', $words))), 0, 200);
+            if (count($words) === 0) {
+                echo json_encode(['success' => false, 'message' => 'ไม่พบคำที่ต้องการยืนยัน'], JSON_UNESCAPED_UNICODE);
+                break;
             }
 
-            $stmtTitle = $conn->prepare('SELECT * FROM tripitaka91_91title WHERE tripitaka91_title LIKE :w');
-            $stmtTitle->bindValue(':w', $searchTerm, PDO::PARAM_STR);
-            $stmtTitle->execute();
-            foreach ($stmtTitle->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                if ($row['book_speak'] === null) {
-                    $newBookSpeak = $bookSpeak;
-                } elseif (strpos($row['book_speak'], $bookSpeak) === false) {
-                    $newBookSpeak = $row['book_speak'] . ', ' . $bookSpeak;
-                } else {
+            $confirmed = 0;
+            $alreadyConfirmed = 0;
+            $notFound = 0;
+
+            foreach ($words as $w) {
+                if ($w === '') {
                     continue;
                 }
+                try {
+                    $conn->beginTransaction();
 
-                $stmtUpd = $conn->prepare('UPDATE tripitaka91_91title SET book_speak = :new WHERE tripitaka91_title = :title');
-                $stmtUpd->bindParam(':new', $newBookSpeak, PDO::PARAM_STR);
-                $stmtUpd->bindParam(':title', $row['tripitaka91_title'], PDO::PARAM_STR);
-                $stmtUpd->execute();
+                    $stmtUpdate = $conn->prepare('UPDATE log_speak SET words_comfirm = words_comfirm + 1 WHERE words = :words');
+                    $stmtUpdate->bindValue(':words', $w, PDO::PARAM_STR);
+                    $stmtUpdate->execute();
 
-                $folderPath = 'sounds/title_' . str_replace('.', '', $row['tripitaka91_code']);
-                if (file_exists($folderPath) && is_dir($folderPath)) {
-                    foreach (glob($folderPath . '/*.mp3') as $file) {
-                        if (is_file($file)) {
-                            unlink($file);
-                        }
-                    }
-                }
-            }
-
-            $stmtTri = $conn->prepare('SELECT book_id, book_pages, book_lines FROM tripitaka91_91book_line WHERE book_detail LIKE :w');
-            $stmtTri->bindValue(':w', $searchTerm, PDO::PARAM_STR);
-            $stmtTri->execute();
-            $folderCreator = new FolderCreator();
-            foreach ($stmtTri->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                $stmtCheck = $conn->prepare(
-                    'SELECT book_speak FROM log_speak_result WHERE book_id = :b AND book_pages = :p AND book_lines = :l FOR UPDATE'
-                );
-                $stmtCheck->bindParam(':b', $row['book_id'], PDO::PARAM_INT);
-                $stmtCheck->bindParam(':p', $row['book_pages'], PDO::PARAM_INT);
-                $stmtCheck->bindParam(':l', $row['book_lines'], PDO::PARAM_INT);
-                $stmtCheck->execute();
-                $existing = $stmtCheck->fetch(PDO::FETCH_ASSOC);
-
-                if ($existing) {
-                    if (strpos($existing['book_speak'], $bookSpeak) === false) {
-                        $newBookSpeak = $existing['book_speak'] . ', ' . $bookSpeak;
-                        $stmtUpd = $conn->prepare(
-                            'UPDATE log_speak_result SET book_speak = :new WHERE book_id = :b AND book_pages = :p AND book_lines = :l'
-                        );
-                        $stmtUpd->bindParam(':new', $newBookSpeak, PDO::PARAM_STR);
-                        $stmtUpd->bindParam(':b', $row['book_id'], PDO::PARAM_INT);
-                        $stmtUpd->bindParam(':p', $row['book_pages'], PDO::PARAM_INT);
-                        $stmtUpd->bindParam(':l', $row['book_lines'], PDO::PARAM_INT);
-                        $stmtUpd->execute();
-                    } else {
+                    if ($stmtUpdate->rowCount() <= 0) {
+                        $conn->rollBack();
+                        $notFound++;
                         continue;
                     }
-                } else {
-                    $stmtIns = $conn->prepare(
-                        'INSERT INTO log_speak_result (book_id, book_pages, book_lines, book_speak) VALUES (:b, :p, :l, :s)'
-                    );
-                    $stmtIns->bindParam(':b', $row['book_id'], PDO::PARAM_INT);
-                    $stmtIns->bindParam(':p', $row['book_pages'], PDO::PARAM_INT);
-                    $stmtIns->bindParam(':l', $row['book_lines'], PDO::PARAM_INT);
-                    $stmtIns->bindParam(':s', $bookSpeak, PDO::PARAM_STR);
-                    $stmtIns->execute();
-                }
 
-                foreach (['sounds/books_', 'sounds/search_'] as $prefix) {
-                    $folder = $prefix . $row['book_id'] . '/pages_' . $row['book_pages'];
-                    if (file_exists($folder) && is_dir($folder)) {
-                        $folderCreator->deleteMp3Files($folder);
+                    $stmtInsert = $conn->prepare(
+                        'INSERT INTO log_speak_confirm (words, tripitaka91_user, tripitaka91_ip) VALUES (:words, :username, :ip)'
+                    );
+                    $stmtInsert->bindValue(':words', $w, PDO::PARAM_STR);
+                    $stmtInsert->bindValue(':username', $adminUsername, PDO::PARAM_STR);
+                    $stmtInsert->bindValue(':ip', $_SERVER['REMOTE_ADDR'] ?? '', PDO::PARAM_STR);
+                    $stmtInsert->execute();
+
+                    $conn->commit();
+                    $confirmed++;
+                } catch (PDOException $e) {
+                    if ($conn->inTransaction()) {
+                        $conn->rollBack();
+                    }
+                    if ($e->getCode() === '23000') {
+                        $alreadyConfirmed++;
+                    } else {
+                        throw $e;
                     }
                 }
             }
 
-            $conn->commit();
-            admin_log_activity($conn, $adminEmail, "speak word \"$wordsearch\" applied by $adminUsername");
-            echo json_encode(['success' => true, 'message' => 'บันทึกข้อมูลสำเร็จ'], JSON_UNESCAPED_UNICODE);
+            admin_log_activity($conn, $adminEmail, 'speak bulk confirm: ' . $confirmed . ' words by ' . $adminUsername);
+            echo json_encode([
+                'success' => true,
+                'message' => "ยืนยันแล้ว {$confirmed} คำ (ยืนยันซ้ำ {$alreadyConfirmed}, ไม่พบ {$notFound})",
+                'confirmed' => $confirmed,
+                'already_confirmed' => $alreadyConfirmed,
+                'not_found' => $notFound,
+            ], JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
+        case 'speech_apply_bulk': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['success' => false, 'message' => 'Method not allowed'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            if (!member_csrf_check($_POST['csrf_token'] ?? null)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'เซสชันหมดอายุ กรุณาโหลดหน้าใหม่'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $words = isset($_POST['words']) && is_array($_POST['words']) ? $_POST['words'] : [];
+            $words = array_slice(array_values(array_unique(array_map('strval', $words))), 0, 100);
+            if (count($words) === 0) {
+                echo json_encode(['success' => false, 'message' => 'ไม่พบคำที่ต้องการใช้งานจริง'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $results = sp_apply_bulk($conn, $words);
+
+            $message = "ใช้งานจริงแล้ว {$results['applied']} คำ (ล้มเหลว {$results['failed']}, ไม่พบ {$results['not_found']})";
+            if ($results['skipped_too_long_total'] > 0) {
+                $message .= " — ข้าม {$results['skipped_too_long_total']} ตำแหน่งเพราะคำอ่านสะสมยาวเกิน 255 ตัวอักษร";
+            }
+
+            admin_log_activity(
+                $conn,
+                $adminEmail,
+                "speak bulk apply: {$results['applied']} words by {$adminUsername}"
+            );
+            echo json_encode([
+                'success' => true,
+                'message' => $message,
+                'results' => $results,
+            ], JSON_UNESCAPED_UNICODE);
             break;
         }
 
@@ -543,6 +559,189 @@ try {
             $conn->commit();
             admin_log_activity($conn, $adminEmail, "dispute book=$bookid page=$bookpage line=$bookline reverted by $adminUsername");
             echo json_encode(['success' => true, 'message' => 'ย้อนกลับข้อมูลเรียบร้อยแล้ว'], JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
+        // ===================== ตรวจสอบรายการที่สมาชิกปักหมุดว่าไม่ตรง (log_edit_invalid_flag) =====================
+
+        case 'review_recompute_all': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['success' => false, 'message' => 'Method not allowed'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            if (!member_csrf_check($_POST['csrf_token'] ?? null)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'เซสชันหมดอายุ กรุณาโหลดหน้าใหม่'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $counts = le_recompute_all($conn);
+            admin_log_activity($conn, $adminEmail, "log_edit bucket recompute run by $adminUsername (" . array_sum($counts) . ' locations)');
+            echo json_encode(['success' => true, 'data' => $counts], JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
+        // ===================== bulk-apply กลุ่มปลอดภัย (auto_apply/manual_fulltext) =====================
+
+        case 'bulk_apply_preview': {
+            $result = le_bulk_apply_preview($conn);
+            echo json_encode(['success' => true, 'data' => $result], JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
+        case 'bulk_apply_execute': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['success' => false, 'message' => 'Method not allowed'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            if (!member_csrf_check($_POST['csrf_token'] ?? null)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'เซสชันหมดอายุ กรุณาโหลดหน้าใหม่'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $result = le_bulk_apply_execute($conn, $adminUsername);
+            $summary = "bulk auto-apply run by $adminUsername: {$result['applied']['auto_apply']} auto_apply + "
+                . "{$result['applied']['manual_fulltext']} manual_fulltext applied, {$result['skipped_count']} skipped";
+            admin_log_activity($conn, $adminEmail, $summary);
+            echo json_encode(['success' => true, 'data' => $result], JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
+        case 'review_flags_list': {
+            $opt = isset($_GET['opt']) ? (string) $_GET['opt'] : '0';
+            $page = isset($_GET['page']) && (int) $_GET['page'] > 0 ? (int) $_GET['page'] : 1;
+            $offset = ($page - 1) * $limit;
+
+            $conn->exec('SET SESSION group_concat_max_len = 20000');
+
+            $sql = "SELECT f.tripitaka91_book, f.tripitaka91_page, f.tripitaka91_page_sub, f.tripitaka91_line,
+                        GROUP_CONCAT(DISTINCT f.tripitaka91_user) AS users,
+                        GROUP_CONCAT(f.reason SEPARATOR ' || ') AS reasons,
+                        MAX(f.bucket_at_flag_time) AS bucket_at_flag_time,
+                        COUNT(*) AS flag_count,
+                        MAX(f.tripitaka91_dateadd) AS dateadd,
+                        bl.book_detail AS current_book_detail
+                    FROM log_edit_invalid_flag f
+                    LEFT JOIN tripitaka91_91book_line bl ON bl.book_id = f.tripitaka91_book
+                        AND bl.book_pages = f.tripitaka91_page
+                        AND bl.book_pages_sub = f.tripitaka91_page_sub
+                        AND bl.book_lines = f.tripitaka91_line";
+            $sql .= $opt === '0' ? ' WHERE f.status = 0' : ' WHERE f.status IN (1, 2)';
+            $sql .= ' GROUP BY f.tripitaka91_book, f.tripitaka91_page, f.tripitaka91_page_sub, f.tripitaka91_line
+                      ORDER BY MAX(f.tripitaka91_dateadd) DESC
+                      LIMIT :limit OFFSET :offset';
+
+            $stmt = $conn->prepare($sql);
+            $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+            $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+            $stmt->execute();
+
+            echo json_encode(['success' => true, 'data' => $stmt->fetchAll(PDO::FETCH_ASSOC)], JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
+        case 'review_flags_resolve': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['success' => false, 'message' => 'Method not allowed'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            if (!member_csrf_check($_POST['csrf_token'] ?? null)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'เซสชันหมดอายุ กรุณาโหลดหน้าใหม่'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $bookid = (int) ($_POST['book'] ?? 0);
+            $bookpage = (int) ($_POST['page'] ?? 0);
+            $pagesub = (string) ($_POST['page_sub'] ?? '');
+            $bookline = (int) ($_POST['line'] ?? 0);
+            $resolveAction = (string) ($_POST['resolve_action'] ?? '');
+
+            if ($bookid <= 0 || $bookpage <= 0 || $bookline <= 0 || ($resolveAction !== 'approve_delete' && $resolveAction !== 'reject')) {
+                echo json_encode(['success' => false, 'message' => 'ไม่พบข้อมูลที่ส่งมา หรือ action ไม่ถูกต้อง'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $conn->beginTransaction();
+
+            if ($resolveAction === 'reject') {
+                $stmt = $conn->prepare(
+                    'UPDATE log_edit_invalid_flag SET status = 2, resolved_by = :username, resolved_at = NOW()
+                     WHERE tripitaka91_book = :b AND tripitaka91_page = :p AND tripitaka91_page_sub = :ps AND tripitaka91_line = :l AND status = 0'
+                );
+                $stmt->bindValue(':username', $adminUsername, PDO::PARAM_STR);
+                $stmt->bindValue(':b', $bookid, PDO::PARAM_INT);
+                $stmt->bindValue(':p', $bookpage, PDO::PARAM_INT);
+                $stmt->bindValue(':ps', $pagesub, PDO::PARAM_STR);
+                $stmt->bindValue(':l', $bookline, PDO::PARAM_INT);
+                $stmt->execute();
+
+                if ($stmt->rowCount() <= 0) {
+                    $conn->rollBack();
+                    echo json_encode(['success' => false, 'message' => 'ไม่พบการปักหมุดที่รอดำเนินการสำหรับรายการนี้ (อาจมีผู้อื่นดำเนินการไปแล้ว)'], JSON_UNESCAPED_UNICODE);
+                    break;
+                }
+
+                $conn->commit();
+                admin_log_activity($conn, $adminEmail, "invalid flag book=$bookid page=$bookpage line=$bookline rejected by $adminUsername");
+                echo json_encode(['success' => true, 'message' => 'ปฏิเสธการปักหมุดเรียบร้อยแล้ว'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            // action === 'approve_delete' — ลบเฉพาะแถวที่ยังไม่ถูกแก้ไข (book_suscess=0)
+            // เท่านั้น ถ้ามีแถวที่ book_suscess=1 อยู่ที่ตำแหน่งนี้ด้วยแสดงว่า bucket
+            // ที่ใช้ตัดสินใจตอนปักหมุดล้าหลังไปแล้ว ควรแจ้งเป็น error ไม่ใช่เงียบๆ
+            // ข้ามแถวนั้นไป
+            $stmtCheckApplied = $conn->prepare(
+                'SELECT COUNT(*) AS n FROM log_edit
+                 WHERE tripitaka91_book = :b AND tripitaka91_page = :p AND tripitaka91_page_sub = :ps AND tripitaka91_line = :l AND book_suscess = 1'
+            );
+            $stmtCheckApplied->bindValue(':b', $bookid, PDO::PARAM_INT);
+            $stmtCheckApplied->bindValue(':p', $bookpage, PDO::PARAM_INT);
+            $stmtCheckApplied->bindValue(':ps', $pagesub, PDO::PARAM_STR);
+            $stmtCheckApplied->bindValue(':l', $bookline, PDO::PARAM_INT);
+            $stmtCheckApplied->execute();
+            if ((int) $stmtCheckApplied->fetch(PDO::FETCH_ASSOC)['n'] > 0) {
+                $conn->rollBack();
+                echo json_encode(['success' => false, 'message' => 'รายการนี้มีการแก้ไขที่ถูกยืนยันไปแล้ว ไม่สามารถลบได้ กรุณาตรวจสอบใหม่'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $stmtDelete = $conn->prepare(
+                'DELETE FROM log_edit
+                 WHERE tripitaka91_book = :b AND tripitaka91_page = :p AND tripitaka91_page_sub = :ps AND tripitaka91_line = :l AND book_suscess = 0'
+            );
+            $stmtDelete->bindValue(':b', $bookid, PDO::PARAM_INT);
+            $stmtDelete->bindValue(':p', $bookpage, PDO::PARAM_INT);
+            $stmtDelete->bindValue(':ps', $pagesub, PDO::PARAM_STR);
+            $stmtDelete->bindValue(':l', $bookline, PDO::PARAM_INT);
+            $stmtDelete->execute();
+            $deletedCount = $stmtDelete->rowCount();
+
+            $stmt = $conn->prepare(
+                'UPDATE log_edit_invalid_flag SET status = 1, resolved_by = :username, resolved_at = NOW()
+                 WHERE tripitaka91_book = :b AND tripitaka91_page = :p AND tripitaka91_page_sub = :ps AND tripitaka91_line = :l AND status = 0'
+            );
+            $stmt->bindValue(':username', $adminUsername, PDO::PARAM_STR);
+            $stmt->bindValue(':b', $bookid, PDO::PARAM_INT);
+            $stmt->bindValue(':p', $bookpage, PDO::PARAM_INT);
+            $stmt->bindValue(':ps', $pagesub, PDO::PARAM_STR);
+            $stmt->bindValue(':l', $bookline, PDO::PARAM_INT);
+            $stmt->execute();
+
+            if ($stmt->rowCount() <= 0) {
+                $conn->rollBack();
+                echo json_encode(['success' => false, 'message' => 'ไม่พบการปักหมุดที่รอดำเนินการสำหรับรายการนี้ (อาจมีผู้อื่นดำเนินการไปแล้ว)'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $conn->commit();
+            admin_log_activity($conn, $adminEmail, "invalid flag book=$bookid page=$bookpage line=$bookline approved+deleted ($deletedCount log_edit rows) by $adminUsername");
+            echo json_encode(['success' => true, 'message' => 'ลบรายการที่ไม่ตรงเรียบร้อยแล้ว'], JSON_UNESCAPED_UNICODE);
             break;
         }
 

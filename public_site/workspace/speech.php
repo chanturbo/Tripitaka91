@@ -88,9 +88,56 @@ function thaiRelece($thaiText) {
     return $output;
 }
 
+// แทนที่คำอ่านที่ "ใช้งานจริง" แล้วทุกคำ (log_speak.speak_suscess = 1) ลงใน
+// ข้อความที่จะส่งเข้า TTS รอบนี้ — ใช้ได้กับทุกประเภทเนื้อหาเหมือนกันหมด
+// (บรรทัดพระไตรปิฎก, หัวข้อธรรม/สารบัญ, พจนานุกรม, ผลค้นหา) เพราะยึดจาก
+// "คำ" ที่ยืนยันแล้วโดยตรง ไม่ต้องพึ่งตารางเก็บตำแหน่ง (log_speak_result /
+// tripitaka91_91title.book_speak) ที่สร้างไว้ล่วงหน้าต่อหัวข้อ/บรรทัด — จุด
+// นั้นมีช่องโหว่ (ไม่ครอบคลุมหน้าย่อย, ไม่ครอบคลุมหัวข้อธรรม/พจนานุกรม) เพราะ
+// ต้องแม็ปตำแหน่งให้ถูกไว้ก่อนล่วงหน้า วิธีนี้เลี่ยงปัญหานั้นไปเลยด้วยการเช็ค
+// จากเนื้อความจริงที่จะอ่านโดยตรง — เป็นการแทนที่ข้อความชั่วคราวในหน่วยความจำ
+// เท่านั้น ไม่เขียนกลับฐานข้อมูล และ query ด้วย SELECT อย่างเดียว จึงไม่กระทบ
+// ข้อมูลพระไตรปิฎกที่เก็บไว้จริงแต่อย่างใด
+function applyConfirmedPronunciations($text) {
+    try {
+        $db = new Database();
+        $conn = $db->getConnection();
+        $stmt = $conn->query('SELECT words, words_speak FROM log_speak WHERE speak_suscess = 1');
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (!$rows) {
+            return $text;
+        }
+
+        // เรียงคำยาวไปสั้นก่อนแทนที่ — ถ้าคำสั้นเป็น substring ของคำยาวกว่า
+        // (เช่น "สัง" อยู่ใน "สังฆ") แทนคำสั้นก่อนจะไปกินพื้นที่ของคำยาว จน
+        // ไม่เหลือให้แทนที่คำยาวอีกต่อไป
+        usort($rows, function ($a, $b) {
+            return mb_strlen($b['words'], 'UTF-8') - mb_strlen($a['words'], 'UTF-8');
+        });
+
+        foreach ($rows as $row) {
+            $wordOld = $row['words'];
+            $wordNew = $row['words_speak'];
+            if ($wordOld !== '' && $wordOld !== null && strpos($text, $wordOld) !== false) {
+                $text = str_replace($wordOld, $wordNew, $text);
+            }
+        }
+        return $text;
+    } catch (Exception $e) {
+        // อ่านคำอ่านไม่สำเร็จ (เช่น ต่อฐานข้อมูลไม่ได้) ใช้ข้อความเดิมแทน
+        // ไม่ควรทำให้การอ่านออกเสียงทั้งหมดล้มเหลวไปด้วย
+        return $text;
+    }
+}
+
   $text_to_convert = thaiToArabic($text_to_convert);
   $text_to_convert = thaiRelece($text_to_convert);
-  
+
+  // แทนที่คำอ่านที่ยืนยันแล้วทุกประเภทเนื้อหา (ดูเหตุผลที่ฟังก์ชัน
+  // applyConfirmedPronunciations ด้านบน) — ไม่จำกัดเฉพาะ title ใดค่าหนึ่ง
+  // เพราะใช้ได้ทั้งบรรทัดพระไตรปิฎก, หัวข้อธรรม/สารบัญ, พจนานุกรม, ผลค้นหา
+  $text_to_convert = applyConfirmedPronunciations($text_to_convert);
+
 if ($title == '4'){
     $speech_data = getSound($text_to_convert);
 

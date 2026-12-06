@@ -155,6 +155,22 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
         .btn-outline-danger:hover{ background:var(--red); color:#fff; }
         .pager-row{ text-align:center; margin-top:16px; }
         .pager-row .btn{ min-width:100px; }
+        .page-numbers{ margin-top:10px; display:flex; justify-content:center; align-items:center; gap:4px; flex-wrap:wrap; }
+        .page-numbers button{
+            min-width:32px; height:32px; padding:0 6px; border:1px solid var(--border); background:#fff;
+            color:var(--text-muted); border-radius:var(--radius-sm); font-size:13px; font-weight:600; cursor:pointer;
+        }
+        .page-numbers button:hover{ border-color:var(--teal); color:var(--teal-dark); }
+        .page-numbers button.active{ background:var(--navy); border-color:var(--navy); color:#fff; cursor:default; }
+        .page-numbers span.ellipsis{ color:var(--text-muted); padding:0 4px; }
+        .pending-confirm-toolbar{
+            display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;
+            margin-bottom:14px; padding:10px 14px; background:#fafbfc; border:1px solid var(--border); border-radius:var(--radius-sm);
+        }
+        .pending-confirm-selectall{ font-weight:500; font-size:13.5px; margin:0; cursor:pointer; }
+        .pending-confirm-selectall input{ margin-right:6px; }
+        tr.pending-confirm-row-disabled{ opacity:.55; }
+        .confirm-note{ font-size:11.5px; color:var(--text-muted); }
         #speech-add-btn{ margin-bottom:18px; }
         .panel-danger-zone{ border-color:rgba(231,76,60,.35); }
 
@@ -246,8 +262,91 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
 
         <div class="pager-row">
             <button class="btn btn-default btn-sm" id="my-list-prev">&laquo; ก่อนหน้า</button>
-            <span id="my-list-page-label" style="margin:0 10px;">หน้า 1</span>
+            <span id="my-list-page-label" style="margin:0 10px;">หน้า 1 / 1</span>
             <button class="btn btn-default btn-sm" id="my-list-next">ถัดไป &raquo;</button>
+            <div class="page-numbers" id="my-list-pagenums"></div>
+        </div>
+    </div>
+
+    <div class="panel-member">
+        <h3 class="section-title"><span class="icon-chip"><i class="fa fa-check-square-o"></i></span> ยืนยันคำผิด-คำถูกที่ผู้อื่นแจ้ง</h3>
+        <p class="text-muted" style="margin-top:-10px; margin-bottom:16px;">
+            รายการเหล่านี้ระบบจับคู่คำผิด-คำถูกกับเนื้อหาปัจจุบันได้ชัดเจนแล้ว
+            แค่รอสมาชิกคนอื่นช่วยยืนยันว่าถูกต้องจริงก่อนผู้ดูแลระบบจะนำไปใช้งาน
+            (ไม่สามารถยืนยันรายการที่คุณแจ้งเองได้)
+        </p>
+
+        <div class="pending-confirm-toolbar">
+            <label class="pending-confirm-selectall">
+                <input type="checkbox" id="pending-confirm-select-all"> เลือกทั้งหมดในหน้านี้
+            </label>
+            <button class="btn btn-primary btn-sm" id="pending-confirm-bulk-btn" disabled>
+                <i class="fa fa-check"></i> ยืนยันที่เลือก (<span id="pending-confirm-selected-count">0</span>)
+            </button>
+        </div>
+
+        <div class="table-scroll">
+            <table class="table table-striped">
+                <thead>
+                    <tr>
+                        <th style="width:36px;"></th>
+                        <th>เล่ม/หน้า/บรรทัด</th>
+                        <th>เนื้อหาปัจจุบัน</th>
+                        <th>ข้อความที่เสนอแก้</th>
+                        <th>จำนวนยืนยัน</th>
+                        <th>การดำเนินการ</th>
+                    </tr>
+                </thead>
+                <tbody id="pending-confirm-body">
+                    <tr><td colspan="6" class="text-center">กำลังโหลด...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="pager-row">
+            <button class="btn btn-default btn-sm" id="pending-confirm-prev">&laquo; ก่อนหน้า</button>
+            <span id="pending-confirm-page-label" style="margin:0 10px;">หน้า 1 / 1</span>
+            <button class="btn btn-default btn-sm" id="pending-confirm-next">ถัดไป &raquo;</button>
+            <div class="page-numbers" id="pending-confirm-pagenums"></div>
+        </div>
+    </div>
+
+    <div class="panel-member">
+        <h3 class="section-title tone-danger"><span class="icon-chip"><i class="fa fa-search"></i></span> ช่วยตรวจสอบรายการที่ต้องใช้คนตัดสิน</h3>
+        <p class="text-muted" style="margin-top:-10px; margin-bottom:16px;">
+            ระบบลองจับคู่คำผิด-คำถูกที่มีผู้แจ้งไว้กับเนื้อหาปัจจุบันโดยอัตโนมัติไม่ได้
+            รายการด้านล่างนี้ต้องให้สมาชิกช่วยพิจารณา
+        </p>
+
+        <ul class="nav nav-tabs" id="review-bucket-tabs">
+            <li class="active" data-bucket=""><a href="#">ทั้งหมด</a></li>
+            <li data-bucket="conflict"><a href="#">ข้อเสนอขัดแย้งกัน</a></li>
+            <li data-bucket="ambiguous_occurrence"><a href="#">คำซ้ำในบรรทัด</a></li>
+            <li data-bucket="manual_fulltext_changed"><a href="#">ข้อความเปลี่ยนไปแล้ว</a></li>
+            <li data-bucket="no_match,noop_or_empty,line_not_found"><a href="#">ไม่พบ/ไม่ตรง</a></li>
+        </ul>
+
+        <div class="table-scroll">
+            <table class="table table-striped">
+                <thead>
+                    <tr>
+                        <th>เล่ม/หน้า/บรรทัด</th>
+                        <th>สถานะ</th>
+                        <th>รายละเอียด</th>
+                        <th>การดำเนินการ</th>
+                    </tr>
+                </thead>
+                <tbody id="review-list-body">
+                    <tr><td colspan="4" class="text-center">กำลังโหลด...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="pager-row">
+            <button class="btn btn-default btn-sm" id="review-list-prev">&laquo; ก่อนหน้า</button>
+            <span id="review-list-page-label" style="margin:0 10px;">หน้า 1 / 1</span>
+            <button class="btn btn-default btn-sm" id="review-list-next">ถัดไป &raquo;</button>
+            <div class="page-numbers" id="review-list-pagenums"></div>
         </div>
     </div>
 
@@ -270,8 +369,9 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
         </div>
         <div class="pager-row">
             <button class="btn btn-default btn-sm" id="my-disputes-prev">&laquo; ก่อนหน้า</button>
-            <span id="my-disputes-page-label" style="margin:0 10px;">หน้า 1</span>
+            <span id="my-disputes-page-label" style="margin:0 10px;">หน้า 1 / 1</span>
             <button class="btn btn-default btn-sm" id="my-disputes-next">ถัดไป &raquo;</button>
+            <div class="page-numbers" id="my-disputes-pagenums"></div>
         </div>
     </div>
 
@@ -334,8 +434,9 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
 
         <div class="pager-row">
             <button class="btn btn-default btn-sm" id="speech-list-prev">&laquo; ก่อนหน้า</button>
-            <span id="speech-list-page-label" style="margin:0 10px;">หน้า 1</span>
+            <span id="speech-list-page-label" style="margin:0 10px;">หน้า 1 / 1</span>
             <button class="btn btn-default btn-sm" id="speech-list-next">ถัดไป &raquo;</button>
+            <div class="page-numbers" id="speech-list-pagenums"></div>
         </div>
     </div>
 
@@ -379,6 +480,31 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
             <div class="modal-footer">
                 <button type="button" class="btn btn-default" data-dismiss="modal">ยกเลิก</button>
                 <button type="button" class="btn btn-primary" id="speech-submit">บันทึก</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: เสนอข้อความที่ถูกต้องทั้งบรรทัด (review_propose) -->
+<div class="modal fade" id="reviewProposeModal" tabindex="-1" role="dialog">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal">&times;</button>
+                <h4 class="modal-title">เสนอข้อความที่ถูกต้องทั้งบรรทัด</h4>
+            </div>
+            <div class="modal-body">
+                <p>เล่ม <span id="review-propose-book"></span> หน้า <span id="review-propose-page"></span>
+                   บรรทัด <span id="review-propose-line"></span></p>
+                <div class="form-group">
+                    <label>ข้อความที่ถูกต้องทั้งบรรทัด</label>
+                    <textarea class="form-control" id="review-propose-text" rows="4"></textarea>
+                </div>
+                <div class="alert alert-danger" id="review-propose-error" style="display:none;"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">ยกเลิก</button>
+                <button type="button" class="btn btn-primary" id="review-propose-submit">บันทึก</button>
             </div>
         </div>
     </div>
@@ -459,6 +585,51 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
             .replace(/'/g, '&#39;');
     }
 
+    // แสดงปุ่มตัวเลขหน้าให้กดข้ามไปหน้าไหนก็ได้โดยตรง (ไม่ใช่แค่ก่อนหน้า/ถัดไป)
+    // ใช้ร่วมกันทั้ง 4 รายการที่แบ่งหน้าในหน้านี้ — ถ้าหน้าทั้งหมดมีไม่เกิน 7
+    // หน้า แสดงครบทุกหมายเลข ถ้าเกินนั้นแสดงแบบย่อ (หน้าแรก, หน้าสุดท้าย, และ
+    // หน้ารอบๆ หน้าปัจจุบัน คั่นด้วย "...") กันแถวปุ่มยาวเกินไปเวลามีหลักร้อย/พันหน้า
+    function renderPageNumbers(containerId, currentPage, totalPages, onGoToPage) {
+        var container = document.getElementById(containerId);
+        if (!container) return;
+
+        if (totalPages <= 1) {
+            container.innerHTML = '';
+            return;
+        }
+
+        var pages = [];
+        if (totalPages <= 7) {
+            for (var i = 1; i <= totalPages; i++) { pages.push(i); }
+        } else {
+            pages.push(1);
+            var start = Math.max(2, currentPage - 1);
+            var end = Math.min(totalPages - 1, currentPage + 1);
+            if (start > 2) { pages.push('...'); }
+            for (var j = start; j <= end; j++) { pages.push(j); }
+            if (end < totalPages - 1) { pages.push('...'); }
+            pages.push(totalPages);
+        }
+
+        var html = '';
+        pages.forEach(function (p) {
+            if (p === '...') {
+                html += '<span class="ellipsis">&hellip;</span>';
+            } else {
+                html += '<button type="button"' + (p === currentPage ? ' class="active"' : '') +
+                    ' data-page="' + p + '">' + p + '</button>';
+            }
+        });
+        container.innerHTML = html;
+
+        container.querySelectorAll('button[data-page]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var page = parseInt(btn.getAttribute('data-page'), 10);
+                if (page !== currentPage) { onGoToPage(page); }
+            });
+        });
+    }
+
     function statusBadge(bookSuscess) {
         return bookSuscess == 1
             ? '<span class="status-badge status-confirmed">ยืนยันแล้ว</span>'
@@ -507,8 +678,20 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                     tbody.innerHTML = '<tr><td colspan="7" class="text-center text-danger">โหลดข้อมูลไม่สำเร็จ</td></tr>';
                     return;
                 }
+                // หน้าที่ขอไว้อาจเกินช่วงไปแล้ว (เช่น กดแจ้งข้อโต้แย้งจนรายการ
+                // ในสถานะที่กรองอยู่หมดไปจากหน้าสุดท้าย) — ดึงหน้าสุดท้ายที่ยัง
+                // มีจริงแทน ไม่ปล่อยให้ค้างที่หน้าว่างเปล่าพร้อมป้าย "หน้า 3 / 2"
+                if (res.page > res.total_pages) {
+                    myListPage = res.total_pages;
+                    loadMyList();
+                    return;
+                }
                 myListHasMore = res.has_more;
-                document.getElementById('my-list-page-label').textContent = 'หน้า ' + res.page;
+                document.getElementById('my-list-page-label').textContent = 'หน้า ' + res.page + ' / ' + res.total_pages;
+                renderPageNumbers('my-list-pagenums', res.page, res.total_pages, function (page) {
+                    myListPage = page;
+                    loadMyList();
+                });
 
                 if (res.data.length === 0) {
                     tbody.innerHTML = '<tr><td colspan="7" class="text-center">ไม่พบรายการ</td></tr>';
@@ -549,8 +732,17 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                     tbody.innerHTML = '<tr><td colspan="4" class="text-center text-danger">โหลดข้อมูลไม่สำเร็จ</td></tr>';
                     return;
                 }
+                if (res.page > res.total_pages) {
+                    myDisputesPage = res.total_pages;
+                    loadMyDisputes();
+                    return;
+                }
                 myDisputesHasMore = res.has_more;
-                document.getElementById('my-disputes-page-label').textContent = 'หน้า ' + res.page;
+                document.getElementById('my-disputes-page-label').textContent = 'หน้า ' + res.page + ' / ' + res.total_pages;
+                renderPageNumbers('my-disputes-pagenums', res.page, res.total_pages, function (page) {
+                    myDisputesPage = page;
+                    loadMyDisputes();
+                });
 
                 if (res.data.length === 0) {
                     tbody.innerHTML = '<tr><td colspan="4" class="text-center">ยังไม่มีข้อโต้แย้งที่แจ้งไว้</td></tr>';
@@ -644,6 +836,398 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
             });
     });
 
+    // ===== ยืนยันคำผิด-คำถูกที่ผู้อื่นแจ้ง (auto_apply/manual_fulltext) =====
+    var pendingConfirmPage = 1;
+    var pendingConfirmSelected = {}; // key "book|page|page_sub|line" -> position object
+
+    function pendingConfirmKey(row) {
+        return row.book + '|' + row.page + '|' + row.page_sub + '|' + row.line;
+    }
+
+    function updatePendingConfirmToolbar() {
+        var count = Object.keys(pendingConfirmSelected).length;
+        document.getElementById('pending-confirm-selected-count').textContent = count;
+        document.getElementById('pending-confirm-bulk-btn').disabled = count === 0;
+    }
+
+    function loadPendingConfirmList() {
+        var tbody = document.getElementById('pending-confirm-body');
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center">กำลังโหลด...</td></tr>';
+        pendingConfirmSelected = {};
+        updatePendingConfirmToolbar();
+        document.getElementById('pending-confirm-select-all').checked = false;
+
+        fetch('workspace/member_api.php?action=pending_confirm_list&page=' + pendingConfirmPage)
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                if (!res.success) {
+                    tbody.innerHTML = '<tr><td colspan="6" class="text-center text-danger">โหลดข้อมูลไม่สำเร็จ</td></tr>';
+                    return;
+                }
+                if (res.page > res.total_pages) {
+                    pendingConfirmPage = res.total_pages;
+                    loadPendingConfirmList();
+                    return;
+                }
+                document.getElementById('pending-confirm-page-label').textContent = 'หน้า ' + res.page + ' / ' + res.total_pages;
+                renderPageNumbers('pending-confirm-pagenums', res.page, res.total_pages, function (page) {
+                    pendingConfirmPage = page;
+                    loadPendingConfirmList();
+                });
+
+                if (res.data.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="6" class="text-center">ไม่พบรายการที่รอยืนยันตอนนี้</td></tr>';
+                    return;
+                }
+
+                var html = '';
+                res.data.forEach(function (row) {
+                    var disabled = row.is_self_reported || row.already_confirmed;
+                    var key = pendingConfirmKey(row);
+                    html += '<tr' + (disabled ? ' class="pending-confirm-row-disabled"' : '') + '>';
+                    html += '<td>';
+                    if (!disabled) {
+                        html += '<input type="checkbox" class="pending-confirm-row-check" data-key="' + esc(key) + '">';
+                    }
+                    html += '</td>';
+                    html += '<td>' + bookLink(row.book, row.page, row.line) + '</td>';
+                    html += '<td class="word-wrong">' + esc(row.current_text) + '</td>';
+                    html += '<td class="word-correct">' + esc(row.proposed_text) + '</td>';
+                    html += '<td>' + esc(row.confirm_count) + '</td>';
+                    html += '<td>';
+                    if (row.is_self_reported) {
+                        html += '<span class="confirm-note">คุณเป็นผู้แจ้งรายการนี้เอง</span>';
+                    } else if (row.already_confirmed) {
+                        html += '<span class="status-badge status-confirmed">ยืนยันแล้ว</span>';
+                    } else {
+                        html += '<button class="btn btn-xs btn-primary btn-pending-confirm-one" data-key="' + esc(key) + '"' +
+                            ' data-book="' + esc(row.book) + '" data-page="' + esc(row.page) + '"' +
+                            ' data-pagesub="' + esc(row.page_sub) + '" data-line="' + esc(row.line) + '">' +
+                            '<i class="fa fa-check"></i> ยืนยัน</button>';
+                    }
+                    html += '</td></tr>';
+                });
+                tbody.innerHTML = html;
+
+                var rowObjects = {};
+                res.data.forEach(function (row) { rowObjects[pendingConfirmKey(row)] = row; });
+
+                tbody.querySelectorAll('.pending-confirm-row-check').forEach(function (cb) {
+                    cb.addEventListener('change', function () {
+                        var k = cb.getAttribute('data-key');
+                        if (cb.checked) {
+                            pendingConfirmSelected[k] = rowObjects[k];
+                        } else {
+                            delete pendingConfirmSelected[k];
+                        }
+                        updatePendingConfirmToolbar();
+                    });
+                });
+            });
+    }
+
+    document.getElementById('pending-confirm-prev').addEventListener('click', function () {
+        if (pendingConfirmPage > 1) { pendingConfirmPage--; loadPendingConfirmList(); }
+    });
+    document.getElementById('pending-confirm-next').addEventListener('click', function () {
+        pendingConfirmPage++;
+        loadPendingConfirmList();
+    });
+
+    document.getElementById('pending-confirm-select-all').addEventListener('change', function () {
+        var checked = this.checked;
+        document.querySelectorAll('.pending-confirm-row-check').forEach(function (cb) {
+            cb.checked = checked;
+            cb.dispatchEvent(new Event('change'));
+        });
+    });
+
+    function submitPendingConfirm(positions) {
+        var body = new URLSearchParams();
+        body.set('action', 'pending_confirm_submit');
+        body.set('csrf_token', CSRF_TOKEN);
+        body.set('positions', JSON.stringify(positions.map(function (p) {
+            return { book: p.book, page: p.page, page_sub: p.page_sub, line: p.line };
+        })));
+
+        return fetch('workspace/member_api.php', { method: 'POST', body: body }).then(function (r) { return r.json(); });
+    }
+
+    document.getElementById('pending-confirm-body').addEventListener('click', function (e) {
+        var btn = e.target.closest('.btn-pending-confirm-one');
+        if (!btn) return;
+        submitPendingConfirm([{
+            book: btn.getAttribute('data-book'),
+            page: btn.getAttribute('data-page'),
+            page_sub: btn.getAttribute('data-pagesub'),
+            line: btn.getAttribute('data-line'),
+        }]).then(function (res) {
+            if (res.results && res.results[0] && !res.results[0].success) {
+                window.alert(res.results[0].message || 'เกิดข้อผิดพลาด');
+            }
+            loadPendingConfirmList();
+            loadSummary();
+        });
+    });
+
+    document.getElementById('pending-confirm-bulk-btn').addEventListener('click', function () {
+        var selected = Object.keys(pendingConfirmSelected).map(function (k) { return pendingConfirmSelected[k]; });
+        if (selected.length === 0) return;
+        submitPendingConfirm(selected).then(function (res) {
+            var failed = (res.results || []).filter(function (r) { return !r.success; });
+            if (failed.length > 0) {
+                window.alert('ยืนยันสำเร็จ ' + res.confirmed_count + ' จาก ' + res.total_requested + ' รายการ\n' +
+                    'รายการที่ไม่สำเร็จ: ' + failed.map(function (r) { return r.message; }).join(', '));
+            }
+            loadPendingConfirmList();
+            loadSummary();
+        });
+    });
+
+    // ===== ช่วยตรวจสอบรายการที่ต้องใช้คนตัดสิน (log_edit bucket review) =====
+    var reviewBucket = '';
+    var reviewPage = 1;
+    var reviewHasMore = false;
+
+    function bucketLabel(bucket) {
+        switch (bucket) {
+            case 'conflict': return '<span class="status-badge" style="background:var(--red);">ข้อเสนอขัดแย้งกัน</span>';
+            case 'ambiguous_occurrence': return '<span class="status-badge" style="background:var(--amber);">คำซ้ำในบรรทัด</span>';
+            case 'manual_fulltext_changed': return '<span class="status-badge" style="background:var(--blue);">ข้อความเปลี่ยนไปแล้ว</span>';
+            case 'no_match': return '<span class="status-badge" style="background:var(--text-muted);">ไม่พบคำนี้ในบรรทัด</span>';
+            case 'noop_or_empty': return '<span class="status-badge" style="background:var(--text-muted);">ไม่มีอะไรต้องแก้</span>';
+            case 'line_not_found': return '<span class="status-badge" style="background:var(--text-muted);">ไม่พบบรรทัดนี้</span>';
+            default: return esc(bucket);
+        }
+    }
+
+    function highlightOccurrences(text, needle) {
+        if (!needle) { return esc(text); }
+        var parts = String(text == null ? '' : text).split(needle);
+        return parts.map(esc).join('<mark>' + esc(needle) + '</mark>');
+    }
+
+    function reviewRowAttrs(row) {
+        return 'data-book="' + esc(row.book) + '" data-page="' + esc(row.page) + '" ' +
+            'data-pagesub="' + esc(row.page_sub) + '" data-line="' + esc(row.line) + '"';
+    }
+
+    function buildReviewDetail(row) {
+        var d = row.detail || {};
+        var attrs = reviewRowAttrs(row);
+
+        if (row.bucket === 'conflict') {
+            var html = '<div>เนื้อหาปัจจุบัน: ' + esc(d.current_text) + '</div>' +
+                '<div style="margin-top:6px;">เลือกข้อเสนอที่ถูกต้อง:</div>';
+            Object.keys(d.variants || {}).forEach(function (newText) {
+                html += '<div style="margin-top:4px;"><button class="btn btn-xs btn-default btn-pick-variant" ' +
+                    attrs + ' data-text="' + esc(newText) + '">' + esc(newText) + '</button></div>';
+            });
+            return html;
+        }
+        if (row.bucket === 'ambiguous_occurrence') {
+            var firstAmb = (d.ambiguous || [])[0];
+            var marked = firstAmb ? highlightOccurrences(d.current_text, firstAmb[0]) : esc(d.current_text);
+            return '<div>' + marked + '</div>' +
+                '<div class="text-muted" style="margin-top:4px;">พบคำที่แจ้งซ้ำกันหลายครั้งในบรรทัดนี้ โปรดพิมพ์บรรทัดที่ถูกต้องทั้งบรรทัด</div>';
+        }
+        if (row.bucket === 'manual_fulltext_changed') {
+            return '<div><strong>ที่แจ้งไว้ (เนื้อหาเดิมตอนแจ้ง):</strong> ' + esc(d.reported_old) + '</div>' +
+                '<div><strong>เนื้อหาปัจจุบัน:</strong> ' + esc(d.current_text) + '</div>' +
+                '<div><strong>ข้อความที่เสนอแก้:</strong> ' + esc(d.book_detail_new) + '</div>';
+        }
+        if (row.bucket === 'no_match' || row.bucket === 'noop_or_empty') {
+            return '<div>เนื้อหาปัจจุบัน: ' + esc(d.current_text || '') + '</div>' +
+                '<div class="text-muted">ผู้แจ้ง: ' + esc((row.reporters || []).join(', ')) + '</div>';
+        }
+        return '<div class="text-muted">ไม่พบบรรทัดนี้ในฐานข้อมูลปัจจุบัน</div>';
+    }
+
+    function buildReviewActions(row) {
+        var attrs = reviewRowAttrs(row);
+        if (row.bucket === 'conflict' || row.bucket === 'ambiguous_occurrence') {
+            return '<button class="btn btn-xs btn-primary btn-open-propose" ' + attrs +
+                '><i class="fa fa-pencil"></i> พิมพ์ข้อความที่ถูกต้อง</button>';
+        }
+        if (row.bucket === 'manual_fulltext_changed') {
+            var prefill = (row.detail && row.detail.book_detail_new) || '';
+            return '<button class="btn btn-xs btn-primary btn-confirm-existing" ' + attrs +
+                '><i class="fa fa-check"></i> ยืนยันคำแก้เดิม</button> ' +
+                '<button class="btn btn-xs btn-default btn-open-propose" ' + attrs +
+                ' data-prefill="' + esc(prefill) + '"><i class="fa fa-pencil"></i> พิมพ์ใหม่</button>';
+        }
+        if (row.bucket === 'no_match' || row.bucket === 'noop_or_empty' || row.bucket === 'line_not_found') {
+            var countLabel = ' <span class="text-muted">(' + esc(row.flag_count) + ' คนแจ้ง)</span>';
+            if (row.already_flagged) {
+                return '<button class="btn btn-xs btn-default" disabled>คุณแจ้งไว้แล้ว</button>' + countLabel;
+            }
+            return '<button class="btn btn-xs btn-outline-danger btn-flag-invalid" ' + attrs +
+                '><i class="fa fa-flag"></i> แจ้งว่าไม่ตรง</button>' + countLabel;
+        }
+        return '';
+    }
+
+    function loadReviewList() {
+        var tbody = document.getElementById('review-list-body');
+        tbody.innerHTML = '<tr><td colspan="4" class="text-center">กำลังโหลด...</td></tr>';
+
+        var qs = 'action=review_list&page=' + reviewPage + (reviewBucket ? '&bucket=' + encodeURIComponent(reviewBucket) : '');
+        fetch('workspace/member_api.php?' + qs)
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                if (!res.success) {
+                    tbody.innerHTML = '<tr><td colspan="4" class="text-center text-danger">โหลดข้อมูลไม่สำเร็จ</td></tr>';
+                    return;
+                }
+                // รายการนี้เปลี่ยนแปลงบ่อยจากการกระทำของสมาชิกเอง (เสนอ/ยืนยัน/
+                // แจ้งไม่ตรง) ทำให้หน้าที่เคยอยู่อาจเกินช่วงไปทันทีหลังกดปุ่ม
+                if (res.page > res.total_pages) {
+                    reviewPage = res.total_pages;
+                    loadReviewList();
+                    return;
+                }
+                reviewHasMore = res.has_more;
+                document.getElementById('review-list-page-label').textContent = 'หน้า ' + res.page + ' / ' + res.total_pages;
+                renderPageNumbers('review-list-pagenums', res.page, res.total_pages, function (page) {
+                    reviewPage = page;
+                    loadReviewList();
+                });
+
+                if (res.data.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="4" class="text-center">ไม่พบรายการ</td></tr>';
+                    return;
+                }
+
+                var html = '';
+                res.data.forEach(function (row) {
+                    html += '<tr>';
+                    html += '<td>' + bookLink(row.book, row.page, row.line) + '</td>';
+                    html += '<td>' + bucketLabel(row.bucket) + '</td>';
+                    html += '<td>' + buildReviewDetail(row) + '</td>';
+                    html += '<td>' + buildReviewActions(row) + '</td>';
+                    html += '</tr>';
+                });
+                tbody.innerHTML = html;
+            });
+    }
+
+    document.getElementById('review-bucket-tabs').addEventListener('click', function (e) {
+        var li = e.target.closest('li');
+        if (!li) return;
+        e.preventDefault();
+        Array.prototype.forEach.call(document.querySelectorAll('#review-bucket-tabs li'), function (el) {
+            el.classList.remove('active');
+        });
+        li.classList.add('active');
+        reviewBucket = li.getAttribute('data-bucket');
+        reviewPage = 1;
+        loadReviewList();
+    });
+
+    document.getElementById('review-list-prev').addEventListener('click', function () {
+        if (reviewPage > 1) { reviewPage--; loadReviewList(); }
+    });
+    document.getElementById('review-list-next').addEventListener('click', function () {
+        if (reviewHasMore) { reviewPage++; loadReviewList(); }
+    });
+
+    function openProposeModal(book, page, pagesub, line, prefillText) {
+        document.getElementById('review-propose-book').textContent = book;
+        document.getElementById('review-propose-page').textContent = page + (pagesub || '');
+        document.getElementById('review-propose-line').textContent = line;
+        document.getElementById('review-propose-text').value = prefillText || '';
+        document.getElementById('review-propose-error').style.display = 'none';
+        var submitBtn = document.getElementById('review-propose-submit');
+        submitBtn.setAttribute('data-book', book);
+        submitBtn.setAttribute('data-page', page);
+        submitBtn.setAttribute('data-pagesub', pagesub || '');
+        submitBtn.setAttribute('data-line', line);
+        window.jQuery('#reviewProposeModal').modal('show');
+    }
+
+    document.getElementById('review-list-body').addEventListener('click', function (e) {
+        var btn = e.target.closest('button');
+        if (!btn) return;
+
+        if (btn.classList.contains('btn-pick-variant') || btn.classList.contains('btn-open-propose')) {
+            var prefill = btn.classList.contains('btn-pick-variant')
+                ? btn.getAttribute('data-text')
+                : (btn.getAttribute('data-prefill') || '');
+            openProposeModal(
+                btn.getAttribute('data-book'), btn.getAttribute('data-page'),
+                btn.getAttribute('data-pagesub'), btn.getAttribute('data-line'), prefill
+            );
+            return;
+        }
+
+        if (btn.classList.contains('btn-confirm-existing')) {
+            var body = new URLSearchParams();
+            body.set('action', 'review_confirm');
+            body.set('csrf_token', CSRF_TOKEN);
+            body.set('book', btn.getAttribute('data-book'));
+            body.set('page', btn.getAttribute('data-page'));
+            body.set('page_sub', btn.getAttribute('data-pagesub'));
+            body.set('line', btn.getAttribute('data-line'));
+            fetch('workspace/member_api.php', { method: 'POST', body: body })
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    if (!res.success) { window.alert(res.message || 'เกิดข้อผิดพลาด'); return; }
+                    loadReviewList();
+                });
+            return;
+        }
+
+        if (btn.classList.contains('btn-flag-invalid')) {
+            var body2 = new URLSearchParams();
+            body2.set('action', 'review_flag_invalid');
+            body2.set('csrf_token', CSRF_TOKEN);
+            body2.set('book', btn.getAttribute('data-book'));
+            body2.set('page', btn.getAttribute('data-page'));
+            body2.set('page_sub', btn.getAttribute('data-pagesub'));
+            body2.set('line', btn.getAttribute('data-line'));
+            fetch('workspace/member_api.php', { method: 'POST', body: body2 })
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    if (!res.success) { window.alert(res.message || 'เกิดข้อผิดพลาด'); return; }
+                    loadReviewList();
+                });
+            return;
+        }
+    });
+
+    document.getElementById('review-propose-submit').addEventListener('click', function () {
+        var btn = this;
+        var text = document.getElementById('review-propose-text').value.trim();
+        var errorBox = document.getElementById('review-propose-error');
+
+        if (text === '') {
+            errorBox.textContent = 'กรุณากรอกข้อความที่ถูกต้อง';
+            errorBox.style.display = 'block';
+            return;
+        }
+
+        var body = new URLSearchParams();
+        body.set('action', 'review_propose');
+        body.set('csrf_token', CSRF_TOKEN);
+        body.set('book', btn.getAttribute('data-book'));
+        body.set('page', btn.getAttribute('data-page'));
+        body.set('page_sub', btn.getAttribute('data-pagesub'));
+        body.set('line', btn.getAttribute('data-line'));
+        body.set('book_detail_new', text);
+
+        fetch('workspace/member_api.php', { method: 'POST', body: body })
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                if (!res.success) {
+                    errorBox.textContent = res.message || 'เกิดข้อผิดพลาด';
+                    errorBox.style.display = 'block';
+                    return;
+                }
+                window.jQuery('#reviewProposeModal').modal('hide');
+                loadReviewList();
+            });
+    });
+
     // ===== แจ้งการอ่านออกเสียง (log_speak) =====
     var speechStatus = 'all';
     var speechListPage = 1;
@@ -683,8 +1267,17 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                     tbody.innerHTML = '<tr><td colspan="6" class="text-center text-danger">โหลดข้อมูลไม่สำเร็จ</td></tr>';
                     return;
                 }
+                if (res.page > res.total_pages) {
+                    speechListPage = res.total_pages;
+                    loadSpeechList();
+                    return;
+                }
                 speechListHasMore = res.has_more;
-                document.getElementById('speech-list-page-label').textContent = 'หน้า ' + res.page;
+                document.getElementById('speech-list-page-label').textContent = 'หน้า ' + res.page + ' / ' + res.total_pages;
+                renderPageNumbers('speech-list-pagenums', res.page, res.total_pages, function (page) {
+                    speechListPage = page;
+                    loadSpeechList();
+                });
 
                 if (res.data.length === 0) {
                     tbody.innerHTML = '<tr><td colspan="6" class="text-center">ไม่พบรายการ</td></tr>';
@@ -807,6 +1400,8 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
 
     loadSummary();
     loadMyList();
+    loadPendingConfirmList();
+    loadReviewList();
     loadMyDisputes();
     loadSpeechSummary();
     loadSpeechList();

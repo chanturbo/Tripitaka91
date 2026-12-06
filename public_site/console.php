@@ -140,6 +140,8 @@ $csrfToken = member_csrf_token();
         <button class="active" data-panel="panel-users"><i class="fa fa-users"></i> สมาชิก/สิทธิ์</button>
         <button data-panel="panel-speech"><i class="fa fa-volume-up"></i> คำอ่านผิด</button>
         <button data-panel="panel-dispute"><i class="fa fa-gavel"></i> ข้อโต้แย้ง</button>
+        <button data-panel="panel-review-flags"><i class="fa fa-flag"></i> ปักหมุดไม่ตรง</button>
+        <button data-panel="panel-bulk-apply"><i class="fa fa-magic"></i> แก้ไขอัตโนมัติแบบกลุ่ม</button>
         <button data-panel="panel-activity"><i class="fa fa-list-alt"></i> Log กิจกรรม</button>
     </div>
 
@@ -199,14 +201,28 @@ $csrfToken = member_csrf_token();
                 <li data-opt="1"><a href="#">ยืนยันแล้ว (รอใช้งานจริง)</a></li>
             </ul>
 
+            <div style="margin:10px 0;">
+                <label style="font-weight:normal; margin-right:14px;">
+                    <input type="checkbox" id="speech-select-all"> เลือกทั้งหมดในหน้านี้
+                </label>
+                <button class="btn btn-sm btn-primary" id="speech-bulk-confirm-btn" style="display:none;">
+                    <i class="fa fa-check"></i> ยืนยันที่เลือก
+                </button>
+                <button class="btn btn-sm btn-danger" id="speech-bulk-apply-btn" style="display:none;">
+                    <i class="fa fa-bolt"></i> ใช้งานจริงที่เลือก
+                </button>
+                <span id="speech-bulk-status" style="margin-left:10px; color:#666;"></span>
+            </div>
+
             <div class="table-scroll">
                 <table class="table table-striped">
                     <thead>
                         <tr>
+                            <th style="width:30px;"></th>
                             <th>คำต้นฉบับ</th><th>คำอ่านที่แจ้ง</th><th>ผู้แจ้ง</th><th>จำนวนยืนยัน</th><th>วันที่แจ้ง</th><th>การดำเนินการ</th>
                         </tr>
                     </thead>
-                    <tbody id="speech-admin-body"><tr><td colspan="6" class="text-center">กำลังโหลด...</td></tr></tbody>
+                    <tbody id="speech-admin-body"><tr><td colspan="7" class="text-center">กำลังโหลด...</td></tr></tbody>
                 </table>
             </div>
             <div class="pager-row">
@@ -242,6 +258,73 @@ $csrfToken = member_csrf_token();
                 <span id="dispute-admin-page-label" style="margin:0 10px;">หน้า 1</span>
                 <button class="btn btn-default btn-sm" id="dispute-admin-next">ถัดไป &raquo;</button>
             </div>
+        </div>
+    </div>
+
+    <!-- ===================== ปักหมุดไม่ตรง (log_edit_invalid_flag) ===================== -->
+    <div class="tab-panel" id="panel-review-flags">
+        <div class="panel-member">
+            <h3 class="section-title"><span class="icon-chip"><i class="fa fa-flag"></i></span> ตรวจสอบรายการที่สมาชิกปักหมุดว่าไม่ตรง</h3>
+            <p class="text-muted" style="margin-top:-10px; margin-bottom:16px;">
+                รายการที่สมาชิกแจ้งว่าคำผิด-คำถูกที่รายงานไว้หาไม่พบในเนื้อหาปัจจุบัน หรือไม่มีอะไรต้องแก้ไข
+                — อนุมัติเพื่อลบรายการ log_edit ที่ยังไม่ถูกแก้ไขของตำแหน่งนั้น หรือปฏิเสธถ้าพิจารณาแล้วยังควรเก็บไว้
+            </p>
+
+            <button class="btn btn-default btn-sm" id="review-flags-recompute-btn" style="margin-bottom:16px;">
+                <i class="fa fa-refresh"></i> คำนวณกลุ่มรายการใหม่ทั้งหมด (bucket)
+            </button>
+
+            <ul class="nav nav-tabs" id="review-flags-admin-tabs">
+                <li class="active" data-opt="0"><a href="#">รอตรวจสอบ</a></li>
+                <li data-opt="1"><a href="#">ตรวจสอบแล้ว</a></li>
+            </ul>
+
+            <div class="table-scroll">
+                <table class="table table-striped">
+                    <thead>
+                        <tr>
+                            <th>เล่ม/หน้า/บรรทัด</th><th>ผู้ปักหมุด</th><th>เหตุผล</th><th>เนื้อหาปัจจุบัน</th><th>วันที่แจ้ง</th><th>การดำเนินการ</th>
+                        </tr>
+                    </thead>
+                    <tbody id="review-flags-admin-body"><tr><td colspan="6" class="text-center">กำลังโหลด...</td></tr></tbody>
+                </table>
+            </div>
+            <div class="pager-row">
+                <button class="btn btn-default btn-sm" id="review-flags-admin-prev">&laquo; ก่อนหน้า</button>
+                <span id="review-flags-admin-page-label" style="margin:0 10px;">หน้า 1</span>
+                <button class="btn btn-default btn-sm" id="review-flags-admin-next">ถัดไป &raquo;</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================== แก้ไขอัตโนมัติแบบกลุ่ม (bulk apply) ===================== -->
+    <div class="tab-panel" id="panel-bulk-apply">
+        <div class="panel-member">
+            <h3 class="section-title"><span class="icon-chip"><i class="fa fa-magic"></i></span> แก้ไขอัตโนมัติแบบกลุ่ม (auto_apply / manual_fulltext)</h3>
+            <p class="text-muted" style="margin-top:-10px; margin-bottom:16px;">
+                ใช้กับรายการ log_edit ที่ระบบตรวจแล้วว่าปลอดภัย (คำตอบไม่ขัดแย้งกัน หรือมีคนพิมพ์คำแก้เต็มบรรทัดไว้แล้วตรงกับเนื้อหาปัจจุบัน)
+                ตรวจสอบตัวอย่างก่อนเสมอ แล้วค่อยยืนยันรันจริง — ระบบจะเขียนประวัติย้อนกลับ (log_edit_history) ก่อนแก้ไขทุกครั้ง
+                ย้อนกลับรายการที่แก้ไปแล้วได้ผ่านแท็บ "ข้อโต้แย้ง" เหมือนการแก้ไขปกติ
+            </p>
+
+            <button class="btn btn-default btn-sm" id="bulk-apply-preview-btn" style="margin-bottom:16px;">
+                <i class="fa fa-search"></i> ตรวจสอบตัวอย่างก่อนรัน (dry-run)
+            </button>
+
+            <div id="bulk-apply-summary" style="margin-bottom:16px;"></div>
+
+            <div class="table-scroll">
+                <table class="table table-striped">
+                    <thead>
+                        <tr><th>เล่ม/หน้า/บรรทัด</th><th>กลุ่ม</th><th>เนื้อหาเดิม</th><th>เนื้อหาใหม่</th></tr>
+                    </thead>
+                    <tbody id="bulk-apply-sample-body"><tr><td colspan="4" class="text-center">กด "ตรวจสอบตัวอย่างก่อนรัน" เพื่อเริ่ม</td></tr></tbody>
+                </table>
+            </div>
+
+            <button class="btn btn-danger" id="bulk-apply-execute-btn" style="margin-top:16px;" disabled>
+                <i class="fa fa-bolt"></i> ยืนยันรันจริง
+            </button>
         </div>
     </div>
 
@@ -312,6 +395,46 @@ $csrfToken = member_csrf_token();
     </div>
 </div>
 
+<!-- Modal: ปักหมุดไม่ตรง approve/reject -->
+<div class="modal fade" id="reviewFlagResolveModal" tabindex="-1" role="dialog">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal">&times;</button>
+                <h4 class="modal-title" id="review-flag-resolve-title"></h4>
+            </div>
+            <div class="modal-body">
+                <p id="review-flag-resolve-desc"></p>
+                <div class="alert alert-danger" id="review-flag-resolve-error" style="display:none;"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">ยกเลิก</button>
+                <button type="button" class="btn btn-danger" id="review-flag-resolve-submit">ยืนยัน</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: ยืนยันรัน bulk-apply จริง -->
+<div class="modal fade" id="bulkApplyConfirmModal" tabindex="-1" role="dialog">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal">&times;</button>
+                <h4 class="modal-title">ยืนยันรันการแก้ไขอัตโนมัติจริง</h4>
+            </div>
+            <div class="modal-body">
+                <p id="bulk-apply-confirm-desc"></p>
+                <div class="alert alert-danger" id="bulk-apply-confirm-error" style="display:none;"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">ยกเลิก</button>
+                <button type="button" class="btn btn-danger" id="bulk-apply-confirm-submit">ยืนยัน</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Modal: ข้อโต้แย้ง revert/reject -->
 <div class="modal fade" id="disputeResolveModal" tabindex="-1" role="dialog">
     <div class="modal-dialog" role="document">
@@ -347,13 +470,30 @@ $csrfToken = member_csrf_token();
             .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
+    // URLSearchParams(obj) ไม่รองรับ value ที่เป็น array (จะ toString() รวมเป็น
+    // สตริงเดียวคั่นด้วย comma แทนที่จะส่งเป็น key[]=v1&key[]=v2 หลายรายการ) —
+    // ฟังก์ชันนี้ไล่ใส่เองเพื่อให้ PHP ฝั่ง $_POST['key'] ได้ array จริงๆ เวลามี
+    // ค่าเป็น array (เช่น words: ['a','b']) ส่วน value ปกติพฤติกรรมเดิมทุกอย่าง
+    function buildParams(obj) {
+        var p = new URLSearchParams();
+        Object.keys(obj || {}).forEach(function (key) {
+            var value = obj[key];
+            if (Array.isArray(value)) {
+                value.forEach(function (item) { p.append(key + '[]', item); });
+            } else {
+                p.append(key, value);
+            }
+        });
+        return p;
+    }
+
     function api(action, params, method) {
         method = method || 'GET';
         if (method === 'GET') {
-            var qs = new URLSearchParams(Object.assign({ action: action }, params || {}));
+            var qs = buildParams(Object.assign({ action: action }, params || {}));
             return fetch('workspace/admin_api.php?' + qs.toString()).then(function (r) { return r.json(); });
         }
-        var body = new URLSearchParams(Object.assign({ action: action, csrf_token: CSRF_TOKEN }, params || {}));
+        var body = buildParams(Object.assign({ action: action, csrf_token: CSRF_TOKEN }, params || {}));
         return fetch('workspace/admin_api.php', { method: 'POST', body: body }).then(function (r) { return r.json(); });
     }
 
@@ -365,6 +505,7 @@ $csrfToken = member_csrf_token();
     var panelLoaders = {
         'panel-speech': function () { loadSpeechAdminList(); },
         'panel-dispute': function () { loadDisputeAdminList(); },
+        'panel-review-flags': function () { loadReviewFlagsAdminList(); },
         'panel-activity': function () { loadActivityList(); },
     };
 
@@ -497,18 +638,34 @@ $csrfToken = member_csrf_token();
     var speechOpt = '0';
     var speechPage = 1;
 
+    function speechUpdateBulkButtons() {
+        document.getElementById('speech-bulk-confirm-btn').style.display = speechOpt === '0' ? '' : 'none';
+        document.getElementById('speech-bulk-apply-btn').style.display = speechOpt === '1' ? '' : 'none';
+    }
+
+    function speechSelectedWords() {
+        return Array.prototype.map.call(
+            document.querySelectorAll('#speech-admin-body input.speech-row-check:checked'),
+            function (el) { return el.getAttribute('data-words'); }
+        );
+    }
+
     function loadSpeechAdminList() {
         var tbody = document.getElementById('speech-admin-body');
-        tbody.innerHTML = '<tr><td colspan="6" class="text-center">กำลังโหลด...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center">กำลังโหลด...</td></tr>';
+        document.getElementById('speech-select-all').checked = false;
+        document.getElementById('speech-bulk-status').textContent = '';
+        speechUpdateBulkButtons();
         api('speech_admin_list', { opt: speechOpt, page: speechPage }).then(function (res) {
             document.getElementById('speech-admin-page-label').textContent = 'หน้า ' + speechPage;
             if (!res.success || res.data.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="6" class="text-center">ไม่พบรายการ</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="7" class="text-center">ไม่พบรายการ</td></tr>';
                 return;
             }
             var html = '';
             res.data.forEach(function (row) {
                 html += '<tr>';
+                html += '<td><input type="checkbox" class="speech-row-check" data-words="' + esc(row.words) + '"></td>';
                 html += '<td>' + esc(row.words) + '</td>';
                 html += '<td>' + esc(row.words_speak) + '</td>';
                 html += '<td>' + esc(row.username) + '</td>';
@@ -538,6 +695,46 @@ $csrfToken = member_csrf_token();
     });
     document.getElementById('speech-admin-prev').addEventListener('click', function () { if (speechPage > 1) { speechPage--; loadSpeechAdminList(); } });
     document.getElementById('speech-admin-next').addEventListener('click', function () { speechPage++; loadSpeechAdminList(); });
+
+    document.getElementById('speech-select-all').addEventListener('change', function () {
+        var checked = this.checked;
+        Array.prototype.forEach.call(document.querySelectorAll('#speech-admin-body input.speech-row-check'), function (el) {
+            el.checked = checked;
+        });
+    });
+
+    document.getElementById('speech-bulk-confirm-btn').addEventListener('click', function () {
+        var words = speechSelectedWords();
+        if (words.length === 0) {
+            alert('กรุณาเลือกอย่างน้อย 1 รายการ');
+            return;
+        }
+        if (!confirm('ยืนยัน ' + words.length + ' คำที่เลือก?')) return;
+        var statusEl = document.getElementById('speech-bulk-status');
+        statusEl.textContent = 'กำลังดำเนินการ...';
+        api('speech_confirm_bulk', { words: words }, 'POST').then(function (res) {
+            statusEl.textContent = res.message || '';
+            loadSpeechAdminList();
+        });
+    });
+
+    document.getElementById('speech-bulk-apply-btn').addEventListener('click', function () {
+        var words = speechSelectedWords();
+        if (words.length === 0) {
+            alert('กรุณาเลือกอย่างน้อย 1 รายการ');
+            return;
+        }
+        if (!confirm(
+            'ใช้งานจริง ' + words.length + ' คำที่เลือก? การกระทำนี้จะแทนที่คำอ่านในทุกบรรทัด/หัวข้อธรรม/พจนานุกรม ' +
+            'ที่มีคำเหล่านี้ และลบไฟล์เสียงแคชที่เกี่ยวข้องให้สร้างใหม่ (ยังไม่มีระบบย้อนกลับสำหรับส่วนนี้)'
+        )) return;
+        var statusEl = document.getElementById('speech-bulk-status');
+        statusEl.textContent = 'กำลังดำเนินการ (อาจใช้เวลาสักครู่)...';
+        api('speech_apply_bulk', { words: words }, 'POST').then(function (res) {
+            statusEl.textContent = res.message || '';
+            loadSpeechAdminList();
+        });
+    });
 
     document.getElementById('speech-admin-body').addEventListener('click', function (e) {
         var btn = e.target.closest('button');
@@ -655,6 +852,197 @@ $csrfToken = member_csrf_token();
             }
             window.jQuery('#disputeResolveModal').modal('hide');
             loadDisputeAdminList();
+        });
+    });
+
+    // ===== ปักหมุดไม่ตรง (log_edit_invalid_flag) =====
+    var reviewFlagsOpt = '0';
+    var reviewFlagsPage = 1;
+
+    function loadReviewFlagsAdminList() {
+        var tbody = document.getElementById('review-flags-admin-body');
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center">กำลังโหลด...</td></tr>';
+        api('review_flags_list', { opt: reviewFlagsOpt, page: reviewFlagsPage }).then(function (res) {
+            document.getElementById('review-flags-admin-page-label').textContent = 'หน้า ' + reviewFlagsPage;
+            if (!res.success || res.data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="text-center">ไม่พบรายการ</td></tr>';
+                return;
+            }
+            var html = '';
+            res.data.forEach(function (row) {
+                var loc = 'เล่ม ' + esc(row.tripitaka91_book) + ' / หน้า ' + esc(row.tripitaka91_page)
+                    + (row.tripitaka91_page_sub ? esc(row.tripitaka91_page_sub) : '') + ' / บรรทัด ' + esc(row.tripitaka91_line);
+                html += '<tr>';
+                html += '<td><a href="tripitaka91.php?book=' + esc(row.tripitaka91_book) + '&page=' + esc(row.tripitaka91_page) + '&line=' + esc(row.tripitaka91_line) + '" target="_blank">' + loc + '</a></td>';
+                html += '<td>' + esc(row.users) + ' (' + esc(row.flag_count) + ')</td>';
+                html += '<td>' + esc(row.reasons) + '</td>';
+                html += '<td>' + esc(row.current_book_detail) + '</td>';
+                html += '<td>' + esc(row.dateadd) + '</td>';
+                html += '<td>';
+                if (reviewFlagsOpt === '0') {
+                    html += '<button class="btn btn-xs btn-danger act-flag-approve" data-book="' + esc(row.tripitaka91_book) + '" data-page="' + esc(row.tripitaka91_page) + '" data-pagesub="' + esc(row.tripitaka91_page_sub) + '" data-line="' + esc(row.tripitaka91_line) + '"><i class="fa fa-trash"></i> อนุมัติ+ลบ</button>';
+                    html += '<button class="btn btn-xs btn-outline-danger act-flag-reject" data-book="' + esc(row.tripitaka91_book) + '" data-page="' + esc(row.tripitaka91_page) + '" data-pagesub="' + esc(row.tripitaka91_page_sub) + '" data-line="' + esc(row.tripitaka91_line) + '"><i class="fa fa-times"></i> ปฏิเสธ</button>';
+                }
+                html += '</td></tr>';
+            });
+            tbody.innerHTML = html;
+        });
+    }
+
+    document.getElementById('review-flags-admin-tabs').addEventListener('click', function (e) {
+        var li = e.target.closest('li');
+        if (!li) return;
+        e.preventDefault();
+        Array.prototype.forEach.call(document.querySelectorAll('#review-flags-admin-tabs li'), function (el) { el.classList.remove('active'); });
+        li.classList.add('active');
+        reviewFlagsOpt = li.getAttribute('data-opt');
+        reviewFlagsPage = 1;
+        loadReviewFlagsAdminList();
+    });
+    document.getElementById('review-flags-admin-prev').addEventListener('click', function () { if (reviewFlagsPage > 1) { reviewFlagsPage--; loadReviewFlagsAdminList(); } });
+    document.getElementById('review-flags-admin-next').addEventListener('click', function () { reviewFlagsPage++; loadReviewFlagsAdminList(); });
+
+    document.getElementById('review-flags-recompute-btn').addEventListener('click', function () {
+        var btn = this;
+        btn.disabled = true;
+        api('review_recompute_all', {}, 'POST').then(function (res) {
+            btn.disabled = false;
+            if (!res.success) {
+                window.alert(res.message || 'เกิดข้อผิดพลาด');
+                return;
+            }
+            window.alert('คำนวณกลุ่มรายการใหม่เรียบร้อยแล้ว');
+        });
+    });
+
+    document.getElementById('review-flags-admin-body').addEventListener('click', function (e) {
+        var btn = e.target.closest('button');
+        if (!btn) return;
+        var isApprove = btn.classList.contains('act-flag-approve');
+        var isReject = btn.classList.contains('act-flag-reject');
+        if (!isApprove && !isReject) return;
+
+        document.getElementById('review-flag-resolve-title').textContent = isApprove ? 'ยืนยันการอนุมัติ+ลบ' : 'ยืนยันการปฏิเสธ';
+        document.getElementById('review-flag-resolve-desc').textContent = isApprove
+            ? 'จะลบรายการ log_edit ที่ยังไม่ถูกแก้ไขของตำแหน่งนี้ทั้งหมด (ไม่สามารถย้อนกลับได้)'
+            : 'จะปิดการปักหมุดนี้ และคงรายการ log_edit ไว้เหมือนเดิม';
+        document.getElementById('review-flag-resolve-error').style.display = 'none';
+        var submitBtn = document.getElementById('review-flag-resolve-submit');
+        submitBtn.setAttribute('data-book', btn.getAttribute('data-book'));
+        submitBtn.setAttribute('data-page', btn.getAttribute('data-page'));
+        submitBtn.setAttribute('data-pagesub', btn.getAttribute('data-pagesub'));
+        submitBtn.setAttribute('data-line', btn.getAttribute('data-line'));
+        submitBtn.setAttribute('data-resolve-action', isApprove ? 'approve_delete' : 'reject');
+        window.jQuery('#reviewFlagResolveModal').modal('show');
+    });
+
+    document.getElementById('review-flag-resolve-submit').addEventListener('click', function () {
+        var errorBox = document.getElementById('review-flag-resolve-error');
+        api('review_flags_resolve', {
+            book: this.getAttribute('data-book'),
+            page: this.getAttribute('data-page'),
+            page_sub: this.getAttribute('data-pagesub'),
+            line: this.getAttribute('data-line'),
+            resolve_action: this.getAttribute('data-resolve-action')
+        }, 'POST').then(function (res) {
+            if (!res.success) {
+                errorBox.textContent = res.message || 'เกิดข้อผิดพลาด';
+                errorBox.style.display = 'block';
+                return;
+            }
+            window.jQuery('#reviewFlagResolveModal').modal('hide');
+            loadReviewFlagsAdminList();
+        });
+    });
+
+    // ===== แก้ไขอัตโนมัติแบบกลุ่ม (bulk apply) =====
+    // ไม่ลงทะเบียนใน panelLoaders โดยตั้งใจ -- ต้องกด "ตรวจสอบตัวอย่างก่อนรัน"
+    // เองเสมอ ไม่ auto-run ตอนเปิดแท็บ เพราะเป็นการสแกนทั้งฐานข้อมูล
+    var bulkApplyHasFreshPreview = false;
+
+    function renderBulkApplySummary(data) {
+        var html = '<strong>ปลอดภัยทั้งหมด: ' + esc(data.total_safe) + '</strong>'
+            + ' (auto_apply: ' + esc(data.counts.auto_apply || 0) + ', manual_fulltext: ' + esc(data.counts.manual_fulltext || 0) + ')';
+        if (data.stale_mismatch > 0) {
+            html += '<br><span class="text-muted">พบ ' + esc(data.stale_mismatch) + ' รายการที่ bucket ที่แคชไว้ไม่ตรงกับข้อมูลจริงแล้ว (จะไม่ถูกรวมในการรันจริง)</span>';
+        }
+        document.getElementById('bulk-apply-summary').innerHTML = html;
+    }
+
+    function renderBulkApplySamples(samples) {
+        var tbody = document.getElementById('bulk-apply-sample-body');
+        var rows = (samples.auto_apply || []).map(function (s) { return Object.assign({ bucket: 'auto_apply' }, s); })
+            .concat((samples.manual_fulltext || []).map(function (s) { return Object.assign({ bucket: 'manual_fulltext' }, s); }));
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="4" class="text-center">ไม่พบรายการ</td></tr>';
+            return;
+        }
+        var html = '';
+        rows.forEach(function (row) {
+            var loc = 'เล่ม ' + esc(row.book) + ' / หน้า ' + esc(row.page) + (row.page_sub ? esc(row.page_sub) : '') + ' / บรรทัด ' + esc(row.line);
+            html += '<tr>';
+            html += '<td><a href="tripitaka91.php?book=' + esc(row.book) + '&page=' + esc(row.page) + '&line=' + esc(row.line) + '" target="_blank">' + loc + '</a></td>';
+            html += '<td>' + esc(row.bucket) + '</td>';
+            html += '<td>' + esc(row.old_text) + '</td>';
+            html += '<td>' + esc(row.new_text) + '</td>';
+            html += '</tr>';
+        });
+        tbody.innerHTML = html;
+    }
+
+    function loadBulkApplyPreview() {
+        var btn = document.getElementById('bulk-apply-preview-btn');
+        var execBtn = document.getElementById('bulk-apply-execute-btn');
+        btn.disabled = true;
+        execBtn.disabled = true;
+        bulkApplyHasFreshPreview = false;
+        document.getElementById('bulk-apply-sample-body').innerHTML = '<tr><td colspan="4" class="text-center">กำลังโหลด...</td></tr>';
+        api('bulk_apply_preview', {}).then(function (res) {
+            btn.disabled = false;
+            if (!res.success) {
+                window.alert(res.message || 'เกิดข้อผิดพลาด');
+                return;
+            }
+            renderBulkApplySummary(res.data);
+            renderBulkApplySamples(res.data.samples);
+            if (res.data.total_safe > 0) {
+                execBtn.disabled = false;
+                bulkApplyHasFreshPreview = true;
+                execBtn.setAttribute('data-total-safe', res.data.total_safe);
+            }
+        });
+    }
+
+    document.getElementById('bulk-apply-preview-btn').addEventListener('click', loadBulkApplyPreview);
+
+    document.getElementById('bulk-apply-execute-btn').addEventListener('click', function () {
+        if (!bulkApplyHasFreshPreview) { return; }
+        var total = this.getAttribute('data-total-safe') || '0';
+        document.getElementById('bulk-apply-confirm-desc').textContent =
+            'จะแก้ไข ' + total + ' ตำแหน่งที่ปลอดภัยทันที (เขียนประวัติย้อนกลับไว้ก่อนทุกครั้ง) ต้องการดำเนินการต่อหรือไม่?';
+        document.getElementById('bulk-apply-confirm-error').style.display = 'none';
+        window.jQuery('#bulkApplyConfirmModal').modal('show');
+    });
+
+    document.getElementById('bulk-apply-confirm-submit').addEventListener('click', function () {
+        var errorBox = document.getElementById('bulk-apply-confirm-error');
+        var submitBtn = this;
+        submitBtn.disabled = true;
+        api('bulk_apply_execute', {}, 'POST').then(function (res) {
+            submitBtn.disabled = false;
+            if (!res.success) {
+                errorBox.textContent = res.message || 'เกิดข้อผิดพลาด';
+                errorBox.style.display = 'block';
+                return;
+            }
+            window.jQuery('#bulkApplyConfirmModal').modal('hide');
+            // บังคับให้ต้องกด "ตรวจสอบตัวอย่าง" ใหม่ก่อนรันซ้ำอีกครั้งเสมอ ไม่ให้
+            // preview เดิมค้างเปิดปุ่มรันจริงต่อได้โดยไม่เช็คซ้ำ
+            document.getElementById('bulk-apply-execute-btn').disabled = true;
+            bulkApplyHasFreshPreview = false;
+            window.alert('รันเสร็จแล้ว: auto_apply ' + res.data.applied.auto_apply + ' + manual_fulltext ' + res.data.applied.manual_fulltext
+                + ' รายการ, ข้าม ' + res.data.skipped_count + ' รายการ');
+            loadBulkApplyPreview();
         });
     });
 

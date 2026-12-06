@@ -256,7 +256,7 @@ class _ShowTitlePagesState extends State<ShowTitlePages> {
     const double titleFontSize = 24.0;
     // THSarabunNew มี line height ตามธรรมชาติสูง กำหนด height ตรงๆ เพื่อบีบ
     // ความสูงแถวลง ปรับค่านี้ขึ้น/ลงได้ถ้ายังไม่พอดี
-    const double titleLineHeight = 1.0;
+    const double titleLineHeight = 1.6;
     if (mark == 'TRUE') {
       return SubstringHighlight(
         text: title,
