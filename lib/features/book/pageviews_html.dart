@@ -17,6 +17,7 @@ import 'package:tripitaka91/utils/constants/colors.dart';
 import 'package:tripitaka91/utils/db_helper/db_helper.dart';
 import 'package:tripitaka91/utils/db_helper/json_book_0.dart';
 import 'package:tripitaka91/utils/img_service/shared_image_generator.dart';
+import 'package:tripitaka91/utils/launch_url/launch_url.dart';
 import 'package:tripitaka91/utils/models/book_tri91.dart';
 import 'package:tripitaka91/utils/models/log_edit.dart';
 import 'package:tripitaka91/utils/models/tri91_bookall.dart';
@@ -1043,6 +1044,28 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
             Icons.share,
             size: widget.isMobile ? 25 : 18,
             color: Colors.white, // Change color as needed
+          ),
+        ),
+        const Text('   '),
+        Tooltip(
+          message: 'เปิดในหน้าเว็บ',
+          child: InkWell(
+            onTap: () async {
+              String tmpLine = '1';
+              String tmpPageSub = '';
+              if (pageChanged == pageids) {
+                tmpLine = tribookline.toString();
+                tmpPageSub = tribookpagesub;
+              }
+              await openLinkInNewTab(
+                '$tURLmain${widget.triBookid}-$pageChanged$tmpPageSub-$tmpLine.htm',
+              );
+            },
+            child: Icon(
+              Icons.language,
+              size: widget.isMobile ? 25 : 18,
+              color: Colors.white, // Change color as needed
+            ),
           ),
         ),
         const Text('   '),
