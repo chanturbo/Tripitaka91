@@ -36,6 +36,7 @@ const String tURLbooktri91Line = "${tURL}showbookline.php";
 const String tURLbooktri91All = "${tURL}showbookall.php";
 const String tURLuserChk = "${tURL}user_chk.php";
 const String tURLuserChangePass = "${tURL}user_change_pass.php";
+const String tURLuserUpdateProfile = "${tURL}user_update_profile.php";
 const String tURLshowUser = "${tURL}user_show.php";
 const String tURLgetLogUser = "${tURL}get_user_activity_log.php";
 const String tURLshowUserSum = "${tURL}user_sum.php";
@@ -79,6 +80,7 @@ const String tURLwords = "${tURL}show_words.php";
 const String tURLdeleteUser = "${tURL}delete_user.php";
 const String tURLgoogleLogin = "${tURL}google_login.php";
 const String tURLsyncBookLines = "${tURL}sync_book_lines.php";
+const String tURLwebSsoToken = "${tURL}web_sso_token.php";
 
 // Web application OAuth client ID จาก Google Cloud Console (โปรเจกต์ Tripitaka91)
 // ใช้เป็น serverClientId ตอนเรียก GoogleSignIn.instance.initialize() เพื่อให้

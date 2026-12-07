@@ -69,9 +69,10 @@ if ($randTitle) {
 
 // 3 กลุ่มปิฎก (ตรงกับ ShowBookSlide ในแอป: พระวินัยปิฎก/พระสุตตันตปิฎก/พระอภิธรรมปิฎก)
 $pitakaGroups = [
-    ['label' => 'พระวินัยปิฎก', 'start' => 1, 'end' => 10],
-    ['label' => 'พระสุตตันตปิฎก', 'start' => 11, 'end' => 74],
-    ['label' => 'พระอภิธรรมปิฎก', 'start' => 75, 'end' => 91],
+    // accent = สีประจำหมวดเดียวกับเมนูในแอป (lib/widget/menu/list_menu.dart)
+    ['label' => 'พระวินัยปิฎก', 'start' => 1, 'end' => 10, 'accent' => '#1F3A5F'],
+    ['label' => 'พระสุตตันตปิฎก', 'start' => 11, 'end' => 74, 'accent' => '#1E6F5C'],
+    ['label' => 'พระอภิธรรมปิฎก', 'start' => 75, 'end' => 91, 'accent' => '#6B2E5C'],
 ];
 
 // 9 กลุ่มหัวข้อธรรม ตรงกับ dataList ใน lib/features/book/show_book.dart —
@@ -221,6 +222,35 @@ $youtubeChannels = [
            .panel-body ด้วย (ซึ่งพื้นเป็นสีขาว) ทำให้มองไม่เห็นตัวอักษร —
            กำหนดสีตัวอักษรเข้มให้ panel-body ของการ์ดนี้ตรง ๆ */
         .panel-primary > .panel-body{ color:#1f2d3d; }
+        /* การ์ดสุ่มหัวข้อธรรม: มุมโค้ง พื้นขาว แถบสีด้านซ้าย เหมือนการ์ดเมนู
+           หมวดพระไตรปิฎก (.pitaka-menu-item) */
+        .panel.rand-card{
+            border:1px solid #e3e7ec; border-left:5px solid var(--brand-secondary);
+            border-radius:12px; overflow:hidden; background:#fff;
+            box-shadow:0 6px 18px rgba(44,62,80,.18);
+        }
+        .panel.rand-card > .panel-heading{
+            background:#fff; border-color:#eef0f3; border-radius:0;
+            color:var(--brand-secondary); font-size:18px; font-weight:600; padding:12px 16px;
+        }
+        .panel.rand-card > .panel-body{ padding:14px 16px 16px; }
+        /* ปุ่มสุ่มใหม่อยู่กึ่งกลางแถวหัวการ์ด: 3 คอลัมน์ (ชื่อ | ปุ่ม | ช่องว่างกว้าง
+           เท่าคอลัมน์ชื่อ) ปุ่มจึงอยู่กลางการ์ดพอดี จอแคบไม่พอให้กึ่งกลางโดยชื่อ
+           ไม่ตัดบรรทัด จึงให้ปุ่มไปชิดขวาแทน */
+        .rand-heading{ display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:10px; }
+        .rand-heading-title{ white-space:nowrap; }
+        .rand-new-btn{ font-size:14px; padding:4px 12px; }
+        /* ปุ่มเปิดอ่านต่อท้ายข้อความหัวข้อธรรม (inline ในบรรทัดเดียวกับข้อความ) */
+        .rand-read-btn{
+            background-color:var(--brand-secondary); border-color:var(--brand-secondary); color:#fff;
+            font-family:'Sarabun',sans-serif !important; font-size:14px; padding:3px 10px;
+            margin-left:6px; vertical-align:middle; white-space:nowrap;
+        }
+        .rand-read-btn:hover, .rand-read-btn:focus{ background-color:#3a54d6; border-color:#3a54d6; color:#fff; }
+        @media (max-width:520px){
+            .rand-heading{ grid-template-columns:1fr auto; }
+            .rand-heading-spacer{ display:none; }
+        }
         /* เฉพาะข้อความหัวข้อธรรมที่สุ่มได้ ให้เป็นฟอนต์ THSarabunNew (ต่าง
            จากฟอนต์ Sarabun ของส่วนอื่นในหน้านี้) ต้อง override กฎ h1-h6 ด้าน
            บนที่บังคับ Sarabun ไว้ด้วย !important เหมือนกัน ด้วย selector ที่
@@ -300,16 +330,9 @@ $youtubeChannels = [
            ด้านล่าง (topic-menu-wrap) แทนที่จะลิงก์ตรงไปหน้ารวมทั้งหมวด —
            พื้นแผงเป็นสีขาวเสมอ แม้ section แม่จะเป็นพื้นเข้ม (project_intro)
            เพื่อให้อ่านรายการหัวข้อย่อยได้ชัดเจน */
-        /* เหมือนแถบปกพระไตรปิฎก (section.book_intro .book-strip) — แสดง 2 แถว
-           แล้วเลื่อนขึ้น-ลงดูหมวดที่เหลือ แทนเลื่อนซ้าย-ขวาแถวเดียวแบบเดิม */
-        .topic-strip{
-            margin-bottom:10px; flex-wrap:wrap; overflow-x:hidden; overflow-y:auto;
-            max-height:394px; scroll-snap-type:y proximity;
-        }
-        @media (min-width:600px){
-            .topic-strip{ max-height:434px; }
-        }
-        .topic-strip::-webkit-scrollbar{ width:8px; height:8px; }
+        /* มีแค่ 9 หมวด จึงแสดงปกครบทุกหมวดเสมอ (ขึ้นบรรทัดใหม่ตามความกว้างจอ)
+           ไม่จำกัดความสูงหรือให้เลื่อนดู */
+        .topic-strip{ margin-bottom:10px; flex-wrap:wrap; justify-content:center; overflow:visible; scroll-snap-type:none; }
         .topic-cover-item{ background:none; border:0; padding:0; cursor:pointer; }
         .topic-cover-item img{ border:3px solid transparent; }
         .topic-cover-item.active img{
@@ -338,6 +361,29 @@ $youtubeChannels = [
         .topic-sub-list li:first-child a{ border-top:0; }
         .topic-sub-list li a:hover{ background:#eef2ff; color:var(--brand-secondary); }
         .topic-sub-list li a i{ color:#9aa6b4; margin-right:6px; }
+
+        /* เมนู 3 หมวดปิฎก — คลิกแล้วเปิดแผงการ์ดปก (ใช้กล่อง topic-menu-wrap
+           เดียวกับหัวข้อธรรมที่น่าสนใจ) แถบสีด้านซ้ายใช้สีประจำหมวดเหมือนแอป */
+        .pitaka-menu{ display:flex; flex-wrap:wrap; justify-content:center; gap:14px; margin:6px 0 4px; }
+        .pitaka-menu-item{
+            display:flex; align-items:center; gap:12px; flex:1 1 260px; max-width:340px;
+            background:#fff; border:1px solid #e3e7ec; border-left:5px solid var(--pitaka-accent);
+            border-radius:12px; padding:10px 14px 10px 10px; text-align:left; cursor:pointer;
+            color:var(--brand-primary); box-shadow:0 1px 3px rgba(44,62,80,.1);
+            transition:box-shadow .15s ease, transform .15s ease;
+        }
+        .pitaka-menu-item:hover, .pitaka-menu-item:focus{
+            box-shadow:0 8px 18px rgba(44,62,80,.18); transform:translateY(-2px); outline:0;
+        }
+        .pitaka-menu-item img{ height:72px; width:auto; border-radius:6px; flex:0 0 auto; }
+        .pitaka-menu-text{ display:flex; flex-direction:column; flex:1 1 auto; line-height:1.4; }
+        .pitaka-menu-text strong{ font-size:19px; color:var(--pitaka-accent); }
+        .pitaka-menu-text small{ font-size:14px; color:#7c8aa0; }
+        .pitaka-menu-caret{ color:#9aa6b4; transition:transform .15s ease; }
+        .pitaka-menu-item.active{ border-color:var(--pitaka-accent); box-shadow:0 8px 18px rgba(44,62,80,.2); }
+        .pitaka-menu-item.active .pitaka-menu-caret{ transform:rotate(180deg); color:var(--pitaka-accent); }
+        .pitaka-panel-wrap{ margin-top:16px; }
+        .pitaka-panel{ padding:14px 14px 4px; }
 
         /* การ์ดปกหนังสือพระไตรปิฎก — ใช้ความสูงคงที่ตามเกณฑ์เดียวกับแอป
            (lib/features/book/show_book.dart: widget.isMobile ? 180 : 200)
@@ -379,8 +425,6 @@ $youtubeChannels = [
             margin:-4px 0 10px;
         }
         .scroll-hint i{ margin-right:4px; }
-        .group-heading{ margin:14px 0 14px; font-size:22px; color:var(--brand-primary); }
-        .group-heading small{ color:#7c8aa0; font-size:15px; margin-left:8px; }
 
         /* สีเดียวกับ _kYoutubeAccent (0xFFB3261E) ในเมนูแอป */
         .yt-summary-card{
@@ -460,10 +504,22 @@ $youtubeChannels = [
                         </form>
 
                         <?php if ($randTitle): ?>
-                        <div class="panel panel-primary" style="margin:26px 0 0;text-align:left;">
-                            <div class="panel-heading"><i class="fa fa-refresh"></i> หัวข้อธรรมสุ่มวันนี้</div>
+                        <div class="panel panel-primary rand-card" style="margin:26px 0 0;text-align:left;">
+                            <div class="panel-heading rand-heading">
+                                <span class="rand-heading-title"><i class="fa fa-random"></i> หัวข้อธรรมสุ่มวันนี้</span>
+                                <a class="btn btn-default btn-sm rand-new-btn" href="/web"><i class="fa fa-refresh"></i> สุ่มหัวข้อธรรมใหม่</a>
+                                <span class="rand-heading-spacer"></span>
+                            </div>
                             <div class="panel-body">
-                                <h4 class="rand-title-text" style="margin-top:0;"><?php echo htmlspecialchars((string) $randTitle['tripitaka91_title'], ENT_QUOTES, 'UTF-8'); ?></h4>
+                                <h4 class="rand-title-text" style="margin-top:0;"><?php echo htmlspecialchars((string) $randTitle['tripitaka91_title'], ENT_QUOTES, 'UTF-8'); ?>
+                                    <a class="btn btn-sm rand-read-btn" href="<?php
+                                        echo htmlspecialchars(bookLink(
+                                            (int) $randTitle['tripitaka91_book'],
+                                            (int) $randTitle['tripitaka91_page'],
+                                            '',
+                                            (int) $randTitle['tripitaka91_line']
+                                        ), ENT_QUOTES, 'UTF-8');
+                                    ?>" target="_blank" rel="noopener"><i class="fa fa-book"></i> เปิดอ่าน</a></h4>
 
                                 <!-- ปุ่ม อ่านออกเสียง/แชร์/คัดลอก เหมือนกับ TitleCard ของแอป
                                      (lib/widget/card/title_card.dart) แต่ใช้ Web Speech API /
@@ -480,21 +536,10 @@ $youtubeChannels = [
                                     </span>
                                 </div>
 
-                                <div style="margin-top:16px;">
-                                    <a class="btn btn-brand" style="background-color:#4b68ff;border-color:#4b68ff;color:#fff;" href="<?php
-                                        echo htmlspecialchars(bookLink(
-                                            (int) $randTitle['tripitaka91_book'],
-                                            (int) $randTitle['tripitaka91_page'],
-                                            '',
-                                            (int) $randTitle['tripitaka91_line']
-                                        ), ENT_QUOTES, 'UTF-8');
-                                    ?>" target="_blank" rel="noopener"><i class="fa fa-book"></i> เปิดอ่าน</a>
-                                    <a class="btn btn-default" href="/web"><i class="fa fa-refresh"></i> สุ่มหัวข้อธรรมใหม่</a>
-                                </div>
                             </div>
                         </div>
                         <?php else: ?>
-                        <div class="panel panel-primary" style="margin:26px 0 0;">
+                        <div class="panel panel-primary rand-card" style="margin:26px 0 0;">
                             <div class="panel-body">ไม่สามารถโหลดหัวข้อธรรมได้ในขณะนี้</div>
                         </div>
                         <?php endif; ?>
@@ -514,21 +559,39 @@ $youtubeChannels = [
                 </div>
             </div>
 
-            <?php foreach ($pitakaGroups as $group): ?>
-            <div class="row">
-                <div class="col-lg-12">
-                    <h4 class="group-heading"><?php echo htmlspecialchars($group['label'], ENT_QUOTES, 'UTF-8'); ?> <small>เล่ม <?php echo $group['start']; ?>-<?php echo $group['end']; ?></small></h4>
+            <!-- เมนู 3 หมวดปิฎก คลิกแล้วเปิดแผงการ์ดปกทุกเล่มของหมวดนั้นด้านล่าง
+                 (เลื่อนดูได้) แบบเดียวกับ section หัวข้อธรรมที่น่าสนใจ -->
+            <div class="pitaka-menu" id="pitakaMenu">
+                <?php foreach ($pitakaGroups as $gIdx => $group): ?>
+                <button type="button" class="pitaka-menu-item" data-target="pitakaPanel<?php echo $gIdx; ?>" style="--pitaka-accent:<?php echo $group['accent']; ?>;">
+                    <img src="/img/bookcover/tripitaka91_book<?php echo $group['start']; ?>.png" alt="">
+                    <span class="pitaka-menu-text">
+                        <strong><?php echo htmlspecialchars($group['label'], ENT_QUOTES, 'UTF-8'); ?></strong>
+                        <small>เล่ม <?php echo $group['start']; ?>-<?php echo $group['end']; ?> · <?php echo $group['end'] - $group['start'] + 1; ?> เล่ม</small>
+                    </span>
+                    <i class="fa fa-chevron-down pitaka-menu-caret"></i>
+                </button>
+                <?php endforeach; ?>
+            </div>
+
+            <div class="topic-menu-wrap pitaka-panel-wrap" id="pitakaPanelWrap" style="display:none;">
+                <div class="topic-menu-header">
+                    <span id="pitakaPanelTitle"></span>
+                    <button type="button" class="topic-menu-close" id="pitakaPanelClose" title="ปิด"><i class="fa fa-times"></i></button>
                 </div>
+                <?php foreach ($pitakaGroups as $gIdx => $group): ?>
+                <div class="pitaka-panel" id="pitakaPanel<?php echo $gIdx; ?>" data-title="<?php echo htmlspecialchars($group['label'], ENT_QUOTES, 'UTF-8'); ?> เล่ม <?php echo $group['start']; ?>-<?php echo $group['end']; ?>" style="display:none;">
+                    <div class="book-strip">
+                        <?php for ($bookId = $group['start']; $bookId <= $group['end']; $bookId++): ?>
+                        <a href="/tripitaka91_1.php?book_code=<?php echo $bookId; ?>" class="book-cover-item" title="เล่ม <?php echo $bookId; ?>" target="_blank" rel="noopener">
+                            <img src="/img/bookcover/tripitaka91_book<?php echo $bookId; ?>.png" alt="เล่ม <?php echo $bookId; ?>" loading="lazy">
+                        </a>
+                        <?php endfor; ?>
+                    </div>
+                    <p class="scroll-hint"><i class="fa fa-chevron-down"></i>เลื่อนลงเพื่อดูเล่มเพิ่มเติม</p>
+                </div>
+                <?php endforeach; ?>
             </div>
-            <div class="book-strip">
-                <?php for ($bookId = $group['start']; $bookId <= $group['end']; $bookId++): ?>
-                <a href="/tripitaka91_1.php?book_code=<?php echo $bookId; ?>" class="book-cover-item" title="เล่ม <?php echo $bookId; ?>" target="_blank" rel="noopener">
-                    <img src="/img/bookcover/tripitaka91_book<?php echo $bookId; ?>.png" alt="เล่ม <?php echo $bookId; ?>">
-                </a>
-                <?php endfor; ?>
-            </div>
-            <p class="scroll-hint"><i class="fa fa-chevron-down"></i>เลื่อนลงเพื่อดูเล่มเพิ่มเติม</p>
-            <?php endforeach; ?>
         </div>
     </section>
 
@@ -553,7 +616,6 @@ $youtubeChannels = [
                 </button>
                 <?php endforeach; ?>
             </div>
-            <p class="scroll-hint"><i class="fa fa-chevron-down"></i>เลื่อนลงเพื่อดูหมวดเพิ่มเติม</p>
 
             <div class="row">
                 <div class="col-lg-8 col-lg-offset-2 col-md-10 col-md-offset-1">
@@ -841,6 +903,38 @@ $youtubeChannels = [
             });
 
             $('#topicMenuClose').on('click', closeTopicMenu);
+
+            // เมนูหมวดปิฎก: คลิกแล้วเปิดแผงการ์ดปกของหมวดนั้น คลิกซ้ำหรือกดปิดเพื่อย่อ
+            var $pitakaMenu = $('#pitakaMenu');
+            var $pitakaPanelWrap = $('#pitakaPanelWrap');
+
+            function closePitakaPanel() {
+                $pitakaPanelWrap.stop(true, true).slideUp(150);
+                $pitakaMenu.find('.pitaka-menu-item').removeClass('active');
+            }
+
+            $pitakaMenu.on('click', '.pitaka-menu-item', function () {
+                var $btn = $(this);
+                var wasActive = $btn.hasClass('active');
+                $pitakaMenu.find('.pitaka-menu-item').removeClass('active');
+                $pitakaPanelWrap.find('.pitaka-panel').hide();
+
+                if (wasActive) {
+                    closePitakaPanel();
+                    return;
+                }
+
+                $btn.addClass('active');
+                var $panel = $('#' + $btn.data('target'));
+                $panel.show();
+                $panel.find('.book-strip').scrollTop(0);
+                $('#pitakaPanelTitle').text($panel.data('title') || '');
+                $pitakaPanelWrap.stop(true, true).slideDown(150, function () {
+                    $pitakaPanelWrap[0].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                });
+            });
+
+            $('#pitakaPanelClose').on('click', closePitakaPanel);
         });
     </script>
 

@@ -24,6 +24,13 @@ Options -Indexes
     Require all denied
 </FilesMatch>
 
+# ไฟล์ config/คลาสเชื่อมต่อ ที่ถูก include จาก PHP เท่านั้น ห้ามเรียกผ่าน URL ตรง ๆ
+# (include/require ภายใน PHP ยังทำงานปกติ เพราะกฎนี้มีผลกับ HTTP request เท่านั้น)
+# ความลับจริงอยู่ใน tri91_config/secrets.php นอก web root แล้ว นี่เป็นชั้นป้องกันเสริม
+<FilesMatch "^(db_connect|db_correction|websiteconfig|webconfig|secrets_loader|dbconnect\w*|create_folder)\.php$">
+    Require all denied
+</FilesMatch>
+
 # -------------------------------
 # 2️⃣ บล็อกเส้นทางที่ Bot ชอบยิง
 # -------------------------------

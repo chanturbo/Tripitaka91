@@ -46,7 +46,9 @@ try {
 
             echo json_encode([
                 'success' => true,
-                'message' => 'รีเซ็ตรหัสผ่านสำเร็จ',                
+                'message' => 'รีเซ็ตรหัสผ่านสำเร็จ',
+                // ส่ง hash ใหม่กลับไปให้แอปอัปเดตค่าที่เก็บไว้ (ใช้ยืนยันตัวตนตอนแก้ไขโปรไฟล์)
+                'password_hash' => $hashedPassword,
             ], JSON_UNESCAPED_UNICODE);
         } else {
             // ไม่พบผู้ใช้หรือรหัสผ่านเก่าไม่ถูกต้อง

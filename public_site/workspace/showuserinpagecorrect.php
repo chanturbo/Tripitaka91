@@ -46,6 +46,9 @@ try {
         $stmt->execute();
                 
         $resultUser = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        // ไม่ส่ง password hash / google_sub ของสมาชิกออกไป (เดิมดึงได้ด้วย token ร่วมอย่างเดียว)
+        foreach ($resultUser as &$row) { unset($row['password'], $row['google_sub']); }
+        unset($row);
 
         if (!empty($resultUser)) {
             echo json_encode([

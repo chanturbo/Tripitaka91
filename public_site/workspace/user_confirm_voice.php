@@ -56,7 +56,7 @@ try {
         echo json_encode([
             'success' => true,
             'message' => 'การเป็นผู้มีสิทธิ์ยืนยันเสียงอ่านสำเร็จ',
-            'user' => $user
+            'user' => array_diff_key($user, ['password' => 1, 'google_sub' => 1]) // ไม่ส่ง password hash ออกไป
         ], JSON_UNESCAPED_UNICODE);
     } else {
         // ไม่พบผู้ใช้

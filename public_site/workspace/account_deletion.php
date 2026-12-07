@@ -47,11 +47,8 @@ function verify_account_owner(PDO $conn, string $username, string $password, ?st
     if ($passwordOk) {
         return $row;
     }
-    if ($googleIdToken !== null && $googleIdToken !== '' && !empty($row['google_sub'])) {
-        $payload = verify_google_id_token($googleIdToken);
-        if ($payload !== null && (string) $payload['sub'] === (string) $row['google_sub']) {
-            return $row;
-        }
+    if ($googleIdToken !== null && verify_google_sub_claim($googleIdToken, $row['google_sub'] ?? null)) {
+        return $row;
     }
     return null;
 }

@@ -14,6 +14,10 @@ if (member_logged_in()) {
 
 $error = '';
 
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['sso'] ?? '') === 'expired') {
+    $error = 'ลิงก์เข้าสู่ระบบจากแอปหมดอายุหรือถูกใช้ไปแล้ว กรุณาเข้าสู่ระบบอีกครั้ง';
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!member_csrf_check($_POST['csrf_token'] ?? null)) {
         $error = 'เซสชันหมดอายุ กรุณาลองใหม่อีกครั้ง';

@@ -29,6 +29,10 @@ public_site/tri91_legacy/*
 public_site/workspace/db_connect.php
 public_site/workspace/db_correction.php
 public_site/workspace/websiteconfig.php
+# Real secrets file (lives outside the web root on the server; locally at
+# repo-root tri91_config/). Only the template is tracked.
+tri91_config/*
+!tri91_config/secrets.example.php
 public_site/tri91_legacy/include_file/dbconnect.php
 public_site/tri91_legacy/include_file/dbconnect1.php
 public_site/tri91_legacy/include_file/dbconnect_odbc.php

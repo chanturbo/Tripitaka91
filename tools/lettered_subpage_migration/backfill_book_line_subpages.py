@@ -8,8 +8,8 @@ in book_detail (e.g. "...หน้าที่ 18ก") and assigns that letter t
 from the header onward, until the next header or end of the bucket. Rows
 before the first header get '' (the plain, unlettered page).
 
-Reads DB credentials from public_site/workspace/db_connect.php (single
-source of truth, not duplicated here) and connects via the external dev
+Reads DB credentials from tri91_config/secrets.php via tools/tri91_secrets.py
+(single source of truth, not duplicated here) and connects via the external dev
 tunnel, same style as tools/log_edit_bulk_review/analyze_log_edit.py.
 """
 
@@ -19,21 +19,18 @@ import re
 import pymysql
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-DB_CONNECT_PHP = os.path.join(REPO_ROOT, "public_site", "workspace", "db_connect.php")
-
-with open(DB_CONNECT_PHP, "r", encoding="utf-8") as f:
-    _db_connect_src = f.read()
-
-DB_USER = re.search(r"\$DBuser\s*=\s*'([^']*)'", _db_connect_src).group(1)
-DB_PASS = re.search(r"\$DBpass\s*=\s*'([^']*)'", _db_connect_src).group(1)
-DB_NAME = re.search(r"\$DB\s*=\s*'([^']*)'", _db_connect_src).group(1)
+import sys
+sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
+from tri91_secrets import production_db_config  # noqa: E402
+_DB = production_db_config()
+DB_USER, DB_PASS, DB_NAME = _DB["user"], _DB["password"], _DB["database"]
 
 HEADER_RE = re.compile(r"หน้าที่\s*(\d+)([ก-ฮ])")
 BUCKETS = [(82, 18), (68, 177)]
 
 conn = pymysql.connect(
-    host="45.91.133.62",
-    port=33062,
+    host=_DB["host"],
+    port=_DB["port"],
     user=DB_USER,
     password=DB_PASS,
     database=DB_NAME,

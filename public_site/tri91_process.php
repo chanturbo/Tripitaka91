@@ -220,6 +220,8 @@ function tri91PreserveIndentSpacing($text, $screen) {
 					    }
 
 					$tmpCorrection .= "คำที่น่าจะผิด: <strong><font color=blue>" . $row_correct["tripitaka91_wordincorrect"] . "</font></strong> คำที่น่าจะถูก: <strong><font color=blue>" . $row_correct["tripitaka91_wordcorrect"] . "</font></strong> แจ้งโดย: " . $displayFirstNameId . $row_correct["firstName"] . " " . $row_correct["lastName"] . "<br>";
+					$lineOld = (string) ($row_correct["book_detail_old"] ?? '');
+					$lineNew = (string) ($row_correct["book_detail_new"] ?? '');
 					}
 
 					// สีไอคอนดินสอตามสถานะ ให้ตรงกับแอป: ยังไม่แก้ไข = น้ำเงิน,
@@ -238,6 +240,26 @@ function tri91PreserveIndentSpacing($text, $screen) {
 
 					}
 					$tmpCorrection .= $tmpCorrectionComment;
+
+					// ข้อความเดิม (ขีดฆ่าสีแดง) คู่กับข้อความที่แก้ไข (สีเขียว) เหมือนกล่อง
+					// รายงานคำผิดในแอป (pageviews_html.dart): แสดงเมื่อแก้แล้ว หรือกำลัง
+					// ดำเนินการแก้ไข ไม่แสดงตอนที่ยังไม่มีการแก้ไข
+					$isFixed = ($row_correct["book_suscess"] == 1);
+					$isInProgress = ($row_correct["book_suscess"] == 0 && $row_correct["book_confirm"] != 0);
+					if (($isFixed || $isInProgress) && trim($lineOld) !== '' && trim($lineNew) !== '') {
+						if ($isInProgress) {
+							$lineOld = str_replace('"', '', $lineOld);
+							$lineNew = str_replace('"', '', $lineNew);
+						}
+						// escape 2 ชั้น: ชั้นแรกถูกเบราว์เซอร์ถอดออกตอนอ่านค่า title
+						// ชั้นที่สองกันไม่ให้ jBox ตีความข้อความเป็น HTML
+						$oldHtml = htmlspecialchars(htmlspecialchars(trim(tri91CleanLegacyTags($lineOld)), ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8');
+						$newHtml = htmlspecialchars(htmlspecialchars(trim(tri91CleanLegacyTags($lineNew)), ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8');
+						$tmpCorrection .= "<div style='margin-top:8px;'><strong>ข้อความเดิม</strong><br>"
+							. "<span style='color:red;text-decoration:line-through;'>" . $oldHtml . "</span><br>"
+							. "<strong>ข้อความที่แก้ไข</strong><br>"
+							. "<span style='color:green;font-weight:600;'>" . $newHtml . "</span></div>";
+					}
 
 				} else {
 					$show_correct = false;

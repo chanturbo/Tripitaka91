@@ -2,7 +2,7 @@
 Read-only analysis of the log_edit correction-report backlog.
 
 Connects to the production MySQL/MariaDB (same credentials as
-public_site/workspace/db_connect.php, reachable here via the external tunnel port),
+tri91_config/secrets.php (see tools/tri91_secrets.py), reachable here via the external tunnel port),
 joins every log_edit row against the CURRENT book_detail in
 tripitaka91_91book_line (matched via book_lines, per
 LOG_EDIT_IMPORT_WORKFLOW.md), and buckets every distinct (book, page, line)
@@ -32,12 +32,13 @@ import json
 import os
 from collections import defaultdict
 
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from tri91_secrets import production_db_config  # noqa: E402
+
+
 conn = pymysql.connect(
-    host="45.91.133.62",
-    port=33062,
-    user="root",
-    password="newMySQLtripitaka91",  # same as public_site/workspace/db_connect.php DBpass
-    database="tripitaka91_dbnew",
+    **production_db_config(),
     charset="utf8mb4",
     cursorclass=pymysql.cursors.DictCursor,
 )

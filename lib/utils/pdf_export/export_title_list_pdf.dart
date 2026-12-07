@@ -60,46 +60,73 @@ Future<void> exportTitleListAsPdf({
 
   final doc = pw.Document();
 
+  // ใช้คอลัมน์เดียวกันทั้งตารางหัวข้อ (ที่วนซ้ำทุกหน้าใน header: ด้านล่าง)
+  // และตารางข้อมูลจริง เพื่อให้เส้นแบ่งคอลัมน์ตรงกันพอดีทุกหน้า
+  const columnWidths = {
+    0: pw.FixedColumnWidth(36),
+    1: pw.FlexColumnWidth(),
+    2: pw.FixedColumnWidth(72),
+    3: pw.FixedColumnWidth(72),
+  };
+
   doc.addPage(
     pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
       theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
-      header: (context) => pw.Padding(
-        padding: const pw.EdgeInsets.only(bottom: 12),
+      // header: ของ MultiPage รันซ้ำทุกหน้าอยู่แล้ว (ไม่ใช่แค่หน้าแรก) จึงใส่
+      // หัวตาราง (#/รายละเอียด/เล่มสีน้ำเงิน/เล่มสีแดง) ไว้ที่นี่แทนแถวแรกของ
+      // ตารางข้อมูลจริง — ตารางข้อมูลยาวที่ถูกตัดไปหน้าถัดไปจะไม่พาแถวหัวตาราง
+      // ไปด้วยเอง จึงต้องให้ header: เป็นคนวาดหัวตารางซ้ำให้ทุกหน้าแทน
+      header: (context) => pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Padding(
+            padding: const pw.EdgeInsets.only(bottom: 12),
+            child: pw.Text(
+              title,
+              style: pw.TextStyle(font: boldFont, fontSize: 20),
+            ),
+          ),
+          pw.Table(
+            border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
+            columnWidths: columnWidths,
+            children: [
+              pw.TableRow(
+                decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+                children: [
+                  _cell('#', boldFont, fontSize: 14, isHeader: true),
+                  _cell('รายละเอียด', boldFont, fontSize: 14, isHeader: true),
+                  _cell(
+                    'เล่มสีน้ำเงิน\n(เล่ม/หน้า/บรรทัด)',
+                    boldFont,
+                    fontSize: 11,
+                    isHeader: true,
+                  ),
+                  _cell(
+                    'เล่มสีแดง\n(เล่ม/หน้า/บรรทัด)',
+                    boldFont,
+                    fontSize: 11,
+                    isHeader: true,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+      footer: (context) => pw.Container(
+        alignment: pw.Alignment.centerRight,
+        margin: const pw.EdgeInsets.only(top: 8),
         child: pw.Text(
-          title,
-          style: pw.TextStyle(font: boldFont, fontSize: 20),
+          'หน้า ${context.pageNumber}/${context.pagesCount}',
+          style: pw.TextStyle(font: boldFont, fontSize: 14),
         ),
       ),
       build: (context) => [
         pw.Table(
           border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
-          columnWidths: const {
-            0: pw.FixedColumnWidth(36),
-            1: pw.FlexColumnWidth(),
-            2: pw.FixedColumnWidth(72),
-            3: pw.FixedColumnWidth(72),
-          },
+          columnWidths: columnWidths,
           children: [
-            pw.TableRow(
-              decoration: const pw.BoxDecoration(color: PdfColors.grey200),
-              children: [
-                _cell('#', boldFont, fontSize: 14, isHeader: true),
-                _cell('รายละเอียด', boldFont, fontSize: 14, isHeader: true),
-                _cell(
-                  'เล่มสีน้ำเงิน\n(เล่ม/หน้า/บรรทัด)',
-                  boldFont,
-                  fontSize: 11,
-                  isHeader: true,
-                ),
-                _cell(
-                  'เล่มสีแดง\n(เล่ม/หน้า/บรรทัด)',
-                  boldFont,
-                  fontSize: 11,
-                  isHeader: true,
-                ),
-              ],
-            ),
             for (int i = 0; i < entries.length; i++)
               pw.TableRow(
                 children: [

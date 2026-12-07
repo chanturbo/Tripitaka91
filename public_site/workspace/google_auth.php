@@ -43,6 +43,22 @@ function verify_google_id_token(string $idToken): ?array
 }
 
 /**
+ * ตรวจ Google ID token สดแล้วเทียบ sub กับ google_sub ที่ผูกไว้ในบัญชี คืน true
+ * เมื่อ token ถูกต้องและ sub ตรงกัน ใช้ร่วมกันโดยทุกจุดที่ต้องพิสูจน์ความเป็น
+ * เจ้าของบัญชี Google (ลบบัญชีใน account_deletion.php, ออก SSO token ใน
+ * web_sso_token.php ฯลฯ) ไม่ให้ตรรกะยืนยันตัวตนสำคัญนี้แยกกันหลายที่แล้วหลุด
+ * ไม่ตรงกันในอนาคต
+ */
+function verify_google_sub_claim(string $idToken, ?string $expectedGoogleSub): bool
+{
+    if ($idToken === '' || empty($expectedGoogleSub)) {
+        return false;
+    }
+    $payload = verify_google_id_token($idToken);
+    return $payload !== null && (string) $payload['sub'] === (string) $expectedGoogleSub;
+}
+
+/**
  * หาบัญชีเดิมด้วยอีเมล (ไม่ใช่ username) เพราะสมาชิกเดิมของระบบจำนวนมากตั้ง
  * username เป็นชื่อเล่น/ชื่อจริง ไม่ใช่อีเมล — ถ้ามีบัญชีที่ใช้อีเมลนี้อยู่แล้ว
  * ให้ผูกบัญชี Google เข้ากับบัญชีเดิม แทนที่จะสร้างบัญชีใหม่ซ้ำซ้อน

@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:tripitaka91/utils/constants/api_constants.dart';
+import 'package:provider/provider.dart';
 import 'package:tripitaka91/utils/models/users.dart';
+import 'package:tripitaka91/utils/providers/user_provider.dart';
 import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
 
 class ChangePasswordDialog extends StatefulWidget {
@@ -62,6 +64,14 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
       var jsonResponse = jsonDecode(json);
 
       if (jsonResponse['success'] == true) {
+        // เก็บ password hash ใหม่ที่เซิร์ฟเวอร์ส่งกลับมา ให้ค่าที่แอปใช้ยืนยันตัวตน
+        // (แก้ไขโปรไฟล์, เปิดหน้าสมาชิกบนเว็บ) ยังใช้ได้โดยไม่ต้องล็อกอินใหม่
+        final newHash = jsonResponse['password_hash'];
+        if (users != null && newHash is String && newHash.isNotEmpty) {
+          users.password = newHash;
+          // ignore: use_build_context_synchronously
+          context.read<UserProvider>().setUser(users);
+        }
         // ถ้าสำเร็จ คืนค่าจำนวนรายการที่ได้จาก API
         // ignore: use_build_context_synchronously
         ScaffoldMessenger.of(context).showSnackBar(
