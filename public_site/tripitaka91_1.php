@@ -110,6 +110,10 @@
 			$sub = $_REQUEST['sub'] ?? '';
 			$sub = ctype_digit((string) $sub) ? $sub : '';
 			$sub1 = $_REQUEST['sub1'] ?? '';
+			// เก็บค่าดิบของ sub/sub1 ไว้สร้างลิงก์แบ่งหน้า เพราะด้านล่าง $sub จะ
+			// ถูกเปลี่ยนเป็นข้อความ "หมวด X." และ $sub1 จะถูก urldecode() ทับ
+			$subParamForUrl = $sub;
+			$sub1ParamForUrl = $sub1;
 
 			if (!empty($sub)) {
 			    $book_code1 = $book_code . "&sub=" . $sub;
@@ -149,6 +153,52 @@
 				$book_title =  "เล่ม " . $book_code;
 			}
 
+			// แบ่งหน้ารายการหัวข้อธรรม หน้าละ 50 รายการ (เดิมแสดงทั้งหมดในหน้า
+			// เดียว ยาวเกินไปสำหรับเล่มที่มีหัวข้อธรรมจำนวนมาก)
+			$triPerPage = 50;
+			$triPage = max(1, (int) ($_REQUEST['p'] ?? 1));
+			$triTotalPages = max(1, (int) ceil($book_sum / $triPerPage));
+			if ($triPage > $triTotalPages) {
+				$triPage = $triTotalPages;
+			}
+			$triOffset = ($triPage - 1) * $triPerPage;
+
+			function buildTriPageUrl(string $bookCode, string $subParam, string $sub1Param, int $page): string
+			{
+				$params = ['book_code' => $bookCode, 'p' => $page];
+				if ($subParam !== '') {
+					$params['sub'] = $subParam;
+				}
+				if ($sub1Param !== '') {
+					$params['sub1'] = $sub1Param;
+				}
+				return 'tripitaka91_1.php?' . http_build_query($params);
+			}
+
+			function renderTriPagination(int $page, int $totalPages, string $bookCode, string $subParam, string $sub1Param): string
+			{
+				if ($totalPages <= 1) {
+					return '';
+				}
+				$start = max(1, $page - 3);
+				$end = min($totalPages, $page + 3);
+
+				$html = '<nav><ul class="pagination">';
+				$html .= '<li class="' . ($page <= 1 ? 'disabled' : '') . '"><a href="'
+					. htmlspecialchars(buildTriPageUrl($bookCode, $subParam, $sub1Param, 1), ENT_QUOTES, 'UTF-8') . '">หน้าแรก</a></li>';
+				$html .= '<li class="' . ($page <= 1 ? 'disabled' : '') . '"><a href="'
+					. htmlspecialchars(buildTriPageUrl($bookCode, $subParam, $sub1Param, max(1, $page - 1)), ENT_QUOTES, 'UTF-8') . '">&laquo; ก่อนหน้า</a></li>';
+				for ($p = $start; $p <= $end; $p++) {
+					$html .= '<li class="' . ($p === $page ? 'active' : '') . '"><a href="'
+						. htmlspecialchars(buildTriPageUrl($bookCode, $subParam, $sub1Param, $p), ENT_QUOTES, 'UTF-8') . '">' . $p . '</a></li>';
+				}
+				$html .= '<li class="' . ($page >= $totalPages ? 'disabled' : '') . '"><a href="'
+					. htmlspecialchars(buildTriPageUrl($bookCode, $subParam, $sub1Param, min($totalPages, $page + 1)), ENT_QUOTES, 'UTF-8') . '">ถัดไป &raquo;</a></li>';
+				$html .= '<li class="' . ($page >= $totalPages ? 'disabled' : '') . '"><a href="'
+					. htmlspecialchars(buildTriPageUrl($bookCode, $subParam, $sub1Param, $totalPages), ENT_QUOTES, 'UTF-8') . '">หน้าสุดท้าย</a></li>';
+				$html .= '</ul></nav>';
+				return $html;
+			}
 		?>
     </header>
 		
@@ -219,15 +269,15 @@
 	    $stmt->execute([$book_code, "$sub%"]);    
 			    if (!empty($sub1)){
 				$sub1= urldecode($sub1);
-				$sql = "SELECT * FROM tripitaka91_91title WHERE tripitaka91_code = ? AND tripitaka91_detail Like ? ORDER BY tripitaka91_no";
+				$sql = "SELECT * FROM tripitaka91_91title WHERE tripitaka91_code = ? AND tripitaka91_detail Like ? ORDER BY tripitaka91_no LIMIT $triOffset, $triPerPage";
 				$stmt = $conn->prepare($sql);
 				$stmt->execute([$book_code, "$sub%$sub1"]);
 			    } else {
-				$sql = "SELECT * FROM tripitaka91_91title WHERE tripitaka91_code = ? AND tripitaka91_detail Like ? ORDER BY tripitaka91_no";
+				$sql = "SELECT * FROM tripitaka91_91title WHERE tripitaka91_code = ? AND tripitaka91_detail Like ? ORDER BY tripitaka91_no LIMIT $triOffset, $triPerPage";
 				$stmt = $conn->prepare($sql);
 				$stmt->execute([$book_code, "$sub%"]);
 			    }
-	    $i = 1;
+	    $i = $triOffset + 1;
             while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
 	            $textReplace = $row["tripitaka91_book"] . "/" . $row["tripitaka91_page"] . "/" . $row["tripitaka91_line"];	            
 		    $dataTitle =  str_replace($textReplace, "", $row["tripitaka91_title"]);
@@ -237,7 +287,19 @@
 		    }
     
 		$dataTitle = "<span class=tri-font-24>" . $dataTitle . "</span>";
-		$dataTitle = "<a href=" . $row["tripitaka91_book"] . "-" . $row["tripitaka91_page"] . "-" . $row["tripitaka91_line"] . ".html style=\"text-decoration:none;\" target=_blank>" . $dataTitle . "</a>";
+
+		// หัวข้อประกาศวัดสามแยก 2 รายการนี้ ในแอปจะเปิดไฟล์ PDF ที่ bundle
+		// มากับแอป (openAssetPdf() ใน show_title_sub.dart) แทนหน้า
+		// รายละเอียดปกติ ฝั่งเว็บจึงลิงก์ไปที่ไฟล์เดียวกันซึ่งมีอยู่แล้วบน
+		// เซิร์ฟเวอร์ที่ /pdf/showpdf.php?filename=...
+		if (strpos($row["tripitaka91_title"], "ประกาศวิธีปฏิบัติของผู้นำเงินและทองมาบำรุงวัด") !== false) {
+		    $detailHref = "/pdf/showpdf.php?filename=1592.pdf";
+		} elseif (strpos($row["tripitaka91_title"], "ประกาศวัดสามแยก ไม่รับเงินทองจากภิกษุ สามเณร ชี รวมทั้งเงินสงฆ์ของวัดอื่นๆ") !== false) {
+		    $detailHref = "/pdf/showpdf.php?filename=1383.pdf";
+		} else {
+		    $detailHref = $row["tripitaka91_book"] . "-" . $row["tripitaka91_page"] . "-" . $row["tripitaka91_line"] . ".html";
+		}
+		$dataTitle = "<a href=\"" . $detailHref . "\" style=\"text-decoration:none;\" target=_blank>" . $dataTitle . "</a>";
 		$tripitaka91_book_blue = "<span class=badge>" . $row["tripitaka91_book_blue"] . "</span>";
 		$tripitaka91_book_red = "<span class=badge-danger>" . $row["tripitaka91_book_red"] . "</span>";
 		$dataTitle .= "<span class=pull-right>$tripitaka91_book_blue $tripitaka91_book_red</span>";
@@ -252,8 +314,9 @@
         </tbody>
     </table>
 </div>
+<?php echo renderTriPagination($triPage, $triTotalPages, $book_code, $subParamForUrl, $sub1ParamForUrl); ?>
 
-								<?php 
+								<?php
 									}
 								?>
 									<!-- /.table-responsive -->														

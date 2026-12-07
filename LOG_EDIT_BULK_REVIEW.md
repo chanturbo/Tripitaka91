@@ -247,10 +247,20 @@ read-only, 8s): **45,430 safe locations** (44,938 `auto_apply` + 492
 `manual_fulltext`) — slightly more than the 43,847 found in the original
 2026-11-26 analysis above, since new reports keep coming in. No writes made.
 
-**Still pending, needs explicit go-ahead each time**: an actual
-`--apply --yes` run against production (canary or full). The PHP admin
-console tool additionally needs its migration
+Ran a `--limit 50` canary apply against production
+(`bulk_apply_run_production_1796512840.json`): **50 `auto_apply` applied, 0
+`manual_fulltext`, 0 skipped**. Verified the same way as the local runs.
+
+**Still pending, needs explicit go-ahead each time**: the remaining ~45,380
+safe locations on production (full or further canary `--apply --yes`
+runs). The PHP admin console tool additionally needs its migration
 (`tools/log_edit_review_migration/migration.sql`, see
 `LOG_EDIT_MEMBER_REVIEW_FEATURE.md`) and the touched PHP files deployed to
 the live server before it works there at all — the Python script has no
 such dependency and is ready to run against production as-is.
+
+See `LOG_EDIT_LLM_SEMANTIC_REVIEW.md` for a planned additional gate on top
+of this — an LLM-judge semantic review pass to catch mechanically-valid-but-
+linguistically-wrong corrections before they reach `--apply` — and for the
+analysis of whether concurrent new reports or a mid-process database host
+migration can cause problems for either this tooling or that planned gate.

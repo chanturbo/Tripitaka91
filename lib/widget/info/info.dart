@@ -59,6 +59,49 @@ class _LinkifiedTitleMedium extends StatelessWidget {
   }
 }
 
+// Renders ATextTitleMedium-styled text, turning one given label substring
+// (not a raw URL in the text, e.g. "Facebook Tripitaka91") into a tappable
+// link that opens the given url.
+class _LabelLinkTitleMedium extends StatelessWidget {
+  final String text;
+  final String label;
+  final String url;
+
+  const _LabelLinkTitleMedium({
+    required this.text,
+    required this.label,
+    required this.url,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final baseStyle = Theme.of(context).textTheme.titleMedium;
+    final index = text.indexOf(label);
+    if (index < 0) {
+      return Text(text, style: baseStyle);
+    }
+
+    return RichText(
+      text: TextSpan(
+        style: baseStyle,
+        children: [
+          TextSpan(text: text.substring(0, index)),
+          TextSpan(
+            text: label,
+            style: const TextStyle(
+              color: Colors.blue,
+              decoration: TextDecoration.underline,
+            ),
+            recognizer: TapGestureRecognizer()
+              ..onTap = () => _launchExternalUrl(url),
+          ),
+          TextSpan(text: text.substring(index + label.length)),
+        ],
+      ),
+    );
+  }
+}
+
 class TripitakaInfoWidget extends StatelessWidget {
   const TripitakaInfoWidget({super.key});
 
@@ -149,9 +192,11 @@ class TripitakaInfoWidget extends StatelessWidget {
                   text:
                       '          พจนานุกรม ไทย-บาลี -> ฐานข้อมูลได้มาจากโปรแกรม E-Tipitaka เว็บไซต์ http://etipitaka.com/ ซึ่งอนุญาตแจกจ่ายได้ ฟรี ภายใต้สัญญา Apache License, Version 2.0',
                 ),
-                const ATextTitleMedium(
+                const _LabelLinkTitleMedium(
                   text:
                       '          คำที่น่าจะพิมพ์ผิด (พิมพ์ตก, พิมพ์หล่น) -> ดำเนินการตรวจสอบและแจ้งโดยกลุ่ม ตรวจสอบคำที่น่าจะผิด (พิมพ์ตก, พิมพ์หล่น) และแจ้งคำที่ถูก เฉพาะคำที่เป็นภาษาไทย  Facebook Tripitaka91 และขณะนี้ยังไม่ได้มีการแก้ไขไฟล์ต้นฉบับแต่อย่างใด',
+                  label: 'Facebook Tripitaka91',
+                  url: 'https://www.facebook.com/groups/719264214834970/',
                 ),
                 const SizedBox(height: 16.0),
                 const ATextTitleMedium(

@@ -102,7 +102,7 @@ class ListMenuMobile extends StatelessWidget {
             style: TextStyle(fontSize: 12),
           ),
           onTap: () async {
-            final uri = Uri.parse('http://localhost:8081/');
+            final uri = Uri.parse('https://youtube.tripitaka91.com');
             if (await canLaunchUrl(uri)) {
               await launchUrl(uri, mode: LaunchMode.externalApplication);
             }

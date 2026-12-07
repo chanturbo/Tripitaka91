@@ -12,6 +12,8 @@ import 'package:tripitaka91/utils/pdf_viewer/open_pdf_web.dart';
 /// รายการหนึ่งแถวในสารบัญที่จะส่งออกเป็น PDF
 class TitleListPdfEntry {
   final String detail;
+  // ตัวเลข "เล่ม/หน้า/บรรทัด" ล้วน (ไม่มีคำนำหน้า) สำหรับคอลัมน์เล่มสีน้ำเงิน/
+  // เล่มสีแดงท้ายตารางแยกจากคอลัมน์รายละเอียด
   final String blueTag;
   final String redTag;
   // เล่ม/หน้า/บรรทัด ของหัวข้อนี้ ใช้สร้างลิงก์ไปหน้าเว็บ tripitaka91.com
@@ -75,6 +77,8 @@ Future<void> exportTitleListAsPdf({
           columnWidths: const {
             0: pw.FixedColumnWidth(36),
             1: pw.FlexColumnWidth(),
+            2: pw.FixedColumnWidth(72),
+            3: pw.FixedColumnWidth(72),
           },
           children: [
             pw.TableRow(
@@ -82,6 +86,18 @@ Future<void> exportTitleListAsPdf({
               children: [
                 _cell('#', boldFont, fontSize: 14, isHeader: true),
                 _cell('รายละเอียด', boldFont, fontSize: 14, isHeader: true),
+                _cell(
+                  'เล่มสีน้ำเงิน\n(เล่ม/หน้า/บรรทัด)',
+                  boldFont,
+                  fontSize: 11,
+                  isHeader: true,
+                ),
+                _cell(
+                  'เล่มสีแดง\n(เล่ม/หน้า/บรรทัด)',
+                  boldFont,
+                  fontSize: 11,
+                  isHeader: true,
+                ),
               ],
             ),
             for (int i = 0; i < entries.length; i++)
@@ -113,32 +129,20 @@ Future<void> exportTitleListAsPdf({
                             ),
                           ),
                         ),
-                        if (entries[i].blueTag.isNotEmpty ||
-                            entries[i].redTag.isNotEmpty)
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.only(top: 2),
-                            child: pw.Row(
-                              children: [
-                                if (entries[i].blueTag.isNotEmpty)
-                                  _tag(
-                                    entries[i].blueTag,
-                                    PdfColors.blue900,
-                                    regularFont,
-                                  ),
-                                if (entries[i].blueTag.isNotEmpty &&
-                                    entries[i].redTag.isNotEmpty)
-                                  pw.SizedBox(width: 6),
-                                if (entries[i].redTag.isNotEmpty)
-                                  _tag(
-                                    entries[i].redTag,
-                                    PdfColors.red,
-                                    regularFont,
-                                  ),
-                              ],
-                            ),
-                          ),
                       ],
                     ),
+                  ),
+                  _cell(
+                    entries[i].blueTag,
+                    regularFont,
+                    fontSize: _bodyFontSize,
+                    color: PdfColors.blue900,
+                  ),
+                  _cell(
+                    entries[i].redTag,
+                    regularFont,
+                    fontSize: _bodyFontSize,
+                    color: PdfColors.red,
                   ),
                 ],
               ),
@@ -171,26 +175,14 @@ pw.Widget _cell(
   pw.Font font, {
   required double fontSize,
   bool isHeader = false,
+  PdfColor? color,
 }) {
   return pw.Padding(
     padding: const pw.EdgeInsets.all(4),
     child: pw.Text(
       text,
-      style: pw.TextStyle(font: font, fontSize: fontSize),
-    ),
-  );
-}
-
-pw.Widget _tag(String text, PdfColor color, pw.Font font) {
-  return pw.Container(
-    padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-    decoration: pw.BoxDecoration(
-      color: color,
-      borderRadius: pw.BorderRadius.circular(3),
-    ),
-    child: pw.Text(
-      text,
-      style: pw.TextStyle(font: font, fontSize: 12, color: PdfColors.white),
+      textAlign: pw.TextAlign.center,
+      style: pw.TextStyle(font: font, fontSize: fontSize, color: color),
     ),
   );
 }

@@ -26,15 +26,13 @@ $categories = [
     4 => ['label' => 'พระอภิธรรมปิฎก (เล่ม 75-91)', 'anchor' => 'vinai_75_91', 'icon' => 'fa-book'],
     5 => ['label' => 'พจนานุกรม ฉบับประมวลศัพท์', 'anchor' => 'dict', 'icon' => 'fa-language'],
     6 => ['label' => 'พจนานุกรม ไทย-บาลี', 'anchor' => 'dict_bl', 'icon' => 'fa-language'],
-    7 => ['label' => 'ค้นหาจากคำใกล้เคียง (AI)', 'anchor' => 'semantic', 'icon' => 'fa-magic'],
+    7 => ['label' => 'ค้นหาจากคำใกล้เคียง', 'anchor' => 'semantic', 'icon' => 'fa-magic'],
 ];
 $allCatIds = array_keys($categories);
-// หมวด 7 (ค้นหาคำใกล้เคียงด้วย AI) ยิง HTTP ไปยังบริการภายนอกทุกครั้งที่ค้นหา
-// จึงไม่เลือกให้โดยอัตโนมัติเหมือนหมวดอื่น ๆ (ที่คิวรีฐานข้อมูลของตัวเองล้วน ๆ)
-// ผู้ใช้ต้องกาเลือกเองถ้าต้องการ เพื่อเลี่ยงภาระ/เวลาแฝงที่ไม่จำเป็นในการค้นหาทั่วไป
-$defaultSelectedCats = [1, 2, 3, 4, 5, 6];
+$defaultSelectedCats = [1, 2, 3, 4, 5, 6, 7];
 
 $pageParamByCat = [1 => 'p1', 2 => 'p2', 3 => 'p3', 4 => 'p4', 5 => 'p5', 6 => 'p6'];
+$bookParamByCat = [2 => 'b2', 3 => 'b3', 4 => 'b4'];
 $semanticSearchUrl = 'https://search.tripitaka91.com/search';
 
 function likeEscape(string $value): string
@@ -80,7 +78,7 @@ function buildUrl(array $overrides): string
     foreach ($overrides as $key => $value) {
         $params[$key] = $value;
     }
-    return 'search?' . http_build_query($params);
+    return '/search?' . http_build_query($params);
 }
 
 function renderPagination(int $page, int $totalPages, string $pageParam, string $anchor): string
@@ -93,6 +91,8 @@ function renderPagination(int $page, int $totalPages, string $pageParam, string 
 
     $html = '<nav><ul class="pagination">';
     $html .= '<li class="' . ($page <= 1 ? 'disabled' : '') . '"><a href="'
+        . htmlspecialchars(buildUrl([$pageParam => 1])) . '#' . $anchor . '">หน้าแรก</a></li>';
+    $html .= '<li class="' . ($page <= 1 ? 'disabled' : '') . '"><a href="'
         . htmlspecialchars(buildUrl([$pageParam => max(1, $page - 1)])) . '#' . $anchor . '">&laquo; ก่อนหน้า</a></li>';
     for ($i = $start; $i <= $end; $i++) {
         $html .= '<li class="' . ($i === $page ? 'active' : '') . '"><a href="'
@@ -100,6 +100,8 @@ function renderPagination(int $page, int $totalPages, string $pageParam, string 
     }
     $html .= '<li class="' . ($page >= $totalPages ? 'disabled' : '') . '"><a href="'
         . htmlspecialchars(buildUrl([$pageParam => min($totalPages, $page + 1)])) . '#' . $anchor . '">ถัดไป &raquo;</a></li>';
+    $html .= '<li class="' . ($page >= $totalPages ? 'disabled' : '') . '"><a href="'
+        . htmlspecialchars(buildUrl([$pageParam => $totalPages])) . '#' . $anchor . '">หน้าสุดท้าย</a></li>';
     $html .= '</ul></nav>';
     return $html;
 }
@@ -199,6 +201,8 @@ if ($keyword !== '' && !empty($selectedCats)) {
 
         $page = max(1, (int) ($_GET[$pageParamByCat[$catId]] ?? 1));
         $offset = ($page - 1) * $perPage;
+        $selectedBook = 0; // เฉพาะหมวด 2/3/4: 0 = แสดงทุกเล่มในหมวด, >0 = กรองเหลือเล่มเดียว
+        $bookList = [];
 
         if ($catId === 1) {
             $stmtCount = $conn->prepare(
@@ -223,28 +227,58 @@ if ($keyword !== '' && !empty($selectedCats)) {
         } elseif (in_array($catId, [2, 3, 4], true)) {
             $range = [2 => [1, 10], 3 => [11, 74], 4 => [75, 91]][$catId];
 
-            $stmtCount = $conn->prepare(
-                'SELECT COUNT(*) FROM tripitaka91_91book_line
+            $selectedBook = (int) ($_GET[$bookParamByCat[$catId]] ?? 0);
+            if ($selectedBook < $range[0] || $selectedBook > $range[1]) {
+                $selectedBook = 0;
+            }
+            // เงื่อนไขกรองเล่ม: ไม่กรอง (ทั้งหมดในหมวด) เทียบกับกรองเหลือเล่มเดียว
+            // ตามที่เลือกจาก dropdown "เลือกเล่มที่ต้องการแสดง" (พอร์ตมาจาก
+            // old_tri/www/search.php ซึ่งมีฟีเจอร์นี้เฉพาะ 3 หมวดพระไตรปิฎก)
+            $bookWhere = $selectedBook > 0 ? 'book_id = :bookId' : 'book_id BETWEEN :minId AND :maxId';
+
+            $stmtBooks = $conn->prepare(
+                'SELECT DISTINCT book_id FROM tripitaka91_91book_line
                  WHERE book_id BETWEEN :minId AND :maxId
-                 AND (book_detail LIKE :kw OR book_detail LIKE :kwThai)'
+                 AND (book_detail LIKE :kw OR book_detail LIKE :kwThai)
+                 ORDER BY book_id'
             );
-            $stmtCount->bindValue(':minId', $range[0], PDO::PARAM_INT);
-            $stmtCount->bindValue(':maxId', $range[1], PDO::PARAM_INT);
+            $stmtBooks->bindValue(':minId', $range[0], PDO::PARAM_INT);
+            $stmtBooks->bindValue(':maxId', $range[1], PDO::PARAM_INT);
+            $stmtBooks->bindValue(':kw', $likeParam, PDO::PARAM_STR);
+            $stmtBooks->bindValue(':kwThai', $likeParamThai, PDO::PARAM_STR);
+            $stmtBooks->execute();
+            $bookList = array_map('intval', $stmtBooks->fetchAll(PDO::FETCH_COLUMN));
+
+            $stmtCount = $conn->prepare(
+                "SELECT COUNT(*) FROM tripitaka91_91book_line
+                 WHERE $bookWhere
+                 AND (book_detail LIKE :kw OR book_detail LIKE :kwThai)"
+            );
+            if ($selectedBook > 0) {
+                $stmtCount->bindValue(':bookId', $selectedBook, PDO::PARAM_INT);
+            } else {
+                $stmtCount->bindValue(':minId', $range[0], PDO::PARAM_INT);
+                $stmtCount->bindValue(':maxId', $range[1], PDO::PARAM_INT);
+            }
             $stmtCount->bindValue(':kw', $likeParam, PDO::PARAM_STR);
             $stmtCount->bindValue(':kwThai', $likeParamThai, PDO::PARAM_STR);
             $stmtCount->execute();
             $total = (int) $stmtCount->fetchColumn();
 
             $stmt = $conn->prepare(
-                'SELECT book_id, book_pages, book_pages_sub, book_lines, book_detail
+                "SELECT book_id, book_pages, book_pages_sub, book_lines, book_detail
                  FROM tripitaka91_91book_line
-                 WHERE book_id BETWEEN :minId AND :maxId
+                 WHERE $bookWhere
                  AND (book_detail LIKE :kw OR book_detail LIKE :kwThai)
                  ORDER BY book_id, book_pages, book_lines
-                 LIMIT :offset, :limit'
+                 LIMIT :offset, :limit"
             );
-            $stmt->bindValue(':minId', $range[0], PDO::PARAM_INT);
-            $stmt->bindValue(':maxId', $range[1], PDO::PARAM_INT);
+            if ($selectedBook > 0) {
+                $stmt->bindValue(':bookId', $selectedBook, PDO::PARAM_INT);
+            } else {
+                $stmt->bindValue(':minId', $range[0], PDO::PARAM_INT);
+                $stmt->bindValue(':maxId', $range[1], PDO::PARAM_INT);
+            }
             $stmt->bindValue(':kw', $likeParam, PDO::PARAM_STR);
             $stmt->bindValue(':kwThai', $likeParamThai, PDO::PARAM_STR);
             $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
@@ -281,6 +315,8 @@ if ($keyword !== '' && !empty($selectedCats)) {
             'rows' => $rows,
             'page' => $page,
             'totalPages' => max(1, (int) ceil($total / $perPage)),
+            'selectedBook' => $selectedBook,
+            'bookList' => $bookList,
         ];
         $grandTotal += $total;
     }
@@ -289,9 +325,14 @@ if ($keyword !== '' && !empty($selectedCats)) {
 }
 
 $firstActiveCat = !empty($selectedCats) ? $selectedCats[0] : null;
-$shareUrl = (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://')
-    . ($_SERVER['HTTP_HOST'] ?? 'www.tripitaka91.com')
-    . ($_SERVER['REQUEST_URI'] ?? '/search');
+$siteOrigin = (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://')
+    . ($_SERVER['HTTP_HOST'] ?? 'www.tripitaka91.com');
+$shareUrl = $siteOrigin . ($_SERVER['REQUEST_URI'] ?? '/search');
+// REQUEST_URI เป็น percent-encoded เสมอ (คำค้นภาษาไทยจะกลายเป็น %E0%B8%98...)
+// ทำให้ลิงก์ที่โชว์ให้ผู้ใช้ดู/คัดลอกไปแชร์อ่านไม่ออก จึง decode กลับเป็น
+// ตัวอักษรไทยปกติก่อนแสดงผล — เบราว์เซอร์สมัยใหม่รับ URL ที่มี UTF-8 ดิบใน
+// href ได้อยู่แล้ว (จะเข้ารหัสให้อัตโนมัติตอนคลิกจริง)
+$shareUrl = rawurldecode($shareUrl);
 ?>
 <!DOCTYPE html>
 <html lang="th">
@@ -301,24 +342,67 @@ $shareUrl = (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://')
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="ระบบสืบค้นข้อมูลหัวข้อธรรม พระไตรปิฎก และพจนานุกรม">
     <meta name="author" content="">
-    <link rel="shortcut icon" href="favicon.png">
+    <link rel="shortcut icon" href="/favicon.png">
     <title><?php echo $keyword !== '' ? 'ค้นหา "' . htmlspecialchars($keyword, ENT_QUOTES, 'UTF-8') . '" - สืบค้นข้อมูล' : 'สืบค้นข้อมูล'; ?></title>
 
-    <link href="tri91_legacy/css/bootstrap.min.css" rel="stylesheet">
-    <link href="tri91_legacy/css/freelancer.css" rel="stylesheet">
-    <link href="tri91_legacy/css/tri-font.css" rel="stylesheet">
-    <link href="tri91_legacy/css/sb-admin-2.css" rel="stylesheet">
-    <link href="tri91_legacy/font-awesome/css/font-awesome.min.css" rel="stylesheet" type="text/css">
-    <link href="tri91_legacy/css/Montserrat.css" rel="stylesheet" type="text/css">
-    <link href="tri91_legacy/css/Lato.css" rel="stylesheet" type="text/css">
+    <link href="/tri91_legacy/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/tri91_legacy/css/freelancer.css" rel="stylesheet">
+    <link href="/tri91_legacy/css/tri-font.css" rel="stylesheet">
+    <link href="/tri91_legacy/css/sb-admin-2.css" rel="stylesheet">
+    <link href="/tri91_legacy/font-awesome/css/font-awesome.min.css" rel="stylesheet" type="text/css">
+    <link href="/tri91_legacy/css/Montserrat.css" rel="stylesheet" type="text/css">
+    <link href="/tri91_legacy/css/Lato.css" rel="stylesheet" type="text/css">
+
+    <!-- ฟอนต์ Sarabun (ให้เหมือนหน้า /web ซึ่งใช้ฟอนต์นี้ทั้งหน้า) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
 
     <style>
+        /* สี/ฟอนต์ให้ตรงกับหน้า /web (ดูที่มาของสีใน web.php) เพื่อให้ทั้งสอง
+           หน้ารู้สึกเป็นเว็บเดียวกัน ไม่ override พื้น header เพื่อให้ section
+           แรกของทั้งสองหน้ายังใช้สีเริ่มต้นของธีมเดียวกัน (#18bc9c) */
+        :root{
+            --brand-primary:#2c3e50;
+            --brand-secondary:#4b68ff;
+            --brand-accent:#b0c7ff;
+        }
+        body, p, li, label, input, textarea, select, button,
+        .navbar, .navbar-brand, .navbar-nav>li>a,
+        h1, h2, h3, h4, h5, h6,
+        .btn, .panel-heading, .panel-title,
+        .intro-text .name, .intro-text .skills{
+            font-family:'Sarabun','THSarabunNew',sans-serif !important;
+        }
+        h1, h2, h3, h4, h5, h6, .navbar, .navbar-brand{ text-transform:none; }
+
+        .navbar-default{ background-color:var(--brand-primary); }
+        .navbar-default .navbar-brand{ color:#fff; }
+        .navbar-default .navbar-nav>li>a{ color:#e8edf5; }
+        .navbar-default .navbar-brand:hover,
+        .navbar-default .navbar-nav>li>a:hover,
+        .navbar-default .navbar-nav>li>a:focus{ color:var(--brand-accent); }
+        .navbar-default .navbar-toggle .icon-bar{ background-color:#fff; }
+        .navbar-default .navbar-toggle{ border-color:rgba(255,255,255,.4); }
+
+        .btn-warning{ background-color:var(--brand-secondary); border-color:var(--brand-secondary); color:#fff; }
+        .btn-warning:hover, .btn-warning:focus{ background-color:#3a54d6; border-color:#3a54d6; color:#fff; }
+        .panel-info > .panel-heading{ background-color:var(--brand-primary); border-color:var(--brand-primary); color:#fff; }
+
         mark{ background-color:#ffe28a; padding:0 2px; }
         .search-cat-list{ list-style:none; padding:0; margin:10px 0 0; text-align:left; }
         .search-cat-list li{ display:inline-block; margin:2px 10px 2px 0; }
         .search-hit-row{ padding:10px 0; border-bottom:1px solid #eee; }
         .search-hit-meta{ color:#777; font-size:0.9em; }
+        .search-hit-no{ color:var(--brand-primary); font-weight:700; margin-right:4px; }
         .share-link-box{ word-break:break-all; }
+        /* ปุ่มแชร์/คัดลอกต่อรายการผลค้นหา สีเดียวกับปุ่มในการ์ดสุ่มหัวข้อธรรม
+           (web.php, .rand-action-btn) เพื่อให้เป็นชุดเดียวกันทั้งเว็บ */
+        .search-action-btn{
+            background:none; border:0; padding:0; margin-left:10px;
+            color:#64b5f6; font-size:15px; line-height:1; cursor:pointer; vertical-align:middle;
+        }
+        .search-action-btn:hover, .search-action-btn:focus{ color:var(--brand-primary); outline:0; }
     </style>
 </head>
 
@@ -334,13 +418,14 @@ $shareUrl = (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://')
                     <span class="icon-bar"></span>
                     <span class="icon-bar"></span>
                 </button>
-                <a class="navbar-brand" href="./"> Tripitaka91.com</a>
+                <a class="navbar-brand" href="/web">Tripitaka91.com</a>
             </div>
             <div class="collapse navbar-collapse" id="bs-example-navbar-collapse-1">
                 <ul class="nav navbar-nav navbar-right">
-                    <li class="page-scroll">
-                        <a href="./"><i class="fa fa-home"></i> หน้าหลัก</a>
-                    </li>
+                    <li><a href="/web"><i class="fa fa-home"></i> หน้าหลัก</a></li>
+                    <li><a href="/web#portfolio">พระไตรปิฎก 91 เล่ม</a></li>
+                    <li><a href="/web#project">หัวข้อธรรม/E-book/YouTube</a></li>
+                    <li><a href="/web#about">About</a></li>
                     <li class="page-scroll">
                         <a href="#page-top"><i class="fa fa-search"></i> สืบค้นข้อมูล</a>
                     </li>
@@ -360,7 +445,7 @@ $shareUrl = (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://')
                         <div class="row">
                             <div class="col-lg-2 col-md-0 col-sm-0"></div>
                             <div class="col-lg-8 col-md-12 col-sm-12">
-                                <form role="search" method="get" action="search">
+                                <form role="search" method="get" action="/search">
                                     <input type="hidden" name="submitted" value="1">
                                     <div class="col-lg-12">
                                         <div class="input-group custom-search-form">
@@ -451,6 +536,31 @@ $shareUrl = (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://')
                                 ?>
                                 <div class="tab-pane <?php echo $catId === $firstActiveCat ? 'fade in active' : 'fade'; ?>" id="<?php echo $anchor; ?>">
                                     <br>
+                                    <?php if (in_array($catId, [2, 3, 4], true) && !empty($data['bookList'])): ?>
+                                        <div class="row" style="margin-bottom:14px;">
+                                            <div class="col-lg-4 col-md-2"></div>
+                                            <div class="col-lg-4 col-md-8 text-center">
+                                                <span class="tri-font-16">เลือกเล่มที่ต้องการแสดง&nbsp;</span>
+                                                <div class="dropdown" style="display:inline-block;">
+                                                    <button type="button" class="btn btn-warning dropdown-toggle" data-toggle="dropdown">
+                                                        <?php echo $data['selectedBook'] > 0 ? 'เล่ม ' . $data['selectedBook'] : 'ทั้งหมด'; ?>
+                                                        <span class="caret"></span>
+                                                    </button>
+                                                    <ul class="dropdown-menu">
+                                                        <li>
+                                                            <a href="<?php echo htmlspecialchars(buildUrl([$bookParamByCat[$catId] => 0, $pageParamByCat[$catId] => 1]), ENT_QUOTES, 'UTF-8'); ?>#<?php echo $anchor; ?>">ทั้งหมด</a>
+                                                        </li>
+                                                        <?php foreach ($data['bookList'] as $bookId): ?>
+                                                        <li>
+                                                            <a href="<?php echo htmlspecialchars(buildUrl([$bookParamByCat[$catId] => $bookId, $pageParamByCat[$catId] => 1]), ENT_QUOTES, 'UTF-8'); ?>#<?php echo $anchor; ?>">เล่ม <?php echo $bookId; ?></a>
+                                                        </li>
+                                                        <?php endforeach; ?>
+                                                    </ul>
+                                                </div>
+                                            </div>
+                                            <div class="col-lg-4 col-md-2"></div>
+                                        </div>
+                                    <?php endif; ?>
                                     <?php if ($catId === 7 && !empty($data['error'])): ?>
                                         <div class="alert alert-warning tri-font-16"><?php echo htmlspecialchars($data['error'], ENT_QUOTES, 'UTF-8'); ?></div>
                                     <?php elseif (empty($data['rows'])): ?>
@@ -458,6 +568,7 @@ $shareUrl = (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://')
                                     <?php else: ?>
 
                                         <?php if ($catId === 1): ?>
+                                            <?php $hitNo = ($data['page'] - 1) * $perPage + 1; ?>
                                             <?php foreach ($data['rows'] as $row): ?>
                                                 <?php
                                                 $link = bookLink((int) $row['tripitaka91_code'], (int) $row['tripitaka91_page'], '', (int) $row['tripitaka91_line']);
@@ -465,7 +576,8 @@ $shareUrl = (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://')
                                                 ?>
                                                 <div class="search-hit-row">
                                                     <div class="tri-font-16">
-                                                        <a href="<?php echo htmlspecialchars($link, ENT_QUOTES, 'UTF-8'); ?>">
+                                                        <span class="search-hit-no"><?php echo $hitNo++; ?>.</span>
+                                                        <a href="<?php echo htmlspecialchars($link, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">
                                                             <?php echo highlightText($titleText, $keyword); ?>
                                                         </a>
                                                     </div>
@@ -473,11 +585,14 @@ $shareUrl = (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://')
                                                         เล่ม <?php echo (int) $row['tripitaka91_book']; ?>
                                                         — หน้า <?php echo (int) $row['tripitaka91_page']; ?>
                                                         บรรทัด <?php echo (int) $row['tripitaka91_line']; ?>
+                                                        <button type="button" class="search-action-btn search-share-btn" title="แชร์" data-text="<?php echo htmlspecialchars($titleText, ENT_QUOTES, 'UTF-8'); ?>" data-url="<?php echo htmlspecialchars($siteOrigin . '/' . $link, ENT_QUOTES, 'UTF-8'); ?>"><i class="fa fa-share-alt"></i></button>
+                                                        <button type="button" class="search-action-btn search-copy-btn" title="คัดลอก" data-text="<?php echo htmlspecialchars($titleText, ENT_QUOTES, 'UTF-8'); ?>"><i class="fa fa-copy"></i></button>
                                                     </div>
                                                 </div>
                                             <?php endforeach; ?>
 
                                         <?php elseif (in_array($catId, [2, 3, 4], true)): ?>
+                                            <?php $hitNo = ($data['page'] - 1) * $perPage + 1; ?>
                                             <?php foreach ($data['rows'] as $row): ?>
                                                 <?php
                                                 $pageSub = (string) ($row['book_pages_sub'] ?? '');
@@ -486,7 +601,8 @@ $shareUrl = (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://')
                                                 ?>
                                                 <div class="search-hit-row">
                                                     <div class="tri-font-16">
-                                                        <a href="<?php echo htmlspecialchars($link, ENT_QUOTES, 'UTF-8'); ?>">
+                                                        <span class="search-hit-no"><?php echo $hitNo++; ?>.</span>
+                                                        <a href="<?php echo htmlspecialchars($link, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">
                                                             <?php echo highlightText($detailText, $keyword); ?>
                                                         </a>
                                                     </div>
@@ -494,15 +610,19 @@ $shareUrl = (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://')
                                                         เล่ม <?php echo (int) $row['book_id']; ?>
                                                         หน้า <?php echo (int) $row['book_pages']; ?><?php echo htmlspecialchars($pageSub, ENT_QUOTES, 'UTF-8'); ?>
                                                         บรรทัด <?php echo (int) $row['book_lines']; ?>
+                                                        <button type="button" class="search-action-btn search-share-btn" title="แชร์" data-text="<?php echo htmlspecialchars($detailText, ENT_QUOTES, 'UTF-8'); ?>" data-url="<?php echo htmlspecialchars($siteOrigin . '/' . $link, ENT_QUOTES, 'UTF-8'); ?>"><i class="fa fa-share-alt"></i></button>
+                                                        <button type="button" class="search-action-btn search-copy-btn" title="คัดลอก" data-text="<?php echo htmlspecialchars($detailText, ENT_QUOTES, 'UTF-8'); ?>"><i class="fa fa-copy"></i></button>
                                                     </div>
                                                 </div>
                                             <?php endforeach; ?>
 
                                         <?php elseif (in_array($catId, [5, 6], true)): ?>
+                                            <?php $hitNo = ($data['page'] - 1) * $perPage + 1; ?>
                                             <?php foreach ($data['rows'] as $row): ?>
                                                 <?php $detailText = cleanText($row['detail']); ?>
                                                 <div class="search-hit-row">
                                                     <div class="tri-font-16">
+                                                        <span class="search-hit-no"><?php echo $hitNo++; ?>.</span>
                                                         <strong><?php echo highlightText(cleanText($row['word']), $keyword); ?></strong>
                                                         &nbsp;:&nbsp;
                                                         <?php echo highlightText($detailText, $keyword); ?>
@@ -510,7 +630,8 @@ $shareUrl = (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://')
                                                 </div>
                                             <?php endforeach; ?>
 
-                                        <?php else: /* catId === 7: ค้นหาคำใกล้เคียงด้วย AI */ ?>
+                                        <?php else: /* catId === 7: ค้นหาคำใกล้เคียงด้วย AI (ไม่แบ่งหน้า จึงเริ่มลำดับที่ 1 เสมอ) */ ?>
+                                            <?php $hitNo = 1; ?>
                                             <?php foreach ($data['rows'] as $row): ?>
                                                 <?php
                                                 $book = (int) ($row['tripitaka91_book'] ?? 0);
@@ -522,7 +643,8 @@ $shareUrl = (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://')
                                                 ?>
                                                 <div class="search-hit-row">
                                                     <div class="tri-font-16">
-                                                        <a href="<?php echo htmlspecialchars($link, ENT_QUOTES, 'UTF-8'); ?>">
+                                                        <span class="search-hit-no"><?php echo $hitNo++; ?>.</span>
+                                                        <a href="<?php echo htmlspecialchars($link, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">
                                                             <?php echo highlightText($contentText, $keyword); ?>
                                                         </a>
                                                     </div>
@@ -533,6 +655,8 @@ $shareUrl = (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://')
                                                         <?php if ($scorePct !== null): ?>
                                                             &nbsp;·&nbsp;ความเกี่ยวข้อง <?php echo $scorePct; ?>%
                                                         <?php endif; ?>
+                                                        <button type="button" class="search-action-btn search-share-btn" title="แชร์" data-text="<?php echo htmlspecialchars($contentText, ENT_QUOTES, 'UTF-8'); ?>" data-url="<?php echo htmlspecialchars($siteOrigin . '/' . $link, ENT_QUOTES, 'UTF-8'); ?>"><i class="fa fa-share-alt"></i></button>
+                                                        <button type="button" class="search-action-btn search-copy-btn" title="คัดลอก" data-text="<?php echo htmlspecialchars($contentText, ENT_QUOTES, 'UTF-8'); ?>"><i class="fa fa-copy"></i></button>
                                                     </div>
                                                 </div>
                                             <?php endforeach; ?>
@@ -581,9 +705,9 @@ $shareUrl = (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://')
         </a>
     </div>
 
-    <script src="tri91_legacy/js/jquery.js"></script>
-    <script src="tri91_legacy/js/sb-admin-2.js"></script>
-    <script src="tri91_legacy/js/bootstrap.min.js"></script>
+    <script src="/tri91_legacy/js/jquery.js"></script>
+    <script src="/tri91_legacy/js/sb-admin-2.js"></script>
+    <script src="/tri91_legacy/js/bootstrap.min.js"></script>
     <script>
         $(function () {
             // เปิดแท็บตามตำแหน่ง #anchor ใน URL (ใช้เวลาเปลี่ยนหน้าตัวแบ่งหน้าในแท็บที่ไม่ใช่แท็บแรก)
@@ -603,12 +727,45 @@ $shareUrl = (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://')
             });
 
             $.ajax({
-                url: 'hitstats.php',
+                url: '/hitstats.php',
                 type: 'GET',
                 dataType: 'html',
                 cache: false,
                 success: function (result) {
                     $('#showHitStats').html(result);
+                }
+            });
+
+            // ปุ่มแชร์/คัดลอกต่อรายการผลค้นหา (เหมือนการ์ดสุ่มหัวข้อธรรมในหน้า
+            // /web) ใช้ event delegation เพราะมีหลายรายการซ้ำกันในหน้าเดียว
+            $(document).on('click', '.search-share-btn', function () {
+                var text = this.getAttribute('data-text');
+                var url = this.getAttribute('data-url') || '';
+                if (navigator.share) {
+                    navigator.share(url ? { title: 'สืบค้นข้อมูล Tripitaka91.com', text: text, url: url } : { title: 'สืบค้นข้อมูล Tripitaka91.com', text: text }).catch(function () {});
+                } else if (navigator.clipboard) {
+                    navigator.clipboard.writeText(url ? (text + ' อ่านรายละเอียด -> ' + url) : text).then(function () {
+                        alert('คัดลอกลิงก์สำหรับแชร์เรียบร้อยแล้ว');
+                    });
+                } else if (url) {
+                    window.open(url, '_blank');
+                }
+            });
+
+            $(document).on('click', '.search-copy-btn', function () {
+                var text = this.getAttribute('data-text');
+                if (navigator.clipboard) {
+                    navigator.clipboard.writeText(text).then(function () {
+                        alert('คัดลอกข้อมูลเรียบร้อยแล้ว');
+                    });
+                } else {
+                    var ta = document.createElement('textarea');
+                    ta.value = text;
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(ta);
+                    alert('คัดลอกข้อมูลเรียบร้อยแล้ว');
                 }
             });
         });

@@ -316,8 +316,8 @@ class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
           '${textTitleReplace.extractText(raw).replaceAll(textTitleReplace.getBookBlue(raw), '')} ';
       return TitleListPdfEntry(
         detail: detail,
-        blueTag: textTitleReplace.extractRemainingText(raw),
-        redTag: 'เล่มสีแดง ${textTitleReplace.getBookRed(raw)}',
+        blueTag: textTitleReplace.getBookBlue(raw),
+        redTag: textTitleReplace.getBookRed(raw),
         bookId: textTitleReplace.getBookId(raw),
         pageId: textTitleReplace.getPageId(raw),
         lineId: textTitleReplace.getLineId(raw),

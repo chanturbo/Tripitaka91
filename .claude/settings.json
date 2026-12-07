@@ -158,7 +158,8 @@
       "Bash(python -I build_chat_sql_batch22.py log_edit_insert_plawan22.sql plawan22_report.txt)",
       "Bash(powershell -Command \"Start-Process 'C:\\\\Program Files\\\\Docker\\\\Docker\\\\Docker Desktop.exe'\")",
       "Bash(python tools/log_edit_bulk_review/bulk_apply_safe.py --target production --apply --yes --limit 50)",
-      "Bash(node pagenum_test.js)"
+      "Bash(node pagenum_test.js)",
+      "Skill(claude-api)"
     ],
     "additionalDirectories": [
       "C:\\Users\\chanchai\\AppData\\Local\\Temp\\claude\\afaec9889ad5dc85\\ec1fbf52-1cdd-480d-b429-4e85f87b8e5b\\scratchpad",
