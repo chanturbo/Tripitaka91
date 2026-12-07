@@ -179,6 +179,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
   void initState() {
     super.initState();
     _loadFontSize();
+    _loadPlaybackSpeed();
     // _currentSliderValue = widget.triPageid as double;
     getDataTitle();
     _getLogEdit();
@@ -371,6 +372,23 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
   void _saveFontSize() async {
     final prefs = await SharedPreferences.getInstance();
     prefs.setDouble('fontSize', _fontSize);
+  }
+
+  void _savePlaybackSpeed() async {
+    final prefs = await SharedPreferences.getInstance();
+    prefs.setDouble('playbackSpeed', _playbackSpeed);
+  }
+
+  void _loadPlaybackSpeed() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedSpeed = prefs.getDouble('playbackSpeed') ?? 1.0;
+    setState(() {
+      _playbackSpeed = savedSpeed;
+    });
+    // ตั้งค่าความเร็วไว้ก่อนล่วงหน้า เพราะ AudioPlayerManager เพิ่งถูกสร้างใหม่
+    // (ค่าเริ่มต้น 1.0 เสมอ) ทุกครั้งที่กลับเข้าหน้านี้ ไม่งั้นแม้บันทึกค่าไว้
+    // การเล่นเสียงครั้งแรกในหน้าก็จะยังเล่นที่ 1.0x อยู่ดีจนกว่าจะเปิดเมนูเลือกใหม่
+    audioPlayerManager.setSpeed(savedSpeed);
   }
 
   void _loadFontSize() async {
@@ -2279,6 +2297,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                             _playbackSpeed = value;
                           });
                           audioPlayerManager.setSpeed(value);
+                          _savePlaybackSpeed();
                         },
                         itemBuilder: (context) => const [
                           PopupMenuItem(value: 0.5, child: Text('0.5x')),
