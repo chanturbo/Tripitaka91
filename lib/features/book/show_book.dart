@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:tripitaka91/features/book/book_volume_picker.dart';
+import 'package:tripitaka91/features/book/book_wheel.dart';
 import 'package:tripitaka91/utils/constants/colors.dart';
 import 'package:tripitaka91/widget/auto_text/auto_text.dart';
 import 'package:tripitaka91/features/book/bookshow_title.dart';
@@ -24,6 +26,8 @@ class ShowBookSlide extends StatefulWidget {
 }
 
 class _ShowBookSlideState extends State<ShowBookSlide> {
+  static const _showBookWheel = bool.fromEnvironment('TRIPITAKA_BOOK_WHEEL');
+
   final ScrollController _scrollControllerListView = ScrollController();
   final ScrollController _scrollControllerListView2 = ScrollController();
   final ScrollController _scrollControllerListView3 = ScrollController();
@@ -78,37 +82,50 @@ class _ShowBookSlideState extends State<ShowBookSlide> {
     },
   ];
 
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Row(
+  void _openVolume(int volume) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => BookShowTitle(
+          triBookid: volume.toString(),
+          chkSearch: '',
+          isMobile: widget.isMobile,
+          online: widget.online,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVinayaHeader() {
+    const labelWidth = 100.0;
+    const gap = 6.0;
+    final label = ClipPath(
+      clipper: RightTriangleRectangleClipper(),
+      child: const SizedBox(
+        width: labelWidth,
+        height: 25,
+        child: ColoredBox(
+          color: TColors.secondary,
+          child: Center(child: ATextDiskplaySmall(text: 'พระวินัยปิฎก')),
+        ),
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final pickerWidth = 44 + MediaQuery.textScalerOf(context).scale(54);
+        final roomForTextButtons =
+            constraints.maxWidth >= labelWidth + pickerWidth + 120 + gap * 2;
+        final scrollButtons = Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              alignment: Alignment.topLeft,
-              child: ClipPath(
-                clipper: RightTriangleRectangleClipper(),
-                child: Container(
-                  width: 100.0,
-                  height: 25.0,
-                  color: TColors.secondary,
-                  child: const Center(
-                    child: ATextDiskplaySmall(
-                      text: 'พระวินัยปิฎก',
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const Expanded(
-              child: SizedBox(width: 16.0),
-            ),
             ScrollControlButton(
               scrollController: _scrollControllerListView,
               offset: 150,
               buttonText: '<-เลื่อน',
               isLeftButton: true,
               color: TColors.secondary,
+              iconOnly: !roomForTextButtons,
             ),
             ScrollControlButton(
               scrollController: _scrollControllerListView,
@@ -116,9 +133,50 @@ class _ShowBookSlideState extends State<ShowBookSlide> {
               buttonText: 'เลื่อน->',
               isLeftButton: false,
               color: TColors.secondary,
+              iconOnly: !roomForTextButtons,
             ),
           ],
-        ),
+        );
+
+        if (_showBookWheel) {
+          return Row(children: [label, const Spacer(), scrollButtons]);
+        }
+
+        final picker = Center(
+          child: BookVolumePicker(onSelected: _openVolume, compact: true),
+        );
+        if (constraints.maxWidth < labelWidth + pickerWidth + 96 + gap * 2) {
+          return Column(
+            children: [
+              Row(children: [label, const Spacer(), scrollButtons]),
+              picker,
+            ],
+          );
+        }
+
+        return Row(
+          children: [
+            label,
+            const SizedBox(width: gap),
+            Expanded(child: picker),
+            const SizedBox(width: gap),
+            scrollButtons,
+          ],
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        if (_showBookWheel)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: BookWheel(onOpenVolume: _openVolume),
+          ),
+        _buildVinayaHeader(),
         SizedBox(
           height: widget.isMobile ? 180 : 200.0,
           child: HorizontalMouseScroll(
@@ -140,19 +198,7 @@ class _ShowBookSlideState extends State<ShowBookSlide> {
                     children: [
                       Expanded(
                         child: InkWell(
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => BookShowTitle(
-                                  triBookid: (index + 1).toString(),
-                                  chkSearch: "",
-                                  isMobile: widget.isMobile,
-                                  online: widget.online,
-                                ),
-                              ),
-                            );
-                          },
+                          onTap: () => _openVolume(index + 1),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(
                                 10), // ปรับแต่งตามความต้องการ

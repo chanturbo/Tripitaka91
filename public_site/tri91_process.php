@@ -42,6 +42,43 @@ function tri91RenderFootnotes($text) {
     return (string) preg_replace('/sup([๐-๙0-9]+)sup/iu', '<sup>$1</sup>', (string) $text);
 }
 
+function tri91CorrectionEscape($value) {
+    return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+function tri91CorrectionComparison(array $reports, array $bookRow, bool $isFixed, bool $isInProgress): array {
+    if (!$isFixed && !$isInProgress) {
+        return [];
+    }
+
+    $savedOld = trim((string) ($bookRow['book_detail_old'] ?? ''));
+    $savedNew = trim((string) ($bookRow['book_detail'] ?? ''));
+    if ($isFixed && $savedOld !== '' && $savedNew !== '' && $savedOld !== $savedNew) {
+        return [$savedOld, $savedNew];
+    }
+
+    $reportedOld = '';
+    foreach ($reports as $report) {
+        $reportIsFixed = (int) $report['book_suscess'] === 1;
+        if ($reportIsFixed !== $isFixed || (!$isFixed && (int) $report['book_confirm'] === 0)) {
+            continue;
+        }
+        $old = trim((string) ($report['book_detail_old'] ?? ''));
+        $new = trim((string) ($report['book_detail_new'] ?? ''));
+        if ($old !== '' && $new !== '') {
+            return $isInProgress ? [str_replace('"', '', $old), str_replace('"', '', $new)] : [$old, $new];
+        }
+        if ($reportedOld === '' && $old !== '') {
+            $reportedOld = $old;
+        }
+    }
+
+    // Older approved reports often stored the original only. The published line is the correction.
+    return $isFixed && $reportedOld !== '' && $savedNew !== '' && $reportedOld !== $savedNew
+        ? [$reportedOld, $savedNew]
+        : [];
+}
+
 // ต้นฉบับเว้นวรรคคั่นคำ/ย่อหน้าด้วยช่องว่างหลายตัว (3-8 ตัว) แต่ HTML จะยุบช่องว่าง
 // ติดกันเหลือตัวเดียวเสมอ (ต่างจาก Flutter Text ที่ไม่ยุบ) ทำให้ระยะย่อหน้าบนเว็บ
 // หายไปเมื่อเทียบกับแอป จึงแปลงช่องว่างในแต่ละ "ชุดที่ติดกันตั้งแต่ 2 ตัวขึ้นไป"
@@ -146,10 +183,7 @@ function tri91PreserveIndentSpacing($text, $screen) {
                             $header_indent_chars = ($screen == 1) ? 0 : ($is_vinaya_or_abhidhamma ? 10 : ($is_suttanta ? 8 : 0));
                             $header_indent_px = $header_indent_chars * 24 * 0.25;
 
-                            // จอแคบ (มือถือ, screen=1): ไม่มีที่ว่างพอสำหรับกล่องหดพอดีเนื้อหา +
-                            // ไอคอนดินสอ/เลขบรรทัดตรึงขอบจริง จึงจัดกึ่งกลางแบบธรรมดาแทน เหมือนแอป
-                            // (isSmallScreen ? TextAlign.center) จอกว้างยังใช้กล่องหดพอดี + ไอคอน/
-                            // เลขบรรทัดตรึงขอบจริงเหมือนเดิม
+                            // จอแคบแสดงไอคอนดินสอในบรรทัด จอกว้างให้ไอคอนและเลขบรรทัดอยู่ที่ขอบ
                             $gutter_left_style = ($screen == 1) ? '' : 'position:absolute;left:0;';
                             $gutter_right_style = ($screen == 1) ? '' : 'position:absolute;right:0;';
 
@@ -177,99 +211,67 @@ function tri91PreserveIndentSpacing($text, $screen) {
                                     $book_detail_text = ($row["book_detail"] == "LineNull") ? "<br>" : tri91PreserveIndentSpacing(tri91RenderFootnotes(tri91CleanLegacyTags($row["book_detail"])), $screen);
                                     $book_lines = $row["book_lines"];
 
-                                    $tmp_bookid = $row["book_id"];
-				    $tmp_bookpages = $row["book_pages"];
-				    $tmp_bookline = $book_lines;
+                                    $sql = "SELECT le.*, u.first_nameid, u.firstName, u.lastName
+                                            FROM log_edit le
+                                            INNER JOIN users u ON le.tripitaka91_user = u.username
+                                            WHERE le.tripitaka91_book = :book
+                                              AND le.tripitaka91_page = :page
+                                              AND le.tripitaka91_page_sub = :sub
+                                              AND le.tripitaka91_line = :line
+                                            ORDER BY le.book_suscess DESC, le.book_confirm DESC,
+                                                le.tripitaka91_dateedit DESC, le.tripitaka91_dateadd DESC, le.tripitaka91_user";
+                                    $stmt_correct = $conn->prepare($sql);
+                                    $stmt_correct->bindValue(':book', $row['book_id'], PDO::PARAM_INT);
+                                    $stmt_correct->bindValue(':page', $row['book_pages'], PDO::PARAM_INT);
+                                    $stmt_correct->bindValue(':sub', (string) ($row['book_pages_sub'] ?? ''), PDO::PARAM_STR);
+                                    $stmt_correct->bindValue(':line', $book_lines, PDO::PARAM_INT);
+                                    $stmt_correct->execute();
+                                    $result_correct = $stmt_correct->fetchAll(PDO::FETCH_ASSOC);
+                                    if ($result_correct) {
+                                        $latestReport = $result_correct[0];
+                                        $isFixed = (int) $latestReport['book_suscess'] === 1;
+                                        $isInProgress = !$isFixed && (int) $latestReport['book_confirm'] !== 0;
+                                        $status = $isFixed ? 'fixed' : ($isInProgress ? 'progress' : 'pending');
+                                        $statusLabel = [
+                                            'fixed' => 'แก้ไขข้อมูลเรียบร้อยแล้ว',
+                                            'progress' => 'อยู่ในกระบวนการแก้ไขข้อมูล',
+                                            'pending' => 'ยังไม่มีการแก้ไข',
+                                        ][$status];
+                                        $pencilColor = ['fixed' => 'green', 'progress' => 'orange', 'pending' => '#0D47A1'][$status];
+                                        $reportHtml = "<div class='reader-correction-content'><p class='reader-correction-status reader-correction-{$status}'>{$statusLabel}</p>";
 
-				    // ตรวจสอบการแก้ไขจาก log_edit
-				    $sql = "SELECT log_edit.*, users.*
-				            FROM log_edit
-				            INNER JOIN users ON (log_edit.tripitaka91_user = users.username)
-				            WHERE log_edit.tripitaka91_book = :tmp_bookid
-				            AND log_edit.tripitaka91_page = :tmp_bookpages
-				            AND log_edit.tripitaka91_line = :tmp_bookline";
+                                        foreach ($result_correct as $report) {
+                                            $namePrefix = $report['first_nameid'];
+                                            if ($report['tripitaka91_user'] === 'Rotor206') {
+                                                $dateAdded = strtotime((string) $report['tripitaka91_dateadd']);
+                                                $namePrefix = $dateAdded >= strtotime('2023-11-13') && $dateAdded < strtotime('2026-08-30') ? 'พระ' : 'นาย';
+                                            }
+                                            $reportHtml .= "<div class='reader-correction-entry'>คำที่น่าจะผิด: <strong>"
+                                                . tri91CorrectionEscape($report['tripitaka91_wordincorrect'])
+                                                . '</strong> คำที่น่าจะถูก: <strong>'
+                                                . tri91CorrectionEscape($report['tripitaka91_wordcorrect'])
+                                                . '</strong><br>แจ้งโดย: '
+                                                . tri91CorrectionEscape($namePrefix . $report['firstName'] . ' ' . $report['lastName'])
+                                                . '</div>';
+                                        }
 
-				    $stmt_correct = $conn->prepare($sql);
-				    $stmt_correct->bindValue(':tmp_bookid', $tmp_bookid, PDO::PARAM_INT);
-				    $stmt_correct->bindValue(':tmp_bookpages', $tmp_bookpages, PDO::PARAM_INT);
-				    $stmt_correct->bindValue(':tmp_bookline', $tmp_bookline, PDO::PARAM_INT);
-				    $stmt_correct->execute();
-				    $result_correct = $stmt_correct->fetchAll(PDO::FETCH_ASSOC);
+                                        $comparison = tri91CorrectionComparison($result_correct, $row, $isFixed, $isInProgress);
+                                        if ($comparison) {
+                                            [$oldText, $newText] = $comparison;
+                                            $reportHtml .= "<dl class='reader-correction-comparison'><dt>ข้อความเดิม</dt>"
+                                                . "<dd class='reader-correction-old'><del>"
+                                                . tri91CorrectionEscape(tri91CleanLegacyTags($oldText))
+                                                . "</del></dd><dt>ข้อความที่แก้ไข</dt>"
+                                                . "<dd class='reader-correction-new'>"
+                                                . tri91CorrectionEscape(tri91CleanLegacyTags($newText))
+                                                . '</dd></dl>';
+                                        }
 
-				    if (count($result_correct) > 0) {
-					$show_correct = true;
-					$tmpCorrection = '';
-
-					foreach ($result_correct as $row_correct) {
-					    // กำหนดวันที่เป้าหมายที่ต้องการเปรียบเทียบ
-					    $targetDate1 = strtotime('2023-11-13'); // วันที่เริ่มบวช
-					    $targetDate2 = strtotime('2026-08-30'); // บวชถึงวันที่ 29 ส.ค. 2026 (รวมวันนั้น) จึงใช้ 30 ส.ค. เป็นขอบเขตบนแบบ exclusive
-					    $dateAdd = strtotime($row_correct["tripitaka91_dateadd"]); // แปลงวันที่ในฐานข้อมูลเป็น timestamp
-
-					    // **เพิ่มการตรวจสอบ username ที่นี่**
-					    if ($row_correct["username"] == "Rotor206") {
-						if ($dateAdd < $targetDate1) {
-							$displayFirstNameId = 'นาย'; // ก่อนบวช
-						} elseif ($dateAdd < $targetDate2) {
-							$displayFirstNameId = 'พระ'; // ช่วงที่ยังเป็นพระ
-						} else {
-							$displayFirstNameId = 'นาย'; // สึกแล้ว
-						}
-					    } else {
-						$displayFirstNameId = $row_correct["first_nameid"]; // ใช้ค่าจากฐานข้อมูล
-					    }
-
-					$tmpCorrection .= "คำที่น่าจะผิด: <strong><font color=blue>" . $row_correct["tripitaka91_wordincorrect"] . "</font></strong> คำที่น่าจะถูก: <strong><font color=blue>" . $row_correct["tripitaka91_wordcorrect"] . "</font></strong> แจ้งโดย: " . $displayFirstNameId . $row_correct["firstName"] . " " . $row_correct["lastName"] . "<br>";
-					$lineOld = (string) ($row_correct["book_detail_old"] ?? '');
-					$lineNew = (string) ($row_correct["book_detail_new"] ?? '');
-					}
-
-					// สีไอคอนดินสอตามสถานะ ให้ตรงกับแอป: ยังไม่แก้ไข = น้ำเงิน,
-					// กำลังดำเนินการแก้ไข = ส้ม, แก้ไขแล้ว = เขียว
-					if ($row_correct["book_suscess"] == 1) {
-						$tmpCorrectionComment = "หมายเหตุ: <font color=green>มีการแก้ไขข้อมูลแล้ว</font><br>";
-						$pencilIconColor = 'green';
-					}else if ($row_correct["book_suscess"] == 0) {
-						if ($row_correct["book_confirm"] == 0) {
-							$tmpCorrectionComment = "หมายเหตุ: <font color=red>ยังไม่มีการแก้ไข</font><br>";
-							$pencilIconColor = '#0D47A1';
-						}else{
-							$tmpCorrectionComment = "หมายเหตุ: <font color=orange>อยู่ในกระบวนการแก้ไขข้อมูล</font><br>";
-							$pencilIconColor = 'orange';
-						}
-
-					}
-					$tmpCorrection .= $tmpCorrectionComment;
-
-					// ข้อความเดิม (ขีดฆ่าสีแดง) คู่กับข้อความที่แก้ไข (สีเขียว) เหมือนกล่อง
-					// รายงานคำผิดในแอป (pageviews_html.dart): แสดงเมื่อแก้แล้ว หรือกำลัง
-					// ดำเนินการแก้ไข ไม่แสดงตอนที่ยังไม่มีการแก้ไข
-					$isFixed = ($row_correct["book_suscess"] == 1);
-					$isInProgress = ($row_correct["book_suscess"] == 0 && $row_correct["book_confirm"] != 0);
-					if (($isFixed || $isInProgress) && trim($lineOld) !== '' && trim($lineNew) !== '') {
-						if ($isInProgress) {
-							$lineOld = str_replace('"', '', $lineOld);
-							$lineNew = str_replace('"', '', $lineNew);
-						}
-						// escape 2 ชั้น: ชั้นแรกถูกเบราว์เซอร์ถอดออกตอนอ่านค่า title
-						// ชั้นที่สองกันไม่ให้ jBox ตีความข้อความเป็น HTML
-						$oldHtml = htmlspecialchars(htmlspecialchars(trim(tri91CleanLegacyTags($lineOld)), ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8');
-						$newHtml = htmlspecialchars(htmlspecialchars(trim(tri91CleanLegacyTags($lineNew)), ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8');
-						$tmpCorrection .= "<div style='margin-top:8px;'><strong>ข้อความเดิม</strong><br>"
-							. "<span style='color:red;text-decoration:line-through;'>" . $oldHtml . "</span><br>"
-							. "<strong>ข้อความที่แก้ไข</strong><br>"
-							. "<span style='color:green;font-weight:600;'>" . $newHtml . "</span></div>";
-					}
-
-				} else {
-					$show_correct = false;
-				}
-
-				    // แสดงผลรายละเอียดของหนังสือ
-
-				        if ($show_correct) {
-				            $book_detail .= "<span style=\"{$gutter_left_style}\"><span class=\"showCorrect\" title=\"<u>บรรทัดนี้มีการแจ้งคำที่น่าจะผิดภาษาไทย</u> <br>$tmpCorrection\"><i class=\"fa fa-edit\" style=\"color:{$pencilIconColor};\"></i></span></span>";
-				        }
+                                        $reportHtml = tri91CorrectionEscape($reportHtml . '</div>');
+                                        $book_detail .= "<span style=\"{$gutter_left_style}\"><span class=\"showCorrect\" role=\"button\" tabindex=\"0\""
+                                            . " aria-label=\"ดูรายงานคำที่น่าจะผิด\" data-correction=\"{$reportHtml}\">"
+                                            . "<i class=\"fa fa-edit\" style=\"color:{$pencilColor};\" aria-hidden=\"true\"></i></span></span>";
+                                    }
 
                                     // Highlight search keywords
                                     if (!empty($keyword)) {
@@ -286,6 +288,9 @@ function tri91PreserveIndentSpacing($text, $screen) {
                                     }
 
                                     // Display book detail
+                                    $mobileLineNumber = $screen == 1 && $row['book_detail'] !== 'LineNull'
+                                        ? '<span class="hide-line reader-inline-line-number">' . (int) $book_lines . '</span>'
+                                        : '';
                                     if (($book_line == $book_lines) && ($book_pages == $i) && ($row["book_pages_sub"] == $book_pages_sub) && ($chk_book_line == '0')){
 						if($book_lines=='7'){
 							$book_detail_text = "<span class=\"badge badge-warning1\"><span class=\"tri-font-detail\" id=\"middle\">" .$book_detail_text ."</span></span>";
@@ -295,7 +300,7 @@ function tri91PreserveIndentSpacing($text, $screen) {
 								if ($row["book_detail"] == "LineNull"){
 									$book_detail = $book_detail . "<br>";
 								}else{
-									$book_detail = $book_detail . $book_detail_text . "<br>";
+									$book_detail = $book_detail . $book_detail_text . $mobileLineNumber . "<br>";
 								}
 							}
 							$chk_book_line++;
@@ -307,7 +312,7 @@ function tri91PreserveIndentSpacing($text, $screen) {
 								if ($row["book_detail"] == "LineNull"){
 									$book_detail = $book_detail . "<br>";
 								}else{
-									$book_detail = $book_detail . $book_detail_text . "<br>";
+									$book_detail = $book_detail . $book_detail_text . $mobileLineNumber . "<br>";
 								}
 							}
 							$chk_book_line++;
@@ -319,7 +324,7 @@ function tri91PreserveIndentSpacing($text, $screen) {
 								if ($row["book_detail"] == "LineNull"){
 									$book_detail = $book_detail . "<br>";
 								}else{
-									$book_detail = $book_detail . $book_detail_text . "<br>";
+									$book_detail = $book_detail . $book_detail_text . $mobileLineNumber . "<br>";
 								}
 
 							}
@@ -330,20 +335,20 @@ function tri91PreserveIndentSpacing($text, $screen) {
 							if (($screen == 0) && ($row["book_detail"] != "LineNull")){
 							$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\" id=\"middle\"><span class=\"hide-line\">" . $book_lines . "</span></span><br>";
 							}else{
-								$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\" id=\"middle\"></span><br>";
+								$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\" id=\"middle\"></span>" . $mobileLineNumber . "<br>";
 							}
 						}elseif($book_lines=='17'){
 							if (($screen == 0) && ($row["book_detail"] != "LineNull")){
 							$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\" id=\"bottom\"><span class=\"hide-line\">" . $book_lines . "</span></span><br>";
 							}else{
-								$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\" id=\"bottom\"></span><br>";
+								$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\" id=\"bottom\"></span>" . $mobileLineNumber . "<br>";
 							}
 						}else{
 							if (($screen == 0) && ($row["book_detail"] != "LineNull")){
 							$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\"><span class=\"hide-line\">" . $book_lines . "</span></span><br>";
 							}else{
 								if ($row["book_detail"] != "LineNull"){
-								$book_detail = $book_detail . $book_detail_text . "<br>";
+									$book_detail = $book_detail . $book_detail_text . $mobileLineNumber . "<br>";
 								}else{
 								$book_detail = $book_detail . $book_detail_text;
 								}

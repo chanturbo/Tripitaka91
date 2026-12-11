@@ -7,6 +7,7 @@ $db = new Database();
 $conn = $db->getConnection();
 
 $me = member_current();
+$memberName = (string) ($me['name'] ?? $me['username'] ?? '');
 $csrfToken = member_csrf_token();
 $isAdmin = member_is_admin($conn);
 
@@ -32,208 +33,72 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
     <link href="tri91_legacy/css/bootstrap.min.css" rel="stylesheet">
     <link href="tri91_legacy/font-awesome/css/font-awesome.min.css" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <style>
-        :root{
-            --navy:#2c3e50; --navy-dark:#233140; --teal:#18bc9c; --teal-dark:#149d82;
-            --amber:#f39c12; --amber-dark:#c87f0a; --red:#e74c3c; --red-dark:#c0392b;
-            --blue:#2980b9;
-            --bg:#f3f5f8; --card:#ffffff; --border:#e6e9ef;
-            --text:#2c3e50; --text-muted:#8a94a6;
-            --radius:12px; --radius-sm:8px;
-            --shadow:0 2px 10px rgba(32,45,65,.06); --shadow-hover:0 8px 24px rgba(32,45,65,.10);
-        }
-        *{ box-sizing:border-box; }
-        body{
-            font-family:"Noto Sans Thai","Segoe UI","Lato",sans-serif;
-            background:var(--bg); color:var(--text); -webkit-font-smoothing:antialiased;
-        }
-
-        /* ---------- Navbar ---------- */
-        .navbar-member{
-            background:linear-gradient(135deg, var(--navy) 0%, var(--navy-dark) 100%);
-            border:0; box-shadow:0 2px 12px rgba(0,0,0,.15); margin-bottom:28px;
-        }
-        .navbar-member .navbar-brand{
-            color:#fff !important; font-weight:600; display:flex; align-items:center; gap:10px;
-        }
-        .navbar-member .navbar-brand i{ color:var(--teal); }
-        .navbar-member .navbar-text{ color:rgba(255,255,255,.85) !important; display:flex; align-items:center; }
-        .navbar-member a{ color:var(--teal) !important; font-weight:500; }
-        .navbar-member a:hover{ color:#fff !important; text-decoration:none; }
-        .avatar-circle{
-            display:inline-flex; align-items:center; justify-content:center;
-            width:30px; height:30px; border-radius:50%; background:var(--teal);
-            color:#fff; font-weight:600; font-size:14px; margin-right:10px;
-        }
-
-        /* ---------- Stat cards ---------- */
-        .stat-card{
-            background:var(--card); border:1px solid var(--border); border-top:3px solid var(--navy);
-            border-radius:var(--radius); padding:20px 16px; margin-bottom:18px;
-            box-shadow:var(--shadow); text-align:center; transition:box-shadow .15s ease, transform .15s ease;
-        }
-        .stat-card:hover{ box-shadow:var(--shadow-hover); transform:translateY(-2px); }
-        .stat-card .icon{ font-size:20px; color:var(--text-muted); margin-bottom:6px; }
-        .stat-card .num{ font-size:30px; font-weight:700; color:var(--navy); line-height:1.2; }
-        .stat-card .label{
-            color:var(--text-muted); font-size:13px; margin-top:2px;
-            overflow-wrap:break-word; word-break:break-word;
-        }
-        @media (max-width:480px){
-            .stat-card{ padding:14px 8px; }
-            .stat-card .num{ font-size:24px; }
-            .stat-card .label{ font-size:11.5px; }
-        }
-        .stat-card.pending{ border-top-color:var(--amber); }
-        .stat-card.pending .icon, .stat-card.pending .num{ color:var(--amber-dark); }
-        .stat-card.confirmed{ border-top-color:var(--teal); }
-        .stat-card.confirmed .icon, .stat-card.confirmed .num{ color:var(--teal-dark); }
-        .stat-card.disputes{ border-top-color:var(--red); }
-        .stat-card.disputes .icon, .stat-card.disputes .num{ color:var(--red-dark); }
-
-        /* ---------- Panels ---------- */
-        .panel-member{
-            background:var(--card); border:1px solid var(--border); border-radius:var(--radius);
-            box-shadow:var(--shadow); padding:24px; margin-bottom:24px;
-        }
-        .section-title{
-            margin:0 0 18px; font-size:19px; font-weight:700; color:var(--navy);
-            display:flex; align-items:center; gap:10px;
-        }
-        .section-title .icon-chip{
-            width:34px; height:34px; border-radius:9px; display:inline-flex;
-            align-items:center; justify-content:center; background:rgba(24,188,156,.12); color:var(--teal-dark);
-            font-size:15px; flex:0 0 auto;
-        }
-        .section-title.tone-danger .icon-chip{ background:rgba(231,76,60,.12); color:var(--red-dark); }
-        .section-title.tone-sound .icon-chip{ background:rgba(41,128,185,.12); color:var(--blue); }
-        .system-summary{
-            color:var(--text-muted); font-size:13.5px; margin:-6px 0 20px; padding-bottom:14px;
-            border-bottom:1px dashed var(--border);
-        }
-
-        /* ---------- Tabs ---------- */
-        .nav-tabs{ border-bottom:1px solid var(--border); margin-bottom:0; }
-        .nav-tabs>li>a{
-            border:0; border-radius:0; color:var(--text-muted); font-weight:500;
-            padding:10px 16px; margin-right:4px; background:transparent;
-        }
-        .nav-tabs>li>a:hover{ border:0; background:rgba(24,188,156,.08); color:var(--teal-dark); }
-        .nav-tabs>li.active>a, .nav-tabs>li.active>a:hover, .nav-tabs>li.active>a:focus{
-            border:0; border-bottom:2px solid var(--teal); color:var(--navy); background:transparent; font-weight:600;
-        }
-
-        /* ---------- Tables ---------- */
-        .table-scroll{ overflow-x:auto; -webkit-overflow-scrolling:touch; margin-top:16px; }
-        table.table{ margin-bottom:0; min-width:560px; }
-        table.table td, table.table th{ vertical-align:middle; white-space:nowrap; }
-        table.table thead th{
-            text-transform:uppercase; font-size:11.5px; letter-spacing:.04em; color:var(--text-muted);
-            font-weight:600; border-bottom:2px solid var(--border); border-top:0; background:#fafbfc;
-        }
-        table.table-striped>tbody>tr:nth-of-type(odd){ background:#fbfcfd; }
-        table.table-striped>tbody>tr:hover{ background:rgba(24,188,156,.06); }
-        .word-wrong{ color:var(--red-dark); text-decoration:line-through; }
-        .word-correct{ color:var(--teal-dark); font-weight:600; }
-
-        /* ---------- Badges & buttons ---------- */
-        .status-badge{
-            display:inline-block; padding:4px 11px; border-radius:20px; font-size:11.5px;
-            font-weight:600; letter-spacing:.02em; color:#fff;
-        }
-        .status-pending{ background:var(--amber); }
-        .status-confirmed{ background:var(--teal); }
-        .status-reverted{ background:var(--blue); }
-        .status-rejected{ background:var(--text-muted); }
-        .btn{ border-radius:var(--radius-sm); font-weight:500; }
-        .btn-primary{ background:var(--teal); border-color:var(--teal); }
-        .btn-primary:hover, .btn-primary:focus{ background:var(--teal-dark); border-color:var(--teal-dark); }
-        .btn i.fa{ margin-right:6px; }
-        .btn-outline-danger{
-            background:#fff; border:1px solid var(--red); color:var(--red-dark);
-        }
-        .btn-outline-danger:hover{ background:var(--red); color:#fff; }
-        .pager-row{ text-align:center; margin-top:16px; }
-        .pager-row .btn{ min-width:100px; }
-        .page-numbers{ margin-top:10px; display:flex; justify-content:center; align-items:center; gap:4px; flex-wrap:wrap; }
-        .page-numbers button{
-            min-width:32px; height:32px; padding:0 6px; border:1px solid var(--border); background:#fff;
-            color:var(--text-muted); border-radius:var(--radius-sm); font-size:13px; font-weight:600; cursor:pointer;
-        }
-        .page-numbers button:hover{ border-color:var(--teal); color:var(--teal-dark); }
-        .page-numbers button.active{ background:var(--navy); border-color:var(--navy); color:#fff; cursor:default; }
-        .page-numbers span.ellipsis{ color:var(--text-muted); padding:0 4px; }
-        .pending-confirm-toolbar{
-            display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;
-            margin-bottom:14px; padding:10px 14px; background:#fafbfc; border:1px solid var(--border); border-radius:var(--radius-sm);
-        }
-        .pending-confirm-selectall{ font-weight:500; font-size:13.5px; margin:0; cursor:pointer; }
-        .pending-confirm-selectall input{ margin-right:6px; }
-        tr.pending-confirm-row-disabled{ opacity:.55; }
-        .confirm-note{ font-size:11.5px; color:var(--text-muted); }
-        #speech-add-btn{ margin-bottom:18px; }
-        .panel-danger-zone{ border-color:rgba(231,76,60,.35); }
-
-        /* ---------- Modals ---------- */
-        .modal-content{ border:0; border-radius:var(--radius); box-shadow:0 20px 50px rgba(10,20,35,.25); }
-        .modal-header{ border-bottom:1px solid var(--border); padding:16px 20px; }
-        .modal-title{ font-weight:700; color:var(--navy); font-size:16px; }
-        .modal-footer{ border-top:1px solid var(--border); }
-    </style>
+    <link href="/web_assets/css/web-member.css?v=<?= filemtime(__DIR__ . '/web_assets/css/web-member.css') ?>" rel="stylesheet">
 </head>
-<body>
-
-<nav class="navbar navbar-member navbar-static-top">
-    <div class="container">
-        <span class="navbar-brand"><i class="fa fa-book"></i> Tripitaka91 &middot; หน้าสมาชิก</span>
-        <span class="navbar-text pull-right">
-            <span class="avatar-circle"><?php echo htmlspecialchars(mb_substr($me['name'], 0, 1, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?></span>
-            สวัสดี, <?php echo htmlspecialchars($me['name'], ENT_QUOTES, 'UTF-8'); ?>
+<body class="member-page">
+<a class="sr-only sr-only-focusable member-skip" href="#member-main">ข้ามไปยังเนื้อหา</a>
+<header class="member-header">
+    <div class="member-shell member-header-inner">
+        <a class="member-brand" href="/">
+            <span class="member-brand-mark"><i class="fa fa-book" aria-hidden="true"></i></span>
+            Tripitaka91
+        </a>
+        <nav class="member-account-nav" aria-label="เมนูบัญชี">
             <?php if ($isAdmin): ?>
-                &nbsp;|&nbsp; <a href="console.php"><i class="fa fa-shield"></i> เครื่องมือผู้ดูแลระบบ</a>
+                <a href="console.php"><i class="fa fa-shield" aria-hidden="true"></i> เครื่องมือผู้ดูแลระบบ</a>
             <?php endif; ?>
-            &nbsp;|&nbsp; <a href="logout.php"><i class="fa fa-sign-out"></i> ออกจากระบบ</a>
-        </span>
+            <a href="logout.php"><i class="fa fa-sign-out" aria-hidden="true"></i> ออกจากระบบ</a>
+        </nav>
     </div>
-</nav>
+</header>
 
-<div class="container" style="margin-bottom:60px;">
-
-    <div class="row" id="my-summary-cards">
-        <div class="col-sm-3 col-xs-6">
-            <div class="stat-card">
-                <div class="icon"><i class="fa fa-flag"></i></div>
-                <div class="num" id="stat-total">-</div>
-                <div class="label">รายการที่ฉันแจ้งทั้งหมด</div>
-            </div>
+<main class="member-shell member-main" id="member-main" tabindex="-1">
+    <div class="member-hero">
+        <div>
+            <h1>หน้าสมาชิก</h1>
+            <p>ติดตามรายการที่คุณแจ้งและช่วยตรวจสอบคำแก้ไขพระไตรปิฎก</p>
         </div>
-        <div class="col-sm-3 col-xs-6">
-            <div class="stat-card pending">
-                <div class="icon"><i class="fa fa-clock-o"></i></div>
-                <div class="num" id="stat-pending">-</div>
-                <div class="label">รอดำเนินการ</div>
-            </div>
-        </div>
-        <div class="col-sm-3 col-xs-6">
-            <div class="stat-card confirmed">
-                <div class="icon"><i class="fa fa-check-circle"></i></div>
-                <div class="num" id="stat-confirmed">-</div>
-                <div class="label">ยืนยัน/แก้ไขแล้ว</div>
-            </div>
-        </div>
-        <div class="col-sm-3 col-xs-6">
-            <div class="stat-card disputes">
-                <div class="icon"><i class="fa fa-exclamation-triangle"></i></div>
-                <div class="num" id="stat-disputes">-</div>
-                <div class="label">ข้อโต้แย้งที่รอตรวจสอบ</div>
-            </div>
+        <div class="member-profile">
+            <span class="avatar-circle" aria-hidden="true"><?= htmlspecialchars(mb_substr($memberName, 0, 1, 'UTF-8'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></span>
+            <span><small>สวัสดี</small><strong><?= htmlspecialchars($memberName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></strong></span>
         </div>
     </div>
 
-    <p class="system-summary" id="system-summary">กำลังโหลดภาพรวมระบบ...</p>
+    <div class="member-stats" id="my-summary-cards">
+        <div class="stat-card">
+            <span class="stat-icon" aria-hidden="true"><i class="fa fa-flag"></i></span>
+            <span class="stat-label">รายการที่ฉันแจ้งทั้งหมด</span>
+            <strong class="stat-value" id="stat-total">–</strong>
+        </div>
+        <div class="stat-card pending">
+            <span class="stat-icon" aria-hidden="true"><i class="fa fa-clock-o"></i></span>
+            <span class="stat-label">รอดำเนินการ</span>
+            <strong class="stat-value" id="stat-pending">–</strong>
+        </div>
+        <div class="stat-card confirmed">
+            <span class="stat-icon" aria-hidden="true"><i class="fa fa-check-circle"></i></span>
+            <span class="stat-label">ยืนยัน/แก้ไขแล้ว</span>
+            <strong class="stat-value" id="stat-confirmed">–</strong>
+        </div>
+        <div class="stat-card disputes">
+            <span class="stat-icon" aria-hidden="true"><i class="fa fa-exclamation-triangle"></i></span>
+            <span class="stat-label">ข้อโต้แย้งที่รอตรวจสอบ</span>
+            <strong class="stat-value" id="stat-disputes">–</strong>
+        </div>
+    </div>
 
-    <div class="panel-member">
-        <h3 class="section-title"><span class="icon-chip"><i class="fa fa-pencil"></i></span> รายการคำผิด-คำถูกที่ฉันแจ้ง</h3>
+    <p class="system-summary" id="system-summary" role="status">กำลังโหลดภาพรวมระบบ...</p>
+
+    <div class="member-tabs" id="member-tabs" aria-label="รายการในหน้าสมาชิก">
+        <a id="member-reports-tab" href="#member-reports"><i class="fa fa-pencil" aria-hidden="true"></i> รายการของฉัน</a>
+        <a id="member-confirm-tab" href="#member-confirm"><i class="fa fa-check-square-o" aria-hidden="true"></i> รอยืนยัน</a>
+        <a id="member-review-tab" href="#member-review"><i class="fa fa-search" aria-hidden="true"></i> ช่วยตรวจสอบ</a>
+        <a id="member-disputes-tab" href="#member-disputes"><i class="fa fa-undo" aria-hidden="true"></i> ข้อโต้แย้ง</a>
+        <a id="member-speech-tab" href="#member-speech"><i class="fa fa-volume-up" aria-hidden="true"></i> คำอ่านผิด</a>
+    </div>
+
+    <section class="panel-member" id="member-reports" aria-labelledby="member-reports-title">
+        <h2 class="section-title" id="member-reports-title"><span class="icon-chip"><i class="fa fa-pencil" aria-hidden="true"></i></span> รายการคำผิด-คำถูกที่ฉันแจ้ง</h2>
 
         <ul class="nav nav-tabs" id="status-tabs">
             <li class="active" data-status="all"><a href="#">ทั้งหมด</a></li>
@@ -241,7 +106,7 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
             <li data-status="confirmed"><a href="#">คำที่ยืนยันแล้ว</a></li>
         </ul>
 
-        <div class="table-scroll">
+        <div class="table-scroll" role="region" tabindex="0" aria-labelledby="member-reports-title">
             <table class="table table-striped">
                 <thead>
                     <tr>
@@ -262,15 +127,15 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
 
         <div class="pager-row">
             <button class="btn btn-default btn-sm" id="my-list-prev">&laquo; ก่อนหน้า</button>
-            <span id="my-list-page-label" style="margin:0 10px;">หน้า 1 / 1</span>
+            <span id="my-list-page-label">หน้า 1 / 1</span>
             <button class="btn btn-default btn-sm" id="my-list-next">ถัดไป &raquo;</button>
             <div class="page-numbers" id="my-list-pagenums"></div>
         </div>
-    </div>
+    </section>
 
-    <div class="panel-member">
-        <h3 class="section-title"><span class="icon-chip"><i class="fa fa-check-square-o"></i></span> ยืนยันคำผิด-คำถูกที่ผู้อื่นแจ้ง</h3>
-        <p class="text-muted" style="margin-top:-10px; margin-bottom:16px;">
+    <section class="panel-member" id="member-confirm" aria-labelledby="member-confirm-title">
+        <h2 class="section-title" id="member-confirm-title"><span class="icon-chip"><i class="fa fa-check-square-o" aria-hidden="true"></i></span> ยืนยันคำผิด-คำถูกที่ผู้อื่นแจ้ง</h2>
+        <p class="section-description">
             รายการเหล่านี้ระบบจับคู่คำผิด-คำถูกกับเนื้อหาปัจจุบันได้ชัดเจนแล้ว
             แค่รอสมาชิกคนอื่นช่วยยืนยันว่าถูกต้องจริงก่อนผู้ดูแลระบบจะนำไปใช้งาน
             (ไม่สามารถยืนยันรายการที่คุณแจ้งเองได้)
@@ -285,11 +150,11 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
             </button>
         </div>
 
-        <div class="table-scroll">
+        <div class="table-scroll" role="region" tabindex="0" aria-labelledby="member-confirm-title">
             <table class="table table-striped">
                 <thead>
                     <tr>
-                        <th style="width:36px;"></th>
+                        <th><span class="sr-only">เลือก</span></th>
                         <th>เล่ม/หน้า/บรรทัด</th>
                         <th>เนื้อหาปัจจุบัน</th>
                         <th>ข้อความที่เสนอแก้</th>
@@ -305,15 +170,15 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
 
         <div class="pager-row">
             <button class="btn btn-default btn-sm" id="pending-confirm-prev">&laquo; ก่อนหน้า</button>
-            <span id="pending-confirm-page-label" style="margin:0 10px;">หน้า 1 / 1</span>
+            <span id="pending-confirm-page-label">หน้า 1 / 1</span>
             <button class="btn btn-default btn-sm" id="pending-confirm-next">ถัดไป &raquo;</button>
             <div class="page-numbers" id="pending-confirm-pagenums"></div>
         </div>
-    </div>
+    </section>
 
-    <div class="panel-member">
-        <h3 class="section-title tone-danger"><span class="icon-chip"><i class="fa fa-search"></i></span> ช่วยตรวจสอบรายการที่ต้องใช้คนตัดสิน</h3>
-        <p class="text-muted" style="margin-top:-10px; margin-bottom:16px;">
+    <section class="panel-member" id="member-review" aria-labelledby="member-review-title">
+        <h2 class="section-title tone-review" id="member-review-title"><span class="icon-chip"><i class="fa fa-search" aria-hidden="true"></i></span> ช่วยตรวจสอบรายการที่ต้องใช้คนตัดสิน</h2>
+        <p class="section-description">
             ระบบลองจับคู่คำผิด-คำถูกที่มีผู้แจ้งไว้กับเนื้อหาปัจจุบันโดยอัตโนมัติไม่ได้
             รายการด้านล่างนี้ต้องให้สมาชิกช่วยพิจารณา
         </p>
@@ -326,7 +191,7 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
             <li data-bucket="no_match,noop_or_empty,line_not_found"><a href="#">ไม่พบ/ไม่ตรง</a></li>
         </ul>
 
-        <div class="table-scroll">
+        <div class="table-scroll" role="region" tabindex="0" aria-labelledby="member-review-title">
             <table class="table table-striped">
                 <thead>
                     <tr>
@@ -344,15 +209,15 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
 
         <div class="pager-row">
             <button class="btn btn-default btn-sm" id="review-list-prev">&laquo; ก่อนหน้า</button>
-            <span id="review-list-page-label" style="margin:0 10px;">หน้า 1 / 1</span>
+            <span id="review-list-page-label">หน้า 1 / 1</span>
             <button class="btn btn-default btn-sm" id="review-list-next">ถัดไป &raquo;</button>
             <div class="page-numbers" id="review-list-pagenums"></div>
         </div>
-    </div>
+    </section>
 
-    <div class="panel-member">
-        <h3 class="section-title tone-danger"><span class="icon-chip"><i class="fa fa-undo"></i></span> ข้อโต้แย้งที่ฉันแจ้งไว้ (แจ้งคืนการแก้ไข)</h3>
-        <div class="table-scroll">
+    <section class="panel-member" id="member-disputes" aria-labelledby="member-disputes-title">
+        <h2 class="section-title tone-review" id="member-disputes-title"><span class="icon-chip"><i class="fa fa-undo" aria-hidden="true"></i></span> ข้อโต้แย้งที่ฉันแจ้งไว้ (แจ้งคืนการแก้ไข)</h2>
+        <div class="table-scroll" role="region" tabindex="0" aria-labelledby="member-disputes-title">
             <table class="table table-striped">
                 <thead>
                     <tr>
@@ -369,44 +234,39 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
         </div>
         <div class="pager-row">
             <button class="btn btn-default btn-sm" id="my-disputes-prev">&laquo; ก่อนหน้า</button>
-            <span id="my-disputes-page-label" style="margin:0 10px;">หน้า 1 / 1</span>
+            <span id="my-disputes-page-label">หน้า 1 / 1</span>
             <button class="btn btn-default btn-sm" id="my-disputes-next">ถัดไป &raquo;</button>
             <div class="page-numbers" id="my-disputes-pagenums"></div>
         </div>
-    </div>
+    </section>
 
-    <div class="panel-member">
-        <h3 class="section-title tone-sound"><span class="icon-chip"><i class="fa fa-volume-up"></i></span> แจ้งการอ่านออกเสียง (คำอ่านผิด)</h3>
+    <section class="panel-member" id="member-speech" aria-labelledby="member-speech-title">
+        <div class="member-section-header">
+            <h2 class="section-title tone-sound" id="member-speech-title"><span class="icon-chip"><i class="fa fa-volume-up" aria-hidden="true"></i></span> แจ้งการอ่านออกเสียง (คำอ่านผิด)</h2>
+            <button class="btn btn-primary" id="speech-add-btn">
+                <i class="fa fa-plus" aria-hidden="true"></i> แจ้งคำอ่านผิด
+            </button>
+        </div>
 
-        <div class="row" style="margin-bottom:10px;">
-            <div class="col-sm-4 col-xs-4">
-                <div class="stat-card">
-                    <div class="icon"><i class="fa fa-flag"></i></div>
-                    <div class="num" id="speech-stat-total">-</div>
-                    <div class="label">คำที่ฉันแจ้งทั้งหมด</div>
-                </div>
+        <div class="member-stats speech-stats">
+            <div class="stat-card">
+                <span class="stat-icon" aria-hidden="true"><i class="fa fa-flag"></i></span>
+                <span class="stat-label">คำที่ฉันแจ้งทั้งหมด</span>
+                <strong class="stat-value" id="speech-stat-total">–</strong>
             </div>
-            <div class="col-sm-4 col-xs-4">
-                <div class="stat-card pending">
-                    <div class="icon"><i class="fa fa-clock-o"></i></div>
-                    <div class="num" id="speech-stat-pending">-</div>
-                    <div class="label">รอดำเนินการ</div>
-                </div>
+            <div class="stat-card pending">
+                <span class="stat-icon" aria-hidden="true"><i class="fa fa-clock-o"></i></span>
+                <span class="stat-label">รอดำเนินการ</span>
+                <strong class="stat-value" id="speech-stat-pending">–</strong>
             </div>
-            <div class="col-sm-4 col-xs-4">
-                <div class="stat-card confirmed">
-                    <div class="icon"><i class="fa fa-check-circle"></i></div>
-                    <div class="num" id="speech-stat-confirmed">-</div>
-                    <div class="label">ยืนยัน/แก้ไขแล้ว</div>
-                </div>
+            <div class="stat-card confirmed">
+                <span class="stat-icon" aria-hidden="true"><i class="fa fa-check-circle"></i></span>
+                <span class="stat-label">ยืนยัน/แก้ไขแล้ว</span>
+                <strong class="stat-value" id="speech-stat-confirmed">–</strong>
             </div>
         </div>
 
-        <p class="system-summary" id="speech-system-summary">กำลังโหลดภาพรวมระบบ...</p>
-
-        <button class="btn btn-primary btn-sm" id="speech-add-btn">
-            <i class="fa fa-plus"></i> แจ้งคำอ่านผิด
-        </button>
+        <p class="system-summary" id="speech-system-summary" role="status">กำลังโหลดภาพรวมระบบ...</p>
 
         <ul class="nav nav-tabs" id="speech-status-tabs">
             <li class="active" data-status="all"><a href="#">ทั้งหมด</a></li>
@@ -414,7 +274,7 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
             <li data-status="confirmed"><a href="#">ยืนยันแล้ว</a></li>
         </ul>
 
-        <div class="table-scroll">
+        <div class="table-scroll" role="region" tabindex="0" aria-labelledby="member-speech-title">
             <table class="table table-striped">
                 <thead>
                     <tr>
@@ -434,15 +294,15 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
 
         <div class="pager-row">
             <button class="btn btn-default btn-sm" id="speech-list-prev">&laquo; ก่อนหน้า</button>
-            <span id="speech-list-page-label" style="margin:0 10px;">หน้า 1 / 1</span>
+            <span id="speech-list-page-label">หน้า 1 / 1</span>
             <button class="btn btn-default btn-sm" id="speech-list-next">ถัดไป &raquo;</button>
             <div class="page-numbers" id="speech-list-pagenums"></div>
         </div>
-    </div>
+    </section>
 
-    <div class="panel-member panel-danger-zone">
-        <h3 class="section-title tone-danger"><span class="icon-chip"><i class="fa fa-user-times"></i></span> บัญชีผู้ใช้งาน</h3>
-        <p class="text-muted" style="margin-bottom:16px;">
+    <section class="panel-member panel-danger-zone" aria-labelledby="member-account-title">
+        <h2 class="section-title tone-danger" id="member-account-title"><span class="icon-chip"><i class="fa fa-user-times" aria-hidden="true"></i></span> บัญชีผู้ใช้งาน</h2>
+        <p class="section-description">
             การลบบัญชีจะลบข้อมูลส่วนตัวของคุณออกจากระบบอย่างถาวรและไม่สามารถกู้คืนได้
             ส่วนคำผิด-คำถูก/คำอ่านผิดที่คุณเคยแจ้งไว้จะยังแสดงอยู่เพื่อประโยชน์ของระบบ
             แต่จะเปลี่ยนชื่อผู้แจ้งเป็น "บัญชีที่ถูกลบ" แทนชื่อของคุณ
@@ -450,29 +310,28 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
         <button class="btn btn-outline-danger" id="delete-account-btn">
             <i class="fa fa-user-times"></i> ลบบัญชีผู้ใช้งาน
         </button>
-    </div>
-
-</div>
+    </section>
+</main>
 
 <!-- Modal: แจ้งคำอ่านผิด (speech report) -->
-<div class="modal fade" id="speechModal" tabindex="-1" role="dialog">
+<div class="modal fade" id="speechModal" tabindex="-1" role="dialog" aria-labelledby="speech-modal-title">
     <div class="modal-dialog" role="document">
         <div class="modal-content">
             <div class="modal-header">
-                <button type="button" class="close" data-dismiss="modal">&times;</button>
-                <h4 class="modal-title">แจ้งคำอ่านผิด</h4>
+                <button type="button" class="close" data-dismiss="modal" aria-label="ปิด">&times;</button>
+                <h2 class="modal-title" id="speech-modal-title">แจ้งคำอ่านผิด</h2>
             </div>
             <div class="modal-body">
                 <div class="form-group">
-                    <label>คำต้นฉบับ</label>
+                    <label for="speech-words">คำต้นฉบับ</label>
                     <input type="text" class="form-control" id="speech-words" placeholder="เช่น สังฆราช">
                 </div>
                 <div class="form-group">
-                    <label>คำอ่านที่ถูกต้อง</label>
+                    <label for="speech-words-speak">คำอ่านที่ถูกต้อง</label>
                     <input type="text" class="form-control" id="speech-words-speak" placeholder="เช่น สัง-คะ-ราด">
                 </div>
                 <div class="form-group">
-                    <label>หมายเหตุ (ถ้ามี)</label>
+                    <label for="speech-comments">หมายเหตุ (ถ้ามี)</label>
                     <textarea class="form-control" id="speech-comments" rows="2"></textarea>
                 </div>
                 <div class="alert alert-danger" id="speech-error" style="display:none;"></div>
@@ -486,18 +345,18 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
 </div>
 
 <!-- Modal: เสนอข้อความที่ถูกต้องทั้งบรรทัด (review_propose) -->
-<div class="modal fade" id="reviewProposeModal" tabindex="-1" role="dialog">
+<div class="modal fade" id="reviewProposeModal" tabindex="-1" role="dialog" aria-labelledby="review-propose-modal-title">
     <div class="modal-dialog" role="document">
         <div class="modal-content">
             <div class="modal-header">
-                <button type="button" class="close" data-dismiss="modal">&times;</button>
-                <h4 class="modal-title">เสนอข้อความที่ถูกต้องทั้งบรรทัด</h4>
+                <button type="button" class="close" data-dismiss="modal" aria-label="ปิด">&times;</button>
+                <h2 class="modal-title" id="review-propose-modal-title">เสนอข้อความที่ถูกต้องทั้งบรรทัด</h2>
             </div>
             <div class="modal-body">
                 <p>เล่ม <span id="review-propose-book"></span> หน้า <span id="review-propose-page"></span>
                    บรรทัด <span id="review-propose-line"></span></p>
                 <div class="form-group">
-                    <label>ข้อความที่ถูกต้องทั้งบรรทัด</label>
+                    <label for="review-propose-text">ข้อความที่ถูกต้องทั้งบรรทัด</label>
                     <textarea class="form-control" id="review-propose-text" rows="4"></textarea>
                 </div>
                 <div class="alert alert-danger" id="review-propose-error" style="display:none;"></div>
@@ -511,18 +370,18 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
 </div>
 
 <!-- Modal: แจ้งคืนการแก้ไข (dispute) -->
-<div class="modal fade" id="disputeModal" tabindex="-1" role="dialog">
+<div class="modal fade" id="disputeModal" tabindex="-1" role="dialog" aria-labelledby="dispute-modal-title">
     <div class="modal-dialog" role="document">
         <div class="modal-content">
             <div class="modal-header">
-                <button type="button" class="close" data-dismiss="modal">&times;</button>
-                <h4 class="modal-title">แจ้งคืนการแก้ไข</h4>
+                <button type="button" class="close" data-dismiss="modal" aria-label="ปิด">&times;</button>
+                <h2 class="modal-title" id="dispute-modal-title">แจ้งคืนการแก้ไข</h2>
             </div>
             <div class="modal-body">
                 <p>แจ้งว่าการแก้ไขของรายการนี้ไม่ถูกต้อง เล่ม <span id="dispute-book"></span>
                    หน้า <span id="dispute-page"></span> บรรทัด <span id="dispute-line"></span></p>
                 <div class="form-group">
-                    <label>เหตุผล / รายละเอียดที่ยังไม่ถูกต้อง</label>
+                    <label for="dispute-comment">เหตุผล / รายละเอียดที่ยังไม่ถูกต้อง</label>
                     <textarea class="form-control" id="dispute-comment" rows="4" placeholder="เช่น แก้ไขแล้วแต่ยังมีคำผิดอยู่ หรือแก้ไขผิดจุด"></textarea>
                 </div>
                 <div class="alert alert-danger" id="dispute-error" style="display:none;"></div>
@@ -536,19 +395,19 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
 </div>
 
 <!-- Modal: ลบบัญชีผู้ใช้งาน -->
-<div class="modal fade" id="deleteAccountModal" tabindex="-1" role="dialog">
+<div class="modal fade" id="deleteAccountModal" tabindex="-1" role="dialog" aria-labelledby="delete-account-modal-title">
     <div class="modal-dialog" role="document">
         <div class="modal-content">
             <div class="modal-header">
-                <button type="button" class="close" data-dismiss="modal">&times;</button>
-                <h4 class="modal-title">ยืนยันการลบบัญชีผู้ใช้งาน</h4>
+                <button type="button" class="close" data-dismiss="modal" aria-label="ปิด">&times;</button>
+                <h2 class="modal-title" id="delete-account-modal-title">ยืนยันการลบบัญชีผู้ใช้งาน</h2>
             </div>
             <div class="modal-body">
                 <?php if ($needsPasswordToDelete): ?>
                     <p>การลบบัญชีเป็นการดำเนินการถาวรและไม่สามารถย้อนกลับได้ กรุณากรอกรหัสผ่านปัจจุบันของคุณเพื่อยืนยัน</p>
                     <div class="form-group">
-                        <label>รหัสผ่าน</label>
-                        <input type="password" class="form-control" id="delete-account-password">
+                        <label for="delete-account-password">รหัสผ่าน</label>
+                        <input type="password" class="form-control" id="delete-account-password" autocomplete="current-password">
                     </div>
                 <?php else: ?>
                     <p>การลบบัญชีเป็นการดำเนินการถาวรและไม่สามารถย้อนกลับได้ บัญชีนี้เข้าสู่ระบบด้วย Google กดยืนยันด้านล่างเพื่อลบบัญชี</p>
@@ -565,6 +424,7 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
 
 <script src="tri91_legacy/js/jquery.js"></script>
 <script src="tri91_legacy/js/bootstrap.min.js"></script>
+<script src="/web_assets/js/web-member-tabs.js?v=<?= filemtime(__DIR__ . '/web_assets/js/web-member-tabs.js') ?>" defer></script>
 <script>
 (function () {
     'use strict';
@@ -991,12 +851,12 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
 
     function bucketLabel(bucket) {
         switch (bucket) {
-            case 'conflict': return '<span class="status-badge" style="background:var(--red);">ข้อเสนอขัดแย้งกัน</span>';
-            case 'ambiguous_occurrence': return '<span class="status-badge" style="background:var(--amber);">คำซ้ำในบรรทัด</span>';
-            case 'manual_fulltext_changed': return '<span class="status-badge" style="background:var(--blue);">ข้อความเปลี่ยนไปแล้ว</span>';
-            case 'no_match': return '<span class="status-badge" style="background:var(--text-muted);">ไม่พบคำนี้ในบรรทัด</span>';
-            case 'noop_or_empty': return '<span class="status-badge" style="background:var(--text-muted);">ไม่มีอะไรต้องแก้</span>';
-            case 'line_not_found': return '<span class="status-badge" style="background:var(--text-muted);">ไม่พบบรรทัดนี้</span>';
+            case 'conflict': return '<span class="status-badge status-rejected">ข้อเสนอขัดแย้งกัน</span>';
+            case 'ambiguous_occurrence': return '<span class="status-badge status-pending">คำซ้ำในบรรทัด</span>';
+            case 'manual_fulltext_changed': return '<span class="status-badge status-reverted">ข้อความเปลี่ยนไปแล้ว</span>';
+            case 'no_match': return '<span class="status-badge">ไม่พบคำนี้ในบรรทัด</span>';
+            case 'noop_or_empty': return '<span class="status-badge">ไม่มีอะไรต้องแก้</span>';
+            case 'line_not_found': return '<span class="status-badge">ไม่พบบรรทัดนี้</span>';
             default: return esc(bucket);
         }
     }

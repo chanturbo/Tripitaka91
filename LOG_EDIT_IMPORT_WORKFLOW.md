@@ -25,10 +25,15 @@ tripitaka91_wordsum, tripitaka91_user, tripitaka91_dateadd, tripitaka91_dateadd1
 tripitaka91_dateedit, tripitaka91_dateedit1, tripitaka91_ip
 ```
 
-- Unique key is **(tripitaka91_book, tripitaka91_page, tripitaka91_line)** —
-  only one pending correction per line, regardless of reporter. Use
-  `INSERT ... ON DUPLICATE KEY UPDATE` (mirrors the app's own behavior), but
-  be aware this **overwrites** any existing pending report at that line.
+- Unique key is actually **4 columns**: `(tripitaka91_book, tripitaka91_page,
+  tripitaka91_line, tripitaka91_user)` — different users can each have their
+  own independent pending row at the same line. `INSERT ... ON DUPLICATE KEY
+  UPDATE` only collides when all 4 match exactly. This means importing a new
+  batch for reporter A never overwrites reporter B's row at the same line —
+  but it **will** silently overwrite reporter A's own prior row at that line
+  unless you first fetch and merge in that row's existing
+  `tripitaka91_wordincorrect`/`tripitaka91_wordcorrect` pairs (see the script
+  pattern below).
 - `tripitaka91_wordsum` = `1` per the app's own convention.
 - `tripitaka91_dateadd`/`tripitaka91_dateedit` = `NOW()`; the `...1` variants
   are date-only = `CURDATE()`.
@@ -95,6 +100,52 @@ For every candidate row:
 
 Report any row that still can't be resolved, or that reduces to
 wrong == correct (no actual change), back to the person instead of guessing.
+
+## Standard script-based pipeline (small chat-log batches)
+
+For the common case — someone pastes a handful to a few dozen
+"`wrong` ควรเป็น `correct`" + `tripitaka91.com/{book}-{page}-{line}.htm` entries
+in chat, usually attributed to `plawanjadphat` (occasionally `chanturbo`) —
+the repeatable pipeline is a small `pymysql` script, not manual queries:
+
+1. Hardcode the parsed `(book, page, line, wrong, correct)` tuples as a
+   Python list at the top of the script.
+2. Connect with `pymysql.connect(..., charset="utf8mb4")` — the plain `mysql`
+   CLI on this machine errors on `utf8mb4` (`Character set 'utf8mb4' is not a
+   compiled character set...`), so **Python validation uses utf8mb4, but the
+   final `mysql ... < file.sql` execution step is run with no
+   `--default-character-set` flag at all**.
+3. For each entry: fetch `book_detail` at the given `book_lines`; if the
+   "wrong" text isn't found, try literal ฐ→PUA substitution, then try
+   inserting each PUA candidate at every string position (covers the
+   case where the reporter's "wrong" text has fully dropped a character the
+   DB still stores as PUA); if still not found, fall back to scanning every
+   line on that page for a unique match and use that line's real
+   `book_lines` number instead (and report the correction back to the user
+   before running).
+4. Group resolved entries by `(book, page, final_line)`. For each group's
+   first occurrence, fetch that reporter's **own** existing
+   `tripitaka91_wordincorrect`/`tripitaka91_wordcorrect` pair at that exact
+   location and prepend it, so the `ON DUPLICATE KEY UPDATE` can't drop a
+   prior report. Multiple new wrong/correct pairs resolving to the same line
+   in one batch also merge into a single comma-joined row this way.
+5. Write two files: `log_edit_insert_<label>.sql` (the
+   `START TRANSACTION; INSERT ... ON DUPLICATE KEY UPDATE ...; COMMIT;`) and
+   `<label>_report.txt` (counts, any line-number corrections, any merges with
+   a pre-existing same-user row, and the final resolved list) — both to the
+   session scratchpad, never the repo.
+6. Read the report, surface anything unusual (line moved, PUA match, merge,
+   unresolved) to the user, and only run the `.sql` after they confirm.
+7. Run `SELECT COUNT(*) FROM log_edit` and
+   `SELECT COUNT(*) FROM log_edit WHERE tripitaka91_user='<user>'` before and
+   after executing, and report the before→after delta back to the user as
+   confirmation the row count matches expectations.
+
+Standard field values for this pipeline: `tripitaka91_wordsum = 1`,
+`tripitaka91_wordcorrectcomment = 'นำเข้าจากแชทแจ้งคำผิดของ Plawan Jadphat'`
+(or `'... ของ chanturbo'` when the reporter is chanturbo),
+`tripitaka91_ip = ''`, `tripitaka91_dateadd`/`tripitaka91_dateedit = NOW()`,
+`..._dateadd1`/`..._dateedit1 = CURDATE()`.
 
 ## Sources seen so far, and their quirks
 

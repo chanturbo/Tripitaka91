@@ -1,16 +1,14 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="th">
 <head>
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="">
     <meta name="author" content="">
-    <link rel="shortcut icon" href="favicon.png">
-    <?php
-    include('tri91_legacy/include_file/webconfig.php');
-    ?>
-    <title><?php echo $title; ?></title>
+    <link rel="icon" type="image/png" href="/favicon.png">
+    <link rel="apple-touch-icon" href="/icons/Icon-192.png">
+    <title>อ่านพระไตรปิฎกและอรรถกถาแปล | Tripitaka91</title>
 
     <!-- Bootstrap Core CSS - Uses Bootswatch Flatly Theme: http://bootswatch.com/flatly/ -->
     <link href="tri91_legacy/css/bootstrap.min.css" rel="stylesheet">
@@ -24,30 +22,16 @@
         .hide-line{
             display: none;
         }
-    </style>
 
-    <!-- จอเล็ก (มือถือ) เท่านั้น: ปุ่ม "แสดงรายละเอียดในโหมดเว็บแอพ" กับ "แสดงเพิ่มเติม"
-         เดิมใช้ pull-left/pull-right ซึ่งพอข้อความยาวจนตัดบรรทัด ทำให้เกิดช่องว่าง
-         ตรงกลางเยอะเกินไปและดูไม่เป็นระเบียบ จอกว้างไม่แตะ ยังเป็น pull-left/right เดิม -->
-    <style>
-        @media (max-width: 649px){
-            .tri-nav-buttons{
-                display: flex;
-                flex-direction: column;
-                gap: 8px;
-                margin-top: 10px;
+        @media (max-width: 767px) {
+            #response div.tri-font-detail {
+                overflow-wrap: anywhere;
             }
-            .tri-nav-buttons .pull-left,
-            .tri-nav-buttons .pull-right{
-                float: none;
-                width: 100%;
-            }
-            .tri-nav-buttons a{
-                display: block;
-            }
-            .tri-nav-buttons .btn{
-                width: 100%;
-                margin: 0;
+
+            #response .badge-warning1 {
+                max-width: 100%;
+                white-space: normal;
+                text-align: center;
             }
         }
     </style>
@@ -66,6 +50,11 @@
     <link href="tri91_legacy/css/Montserrat.css" rel="stylesheet" type="text/css">
     <link href="tri91_legacy/css/Lato.css" rel="stylesheet" type="text/css">
     <link rel="stylesheet" type="text/css" href="tri91_legacy/css/component-2.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+    <link href="/web_assets/css/web-theme.css?v=<?= filemtime(__DIR__ . '/web_assets/css/web-theme.css') ?>" rel="stylesheet">
+    <link href="/web_assets/css/web-reader.css?v=<?= filemtime(__DIR__ . '/web_assets/css/web-reader.css') ?>" rel="stylesheet">
 
     <!-- HTML5 Shim and Respond.js IE8 support of HTML5 elements and media queries -->
     <!-- WARNING: Respond.js doesn't work if you view the page via file:// -->
@@ -76,14 +65,8 @@
 
 </head>
 
-<body id="page-top" class="cbp-spmenu-push">
+<body id="page-top" class="reader-page">
     <?php
-    // ดึงความกว้างของหน้าจอ
-    $screenWidth = $_SERVER['HTTP_USER_AGENT'];
-
-    // แปลง string เป็น integer
-    $screen = 1;
-
     include('workspace/db_connect.php');
 
     $database = new Database();
@@ -114,466 +97,184 @@
 	// จำนวนบรรทัดแรก
 	$row_count_first = 3;
 
-	// คำนวณหน้าที่ผ่านมา (ห้ามติดลบ)
-	$book_pages_back = max(0, $book_pages - 1);
-
-    $sql = "SELECT * FROM tripitaka91_91title_1 WHERE book_ids = :book_id";
+    $sql = "SELECT book_pages_total FROM tripitaka91_91title_1 WHERE book_ids = :book_id";
     $stmt = $conn->prepare($sql);
     $stmt->bindParam(':book_id', $book_id, PDO::PARAM_INT);
     $stmt->execute();
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
-    $book_title = $row["book_title_tri"];
-    $book_pageMax = $row["book_pages_total"];
+    $book_pageMax = (int) ($row["book_pages_total"] ?? 0);
+    if ($book_pageMax > 0 && $book_pages > $book_pageMax) {
+        $book_pages = $book_pageMax;
+        $book_pages_sub = '';
+        $book_line = 0;
+    }
+    $readerPageLabel = $book_pages . $book_pages_sub;
+    $readerCatalogHref = '/tripitaka91_1.php?book_code=' . $book_id . '&amp;from=reader';
+    $readerAppUrl = '/?' . http_build_query([
+        'book' => $book_id,
+        'page' => $readerPageLabel,
+        'line' => $book_line,
+    ]);
 
     ?>
 
-    <!-- Navigation -->
-    <nav class="navbar navbar-default navbar-fixed-top">
-        <div class="container">
-            <!-- Brand and toggle get grouped for better mobile display -->
-            <div class="navbar-header page-scroll">
-            	<button type="button" class="navbar-toggle" data-toggle="collapse" data-target="#bs-example-navbar-collapse-1">
-                    <span class="sr-only">Toggle navigation</span>
-                    <span class="icon-bar"></span>
-                    <span class="icon-bar"></span>
-                    <span class="icon-bar"></span>
-                </button>
-                <a class="navbar-brand" href="../"> Tripitaka91.com</a>
-            </div>
-            <!-- Collect the nav links, forms, and other content for toggling -->
-            <div class="collapse navbar-collapse" id="bs-example-navbar-collapse-1">
-                <ul class="nav navbar-nav navbar-right">
-                    <li class="hidden">
-                        <a href="#page-top"></a>
-                    </li>
-                    <li class="page-scroll">
-                        <a href="../"><i class="fa fa-home"></i> หน้าหลัก</a>
-                    </li>
-                    <li class="page-scroll" id="showLeft">
-                        <a href="tripitaka91_1.php?book_code=<?php echo $book_id; ?>"><i class="fa fa-home"></i>  สารบัญหัวข้อธรรม เล่ม <?php echo $book_id;?></a>
-                    </li>		                    								
-                </ul>
-			
-            </div>
-        </div>
-        <!-- /.container-fluid -->
+    <?php
+    $showDharmaWheel = true;
+    $showAppAndWebNav = true;
+    require __DIR__ . '/tri91_legacy/include_file/site_nav.php';
+    ?>
 
-    </nav>
-    <!-- Header -->
-    <header>
-        <div class="container">
-            <div class="row">
+    <main id="main-content" tabindex="-1" class="reader-main"
+        data-book="<?php echo $book_id; ?>"
+        data-page="<?php echo $book_pages; ?>"
+        data-page-sub="<?php echo htmlspecialchars($book_pages_sub, ENT_QUOTES, 'UTF-8'); ?>"
+        data-line="<?php echo $book_line; ?>"
+        data-last-page="<?php echo $book_pageMax; ?>"
+        data-page-count="<?php echo $row_count_first; ?>"
+        data-keyword="<?php echo htmlspecialchars($keyword, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">
+        <h1 class="sr-only">อ่านพระไตรปิฎก</h1>
+
+        <section class="show_search reader-content" aria-label="เนื้อหาพระไตรปิฎก">
+            <div class="container">
                 <div class="col-lg-12">
-                    <div class="intro-text">
-                    </div>
-                </div>
-            </div>
-        </div>
-    </header>
-
-    <section class="show_search">
-        <div class="container">
-            <div class="col-lg-12">
-                <div class="panel panel-info">
-                    <div class="panel-heading">
-                        <font class="tri-font-24-b">(เล่ม <?php echo $book_id; ?>) <?php echo $book_title; ?> มีทั้งหมด
-                            <?php echo number_format($book_pageMax); ?> หน้า</font>
-                            <span class="pull-right">
-                            
-                            <a href="tripitaka91_1.php?book_code=<?php echo $book_id; ?>">
-                            <span class="badge tri-font-24-b"><span class="glyphicon glyphicon-home"></span> สารบัญหัวข้อธรรม เล่ม <?php echo $book_id;?></span></a>&nbsp;<a href="../"><span class="badge tri-font-24-b"><span class="glyphicon glyphicon-search"></span> ค้นหาข้อมูล...</span></a></span></span>
-                    </div>
-                    <div id="title1"></div>
-                    <!-- /.panel-heading -->
-                    <div class="panel-body" id="showSearch">
-			<div class="panel-body">
-				<span class="pull-left"><button id="more-data-back" class="btn btn-success">แสดงก่อนหน้า</button></span>
-			</div>
-				<div id="response"></div>
-			
-                        <div class="tri-nav-buttons">
-                            <span class="pull-left">
-                                <a
-                                    href='/?book=<?php echo "$book_id"; ?>&page=<?php echo "$book_pages$book_pages_sub"; ?>&line=<?php echo "$book_line"; ?>'>
-                                    <button id="more-data-all" class="btn btn-success">แสดงรายละเอียดในโหมดเว็บแอพ
-                                        ...</button>
+                    <div class="panel panel-info reader-panel">
+                        <div class="panel-body" id="showSearch">
+                            <div class="reader-before">
+                                <a class="btn reader-secondary-btn reader-page-nav reader-back" href="<?php echo $readerCatalogHref; ?>">
+                                    <i class="fa fa-arrow-left" aria-hidden="true"></i>
+                                    <span>ดูสารบัญเล่ม <?php echo $book_id; ?></span>
                                 </a>
-                            </span>
-                            <span class="pull-right"><button id="more-data-next" class="btn btn-success">แสดงเพิ่มเติม</button></span>
+                                <button type="button" class="btn reader-secondary-btn reader-page-nav" id="more-data-back" aria-controls="response" hidden>แสดงหน้า</button>
+                                <?php if ($book_pageMax > 0): ?>
+                                    <button type="button" class="btn reader-secondary-btn reader-line-toggle" id="hide_line" aria-controls="response" aria-pressed="false">แสดงเลขบรรทัด</button>
+                                <?php endif; ?>
+                                <span class="reader-status" id="reader-top-status" role="status"><?php echo $book_pageMax > 0 ? '' : 'ไม่พบข้อมูลเล่มนี้'; ?></span>
+                                <button type="button" class="btn reader-secondary-btn" id="reader-retry" hidden>ลองใหม่</button>
+                            </div>
+                            <div id="response"></div>
+
+                            <div class="reader-after" id="reader-after" hidden>
+                                <a class="reader-app-link" id="more-data-all" href="<?php echo htmlspecialchars($readerAppUrl, ENT_QUOTES, 'UTF-8'); ?>">เปิดในเว็บแอป</a>
+                                <button type="button" class="btn reader-next-btn" id="more-data-next" aria-controls="response">อ่านต่อ</button>
+                            </div>
+                            <p class="reader-status" id="reader-bottom-status" role="status"></p>
                         </div>
                     </div>
-                    <!-- /.panel-body -->
                 </div>
-                <!-- /.panel -->
             </div>
-        </div>
-    </section>
+        </section>
+    </main>
 
-    <script>
-        hide_line = true;
-        if (window.innerWidth >= 650) {
-            // สร้าง div element
-            var divElement = document.createElement("div");
-            divElement.id = "config_shared";
-
-            // สร้าง button element
-            var buttonElement = document.createElement("button");
-            buttonElement.id = "hide_line";
-            buttonElement.className = "btn btn-success";
-
-            // สร้าง icon element
-            var iconElement = document.createElement("i");
-            iconElement.className = "fa fa-chevron-left";
-
-            // เพิ่ม icon element เข้าไปใน button element
-            buttonElement.appendChild(iconElement);
-
-            // เพิ่มข้อความและช่องว่างเข้าไปใน button element
-            var buttonText = document.createTextNode("\u00a0\u00a0ซ่อน/แสดง หมายเลขบรรทัด");
-            buttonElement.appendChild(buttonText);
-
-            // เพิ่ม button element เข้าไปใน div element
-            divElement.appendChild(buttonElement);
-
-            // เพิ่ม div element เข้าไปในเอกสาร HTML
-            document.body.appendChild(divElement);
-        }
-    </script>
-
-    <!--
-    <div id="config_shared">
-        <button id="hide_line" class="btn btn-success"><i class="fa fa-chevron-left"></i>&nbsp;&nbsp;ซ่อน/แสดง หมายเลขบรรทัด</button>
-    </div>
-    <div id="indicator"><img src="img/page-loader.gif" class="img-responsive"></div>
-    -->
-
-
-    <footer class="text-center">
+    <footer class="text-right">
         <div class="footer-below">
-            <div class="container">
-                <div class="row">
-                    <div class="col-lg-12">
-	                    <span class="pull-right">
-			<div id="showHitStats" class="tri-font-24"></div>
-			</span>
-                    </div>
-                </div>
-            </div>
+            <div class="container" id="showHitStats"></div>
         </div>
     </footer>
 
-    <!-- Scroll to Top Button (Only visible on small and extra-small screen sizes) -->
-    <div class="scroll-top page-scroll visible-xs visible-sm">
-        <a class="btn btn-primary" href="#page-top">
-            <i class="fa fa-chevron-up"></i>
-        </a>
+    <div class="scroll-top visible-xs visible-sm">
+        <a class="btn btn-primary" href="#page-top" aria-label="กลับขึ้นด้านบน"><i class="fa fa-chevron-up" aria-hidden="true"></i></a>
     </div>
-    <!-- jQuery -->
-    <script src="tri91_legacy/js/jquery.js"></script>
-    <script src="tri91_legacy/js/jquery-ui.min.js"></script>
-    <script src="tri91_legacy/jBox-master/Source/jBox.min.js"></script>
 
-	<script>
+    <script src="/tri91_legacy/js/jquery.js"></script>
+    <script src="/tri91_legacy/js/jquery-ui.min.js"></script>
+    <script src="/tri91_legacy/jBox-master/Source/jBox.min.js"></script>
+    <script src="/tri91_legacy/js/bootstrap.min.js"></script>
+    <script src="/web_assets/js/web-reader.js?v=<?= filemtime(__DIR__ . '/web_assets/js/web-reader.js') ?>"></script>
 
-	    window.onload = function () {
-		// โหลดข้อมูลครั้งแรก
-		sendData(<?php echo $book_id; ?>,
-			<?php echo $book_pages; ?>,
-			<?php echo $book_line; ?>,
-			<?php echo $book_pageMax; ?>,
-			<?php echo $row_count_first; ?>,
-			"<?php echo addslashes($keyword); ?>",
-			false,
-			false,
-			"<?php echo addslashes($book_pages_sub); ?>");
-		// เรียกสถิติการเข้าใช้งานครั้งแรก
-	        updateHitStats();
-	    };
-
-	    // ฟังก์ชันสำหรับอัปเดตสถิติ
-	    function updateHitStats() {
-		$.ajax({
-		    url: "hitstats.php",
-		    type: "POST",
-		    dataType: "text",
-		    cache: false,
-		    success: function(result) {
-		        $('#showHitStats').html(result);
-		    }
-		});
-	    }
-	    
-	    // ฟังก์ชันหลักในการส่งข้อมูล
-	    function sendData(book_id, book_page, book_line, book_pageMax, row_count_first,keyword,append = false,prepend = false,book_page_sub = '') {
-		var screen = window.innerWidth <= 650 ? 1 : 0;
-		var screen_width = window.innerWidth;
-		if (append){book_line =0;}
-		if (prepend){
-
-			row_count_first = 1;
-			book_line = 0;
-		
-		}
-		// สร้าง XMLHttpRequest object
-		var xhttp = new XMLHttpRequest();
-
-		xhttp.onreadystatechange = function () {
-		    if (this.readyState == 4 && this.status == 200) {
-		    	let pageBackFirst = parseInt(book_page, 10) - 1;
-		    	let pageNext = parseInt(book_page, 10) + row_count_first;
-		    	
-			if (book_page >= book_pageMax){
-				pageNext = book_pageMax;
-			}
-//console.log(pageNext);
-			let pageNextTarget = pageNext;			
-			for (let i = 1; i < row_count_first; i++) {				
-				if (pageNextTarget > book_pageMax) {			
-					break;					
-				}
-				pageNextTarget = parseInt(pageNextTarget, 10) + 1;
-			}
-//console.log(pageNextTarget);
-			
-			let lineLast = book_pageMax - (parseInt(book_page, 10) + row_count_first);
-//console.log(lineLast);
-
-			// เมื่อได้ข้อมูลกลับมาจากเซิร์ฟเวอร์
-			if (append) {
-			    // ถ้า append ข้อมูลให้เพิ่มข้อมูลใหม่ต่อท้าย
-			    document.getElementById("response").innerHTML += this.responseText;			    
-			    if (pageNextTarget >= book_pageMax) {
-				    $('button#more-data-next').text('แสดงเพิ่มเติม หน้าที่ ' + pageNext + ' ถึงหน้าที่ ' + book_pageMax);
-			    }else{
-				    $('button#more-data-next').text('แสดงเพิ่มเติม หน้าที่ ' + pageNext + ' ถึงหน้าที่ ' + pageNextTarget);
-			    }
-			    
-  			    let linkElement = document.querySelector("a[href*='line']");
-			        linkElement.href = `/?book=${book_id}&page=${pageNext-1}&line=0`;
-			        
-			    if ((pageNextTarget > book_pageMax) && (lineLast < 0)){
-			    	$('button#more-data-next').css('display', 'none');
-			    	linkElement.href = `/?book=${book_id}&page=${book_pageMax}&line=0`;
-			    }
-
-			}else if (prepend) {
-			    const currentContent = document.getElementById("response").innerHTML;
-			    document.getElementById("response").innerHTML = this.responseText + currentContent;
-			    if ((book_page) <= 0){
-			    	$('button#more-data-back').css('display', 'none');
-			    }else if (book_page == 1){
-			    	$('button#more-data-back').text('แสดงคำนำ');
-			    }else{
-			    	$('button#more-data-back').text('แสดงเพิ่มเติม หน้าที่ ' + (book_page-1));
-			    }
-
-			
-			} else {
-			    // ถ้าไม่ใช่ append ให้แทนที่ข้อมูลเดิม
-			    document.getElementById("response").innerHTML = this.responseText;			    
-			    
-			    if (pageNextTarget >= book_pageMax) {
-				    $('button#more-data-next').text('แสดงเพิ่มเติม หน้าที่ ' + pageNext + ' ถึงหน้าที่ ' + book_pageMax);
-			    }else{
-				    $('button#more-data-next').text('แสดงเพิ่มเติม หน้าที่ ' + pageNext + ' ถึงหน้าที่ ' + pageNextTarget);
-				    if(pageBackFirst == 0){
-				    $('button#more-data-back').text('แสดงคำนำ');
-				    }else{
-				    $('button#more-data-back').text('แสดงเพิ่มเติม หน้าที่ ' + pageBackFirst);
-				    }
-			    }
-
-    			    let linkElement = document.querySelector("a[href*='line']");
-				linkElement.href = `/?book=${book_id}&page=${pageNext-1}&line=0`;
-				    
-			    if ((pageNextTarget > book_pageMax) && (lineLast < 0)){
-			    	$('button#more-data-next').css('display', 'none');
-			    	linkElement.href = `/?book=${book_id}&page=${book_pageMax}&line=0`;
-			    }
-			    
-			    	if(book_line > '18'){
-					document.location.href="#bottom";
-				}else if(book_line > '8'){
-					document.location.href="#middle";
-				}
-				
-
-			}
-
-		        // jBox tooltip handled via event delegation (see below)
-		    }
-		};
-
-		// กำหนด method และ URL ที่จะส่งข้อมูลไปยัง
-		xhttp.open("POST", "tri91_process.php", true);
-		xhttp.setRequestHeader("Content-type", "application/x-www-form-urlencoded");
-
-		// ส่งข้อมูล
-		var data = "book_id=" + encodeURIComponent(book_id) +
-		    "&book_page=" + encodeURIComponent(book_page) +
-		    "&book_page_sub=" + encodeURIComponent(book_page_sub) +
-		    "&book_line=" + encodeURIComponent(book_line) +
-		    "&screen=" + screen +
-		    "&screen_width=" + encodeURIComponent(screen_width) +
-		    "&book_pageMax=" + encodeURIComponent(book_pageMax) +
-		    "&row_count=" + encodeURIComponent(row_count_first) +
-		    "&keyword=" + encodeURIComponent(keyword);
-		    
-		xhttp.send(data);
-	    }
-
-	    // ฟังก์ชันสำหรับจัดการเมื่อคลิกปุ่ม
-	    $(function () {
-		var book_id = <?php echo $book_id; ?>;
-		var book_page = <?php echo $book_pages; ?>;
-		var book_line = <?php echo $book_line; ?>;
-		var book_pageMax = <?php echo $book_pageMax; ?>;
-		var row_count = <?php echo $row_count_first; ?>;
-	        var start_row_back = <?php echo $book_pages; ?>;
-	        var keyword = "<?php echo addslashes($keyword); ?>";
-		// เมื่อคลิกปุ่ม "แสดงเพิ่มเติม"
-		$('button#more-data-next').click(function () {		   				
-		        book_page = parseInt(book_page, 10) + row_count;
-		        sendData(book_id, book_page, book_line, book_pageMax, row_count,keyword, true); // append ข้อมูลใหม่
-		    
-		});
-		// เมื่อคลิกปุ่ม "back"
-		$('button#more-data-back').click(function () {	
-			start_row_back = start_row_back - 1;
-			if (start_row_back  < 0){
-				start_row_back = 0;
-			}
-		        sendData(book_id, start_row_back, 0, book_pageMax, row_count,keyword, false,true); // append ข้อมูลใหม่
-		    
-		});		
-	    });
-	</script>
-
-    
-    <script type="text/javascript">
-        $('#hide_line').click(function () {
-            if (hide_line) {
-                $('.hide-line').css('display', 'block');
-                hide_line = false;
-            } else {
-                $('.hide-line').css('display', 'none');
-                hide_line = true;
-            }
-        });
-
-    </script>
-
-    <!-- Bootstrap Core JavaScript -->
-    <script src="tri91_legacy/js/bootstrap.min.js"></script>
-
-    <script src="tri91_legacy/js/ie10-viewport-bug-workaround.js"></script>
-
-    <!-- Plugin JavaScript -->
-    <script src="tri91_legacy/js/jquery.easing.min.js"></script>
-    <script src="tri91_legacy/js/classie.js"></script>
-    <script src="tri91_legacy/js/cbpAnimatedHeader.js"></script>
-
-    <script src="tri91_legacy/js/modernizr.custom.js"></script>
-
-    <!-- Contact Form JavaScript -->
-    <script src="tri91_legacy/js/jqBootstrapValidation.js"></script>
-    <script src="tri91_legacy/js/contact_me.js"></script>
-
-    <!-- Metis Menu Plugin JavaScript -->
-    <script src="tri91_legacy/js/metisMenu/dist/metisMenu.min.js"></script>
-
-
-    <!-- Custom Theme JavaScript -->
-    <script src="tri91_legacy/js/sb-admin-2.js"></script>
-
-    <!-- Custom Theme JavaScript -->
-    <script src="tri91_legacy/js/freelancer.js"></script>
-
-    
     <script>
-    // jBox tooltip via event delegation — ไม่ bind ซ้ำ รองรับ element ที่ append ใหม่ได้เสมอ
-    var jBoxInstance = null;
-    var jBoxCloseTimer = null;
-
-    $(document).on('mouseenter', '.showCorrect', function () {
-        var $el = $(this);
-        var $titleHolder = $el.children('[title]').length ? $el.children('[title]') : $el;
-
-        // เอา title ของเบราว์เซอร์ออกไปเก็บใน data-tip แทน (ทำครั้งเดียว) กันไม่ให้
-        // tooltip ดั้งเดิมของเบราว์เซอร์ (แสดง HTML แบบดิบ ไม่ใช่ข้อความที่จัดรูปแบบแล้ว)
-        // ขึ้นซ้อนทับกับกล่อง jBox ที่เราสร้างเอง
-        if ($titleHolder.attr('title')) {
-            $titleHolder.attr('data-tip', $titleHolder.attr('title'));
-            $titleHolder.removeAttr('title');
-        }
-
-        var titleContent = $titleHolder.attr('data-tip') || '';
-        if (!titleContent) return;
-
-        // ยกเลิก timer ปิดถ้าเมาส์กลับเข้ามา
-        if (jBoxCloseTimer) {
-            clearTimeout(jBoxCloseTimer);
-            jBoxCloseTimer = null;
-        }
-
-        if (jBoxInstance) {
-            jBoxInstance.destroy();
-            jBoxInstance = null;
-        }
-
-        jBoxInstance = new jBox('Tooltip', {
-            content: titleContent,
-	    target: $el,
-
-	    position: {
-		x: 'right',
-		y: 'center'
-	    },
-	    outside: 'x',
-	    offset: { x: -10, y: 10 },  
-	    adjustPosition: true,
-	    adjustTracker: true,
-	    boundary: 'window',   // ⭐ สำคัญมาก
-	    pointer: true,
-	    animation: false,
-	    closeOnMouseleave: false,
+    $(function () {
+        const canHover = window.matchMedia('(hover: hover) and (min-width: 651px)');
+        let hoverBox = null;
+        let hoverTarget = null;
+        let closeTimer;
+        let modalTrigger = null;
+        const correctionModal = new jBox('Modal', {
+            addClass: 'reader-correction-box',
+            title: 'รายงานคำที่น่าจะผิด',
+            closeOnEsc: true,
+            closeButton: 'title',
+            animation: false,
             onCreated: function () {
-                var self = this;
-                // เมื่อเมาส์เข้า jBox wrapper ให้ยกเลิก timer ปิด
-                $(self.wrapper).on('mouseenter', function () {
-                    if (jBoxCloseTimer) {
-                        clearTimeout(jBoxCloseTimer);
-                        jBoxCloseTimer = null;
+                this.wrapper.attr({ role: 'dialog', 'aria-label': 'รายงานคำที่น่าจะผิด', 'aria-modal': 'true' });
+                this.content.attr('tabindex', 0);
+                this.closeButton.attr({ role: 'button', tabindex: 0, 'aria-label': 'ปิดรายงาน' });
+                this.closeButton.on('keydown', event => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        this.close();
                     }
                 });
-                // เมื่อเมาส์ออกจาก jBox wrapper ให้ปิด
-                $(self.wrapper).on('mouseleave', function () {
-                    jBoxCloseTimer = setTimeout(function () {
-                        if (jBoxInstance) {
-                            jBoxInstance.close();
-                        }
-                    }, 100);
-                });
+            },
+            onOpen: function () {
+                this.content.scrollTop(0);
+            },
+            onOpenComplete: function () {
+                this.closeButton.trigger('focus');
+            },
+            onCloseComplete: function () {
+                if (modalTrigger) {
+                    modalTrigger.focus({ preventScroll: true });
+                    modalTrigger = null;
+                }
             }
         });
-        jBoxInstance.open();
-    });
 
-    $(document).on('mouseleave', '.showCorrect', function () {
-        // หน่วงเวลาเล็กน้อยเพื่อให้เมาส์มีโอกาสเข้า jBox wrapper ก่อน
-        jBoxCloseTimer = setTimeout(function () {
-            if (jBoxInstance) {
-                jBoxInstance.close();
+        function cancelHoverClose() {
+            clearTimeout(closeTimer);
+        }
+
+        function closeHover() {
+            cancelHoverClose();
+            if (hoverBox) {
+                hoverBox.destroy();
+                hoverBox = null;
+                hoverTarget = null;
             }
-        }, 100);
+        }
+
+        function scheduleHoverClose() {
+            cancelHoverClose();
+            closeTimer = setTimeout(closeHover, 120);
+        }
+
+        $('#response').on('mouseenter', '.showCorrect', function () {
+            if (!canHover.matches || modalTrigger) {
+                return;
+            }
+            cancelHoverClose();
+            if (hoverTarget === this) {
+                return;
+            }
+            closeHover();
+            hoverTarget = this;
+            hoverBox = new jBox('Tooltip', {
+                addClass: 'reader-correction-box',
+                title: 'รายงานคำที่น่าจะผิด',
+                content: this.dataset.correction,
+                target: $(this),
+                position: { x: 'right', y: 'center' },
+                outside: 'x',
+                boundary: 'window',
+                pointer: true,
+                animation: false,
+                onCreated: function () {
+                    this.wrapper.on('mouseenter', cancelHoverClose).on('mouseleave', scheduleHoverClose);
+                }
+            });
+            hoverBox.open();
+        }).on('mouseleave', '.showCorrect', scheduleHoverClose);
+
+        $('#response').on('click keydown', '.showCorrect', function (event) {
+            if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') {
+                return;
+            }
+            event.preventDefault();
+            closeHover();
+            modalTrigger = this;
+            correctionModal.setContent(this.dataset.correction).open();
+        });
     });
     </script>
 
-    <script>
-    /*
-        $("html, body").delay(2000).animate({ scrollTop: $('#title1').offset().top }, 2000);
-    */
-    </script>
 </body>
-
 </html>

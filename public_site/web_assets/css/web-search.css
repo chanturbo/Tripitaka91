@@ -1,0 +1,159 @@
+.search-page {
+    display: flex;
+    min-height: 100vh;
+    flex-direction: column;
+}
+
+.search-page main { flex: 1; }
+.search-page #main-content { scroll-margin-top: 68px; }
+.search-header .hero-search { max-width: 770px; margin-top: 10px; }
+.search-header .hero-search .form-control { border-color: #a5b1c4; }
+.search-header .hero-category { border-color: var(--line); background: var(--white); color: var(--ink); }
+.search-header .hero-category:hover { background: #e8edff; }
+.search-header .hero-category-toggle { color: var(--link); }
+.search-header .hero-category-toggle:hover { background: #e8edff; }
+.search-header .hero-search-error { color: #9d2724; }
+.search-options { display: grid; grid-template-columns: 1fr auto; align-items: start; margin-top: 8px; }
+.search-options .hero-search-details { grid-column: 1 / -1; grid-row: 1; margin: 0; }
+.share-link-box { grid-column: 2; grid-row: 1; z-index: 1; margin: 0; padding-block: 8px; color: var(--link); font-size: 14px; }
+.share-link-box a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.share-link-box a:hover, .share-link-box a:focus { color: var(--ink); }
+
+.show_search { padding-block: clamp(22px, 4vw, 44px); }
+.search-results {
+    margin: 0;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+}
+.search-results .panel-heading {
+    padding: 18px clamp(14px, 3vw, 28px);
+    border-bottom: 0;
+    border-radius: 15px 15px 0 0;
+    background: var(--soft-blue);
+}
+.search-results .panel-heading:last-child { border-radius: 15px; }
+.result-title { font-size: clamp(20px, 3vw, 29px); overflow-wrap: anywhere; }
+.result-status { margin: 0; color: var(--muted); }
+.result-title + .result-status { margin-top: 5px; font-size: 14px; }
+.search-results .panel-body { padding: clamp(12px, 2.5vw, 26px); }
+
+.search-results .nav-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+}
+.search-results .nav-tabs::before, .search-results .nav-tabs::after { display: none; }
+.search-results .nav-tabs > li { min-width: 0; max-width: 100%; margin: 0; }
+.search-results .nav-tabs > li > a {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 7px 10px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--white);
+    color: var(--link);
+    font-size: 14px;
+}
+.search-results .nav-tabs > li > a:hover { background: var(--soft-blue); }
+.search-results .nav-tabs > li.active > a {
+    border-color: var(--blue);
+    background: #e8edff;
+    color: var(--ink);
+    font-weight: 700;
+}
+.search-results .nav-tabs .badge { flex-shrink: 0; background: var(--soft-blue); color: var(--ink); }
+.search-results .nav-tabs .active .badge { background: var(--link); color: var(--white); }
+.search-results .tab-content { padding-top: 14px; }
+.search-results .tab-pane { scroll-margin-top: 83px; }
+.search-book-groups { margin-bottom: 12px; }
+.search-book-groups .nav-tabs > li > a { flex-wrap: wrap; }
+.search-book-range { color: var(--muted); }
+.search-book-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+    color: var(--muted);
+    font-size: 14px;
+}
+.search-book-filter .dropdown-menu { max-height: 300px; overflow-y: auto; }
+.search-book-filter .btn-default { border-color: var(--line); background: var(--soft-blue); color: var(--ink); }
+.search-results .alert { margin: 0; border-color: #ebc99d; background: #fff3e2; color: #653615; }
+.search-hit-row { padding: 12px 2px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.search-hit-row:first-child { padding-top: 0; }
+.search-hit-row .tri-font-16 { font: 17px/1.65 Sarabun, "Leelawadee UI", Tahoma, sans-serif; }
+.search-hit-meta { margin-top: 4px; color: var(--muted); font-size: 14px; }
+.search-hit-no { margin-right: 4px; font-weight: 700; }
+.search-hit-row mark, .search-topic-list mark { padding: 0 2px; border-radius: 3px; background: #ffe59f; color: var(--ink); }
+.search-topic-entry { grid-template-columns: 3ch minmax(0, 1fr); }
+.search-topic-entry .catalog-item-body { display: block; }
+.search-topic-entry .catalog-item-title { display: inline; }
+.search-topic-actions {
+    display: inline-flex;
+    max-width: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin: 0;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+}
+.search-topic-buttons { display: flex; gap: 4px; }
+.search-topic-buttons .search-action-btn { margin: 0; }
+.search-topic-actions .catalog-references { flex-basis: auto; justify-content: flex-start; margin: 0; }
+.search-action-btn {
+    display: inline-grid;
+    width: 36px;
+    height: 36px;
+    place-items: center;
+    margin: 3px 0 0 4px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--soft-blue);
+    color: var(--link);
+}
+.search-action-btn:hover { background: #e8edff; }
+.search-results .pagination { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 0; }
+.search-results .pagination > li > a, .search-results .pagination > li > span {
+    float: none;
+    display: block;
+    margin: 0;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--white);
+    color: var(--link);
+}
+.search-results .pagination > .active > span, .search-results .pagination > .active > a {
+    background: var(--link);
+    color: var(--white);
+}
+.search-progress {
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(21, 34, 48, .48);
+    cursor: wait;
+}
+.search-progress-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 20px;
+    border-radius: 12px;
+    background: #293d50;
+    color: white;
+}
+.search-progress:not(.is-visible) { display: none; }
+@media (prefers-reduced-motion: reduce) { .search-progress .fa-spin { animation: none; } }

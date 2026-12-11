@@ -172,8 +172,12 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
   double _leftPanelWidthTablet = 250.0;
   double _leftPanelWidthDesktop = 350.0;
   double scrollBookSearchIndexs1 = -1;
-  String bgColor = '#ffffff';
+  static const String _defaultReadingBackground = '#ffffff';
+  String bgColor = _defaultReadingBackground;
   String fontColor = '#475859';
+
+  Color get _readingBackground => hexToColor(bgColor);
+  Color get _readingForeground => hexToColor(fontColor);
 
   @override
   void initState() {
@@ -208,8 +212,12 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
 
   Future<void> _loadColour() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final savedBgColor = prefs.getString('color_bg');
     setState(() {
-      bgColor = prefs.getString('color_bg') ?? '#ffffff';
+      bgColor = savedBgColor == null || savedBgColor == '#f5f5f5'
+          ? _defaultReadingBackground
+          : savedBgColor;
       fontColor = prefs.getString('color_font') ?? '#475859';
     });
   }
@@ -628,14 +636,10 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
   }
 
   Future<void> _setColour(int index) async {
-    String newBgColor = '#ffffff';
+    String newBgColor = _defaultReadingBackground;
     String newFontColor = '#475859';
-    if (index == 0) {
-      newBgColor = '#ffffff';
-      newFontColor = '#475859';
-    } else if (index == 1) {
+    if (index == 1) {
       newBgColor = '#f8f1e4';
-      newFontColor = '#475859';
     } else if (index == 2) {
       newBgColor = '#6b6b6e';
       newFontColor = '#ffffff';
@@ -681,7 +685,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                       horizontal: 20,
                     ),
                     color: index == 0
-                        ? HexColor('#ffffff')
+                        ? hexToColor(_defaultReadingBackground)
                         : index == 1
                         ? HexColor('#f8f1e4')
                         : index == 2
@@ -873,7 +877,16 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
     showDialog(
       context: context,
       builder: (BuildContext context) {
+        final textTheme = Theme.of(context).textTheme;
         return AlertDialog(
+          backgroundColor: _readingBackground,
+          surfaceTintColor: Colors.transparent,
+          titleTextStyle: textTheme.headlineSmall?.copyWith(
+            color: _readingForeground,
+          ),
+          contentTextStyle: textTheme.bodyMedium?.copyWith(
+            color: _readingForeground,
+          ),
           contentPadding: const EdgeInsets.all(5),
           title: const Text('สารบัญหัวข้อธรรม'),
           content: (numRecord == 0)
@@ -918,6 +931,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                 ),
           actions: [
             TextButton(
+              style: TextButton.styleFrom(foregroundColor: _readingForeground),
               onPressed: () {
                 Navigator.of(context).pop();
               },
@@ -992,25 +1006,44 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final foreground = _readingForeground;
+    final background = _readingBackground;
+    final sliderColor = foreground.withValues(alpha: 0.88);
     return Scaffold(
       appBar: buildAppBar(),
-      body: Stack(
-        children: [
-          ResponsiveLayoutClass(
-            mobileView: buildBodyMobile(),
-            tabletView: buildBodyTablet(),
-            desktopView: buildBody(),
+      body: Theme(
+        data: theme.copyWith(
+          scaffoldBackgroundColor: background,
+          textTheme: theme.textTheme.copyWith(
+            bodyMedium: theme.textTheme.bodyMedium?.copyWith(color: foreground),
+            titleMedium: theme.textTheme.titleMedium?.copyWith(
+              color: foreground,
+            ),
+            labelMedium: theme.textTheme.labelMedium?.copyWith(
+              color: foreground,
+            ),
           ),
-          // buildBody(),
-          // AnimatedDrawer(
-          //   isDrawerOpen: isDrawerOpen,
-          //   onToggleDrawer: toggleDrawer,
-          //   isWidth: 350,
-          //   pages: pageChanged.toString(),
-          // ),
-        ],
+          iconButtonTheme: IconButtonThemeData(
+            style: IconButton.styleFrom(foregroundColor: foreground),
+          ),
+          sliderTheme: theme.sliderTheme.copyWith(
+            activeTrackColor: sliderColor,
+            inactiveTrackColor: foreground.withValues(alpha: 0.67),
+            thumbColor: sliderColor,
+            overlayColor: foreground.withValues(alpha: 0.12),
+            valueIndicatorColor: foreground,
+            valueIndicatorTextStyle: theme.textTheme.labelLarge?.copyWith(
+              color: background,
+            ),
+          ),
+        ),
+        child: ResponsiveLayoutClass(
+          mobileView: buildBodyMobile(),
+          tabletView: buildBodyTablet(),
+          desktopView: buildBody(),
+        ),
       ),
-      //bottomNavigationBar: buildBottomAppBar(),
     );
   }
 
@@ -1210,7 +1243,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
   // buildBodyTablet() และ buildBody() (เดิมโค้ดซ้ำกันทั้งสองที่)
   // ลากที่แถบนี้ (ระหว่างที่ยังไม่ปล่อยเมาส์) เพื่อย่อ/ขยายความกว้างแผงสารบัญได้ด้วย
   Widget _buildPanelToggle({required bool isTablet}) {
-    final lineColor = adaptiveBorderColor(context).withValues(alpha: 0.25);
+    final lineColor = _readingForeground.withValues(alpha: 0.32);
     return MouseRegion(
       cursor: _showLeftPanel
           ? SystemMouseCursors.resizeColumn
@@ -1237,7 +1270,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
             : (_) => _saveLeftPanelWidth(isTablet),
         child: Container(
           width: 25,
-          color: adaptiveSurfaceColor(context),
+          color: _readingBackground,
           child: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1290,12 +1323,12 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
               ? Container(
                   alignment: Alignment.topCenter,
                   width: _leftPanelWidthTablet,
-                  color: hexToColor(bgColor),
+                  color: _readingBackground,
                   child: Text(txtShowEmpty),
                 )
               : Container(
                   width: _leftPanelWidthTablet,
-                  color: hexToColor(bgColor),
+                  color: _readingBackground,
                   child: ListView.builder(
                     controller: _scrollControllerListTitle,
                     itemCount: numRecord,
@@ -1346,12 +1379,12 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
               ? Container(
                   alignment: Alignment.topCenter,
                   width: _leftPanelWidthDesktop,
-                  color: hexToColor(bgColor),
+                  color: _readingBackground,
                   child: Text(txtShowEmpty),
                 )
               : Container(
                   width: _leftPanelWidthDesktop,
-                  color: hexToColor(bgColor),
+                  color: _readingBackground,
                   child: ListView.builder(
                     controller: _scrollControllerListTitle,
                     itemCount: numRecord,
@@ -1696,7 +1729,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
     // _highlightedTitleIndex (ตัวเดียวกับที่ใช้เลือกเป้าหมายเลื่อนจอ) ที่ผู้
     // เรียกส่งเข้ามาเป็น isScrollTarget แล้ว ไม่คำนวณซ้ำที่นี่ เพื่อไม่ให้สอง
     // จุดเพี้ยนไม่ตรงกันเหมือนที่เคยเกิดมาก่อน
-    final Color baseCardColor = hexToColor(bgColor);
+    final Color baseCardColor = _readingBackground;
     final Color cardColor = isScrollTarget
         ? Color.alphaBlend(
             TColors.buttonPrimary.withValues(alpha: 0.10),
@@ -1754,7 +1787,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                       terms: outputList,
                       textStyle: TextStyle(
                         fontSize: isMobile ? 18.0 : 16.0,
-                        color: HexColor(fontColor),
+                        color: _readingForeground,
                       ),
                     )
                   : SubstringHighlight(
@@ -1764,7 +1797,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                         fontSize: isMobile ? 18.0 : 16.0,
                         color: Colors.red,
                       ),
-                      textStyleHighlight: TextStyle(color: HexColor(fontColor)),
+                      textStyleHighlight: TextStyle(color: _readingForeground),
                     ),
               subtitle: Row(
                 children: [
@@ -1923,7 +1956,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
     // จะไหลมาอัปเดต UI ที่ watch ไว้ (buildAppBar/titleCardSub) ให้เองทันที
   }
 
-  Widget pageview(bool isMobile, bool isTable) {
+  Widget pageview(bool isMobile, bool isTablet) {
     return Expanded(
       child: Column(
         children: [
@@ -1932,7 +1965,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
             margin: const EdgeInsets.all(1.0),
             padding: const EdgeInsets.all(1.0),
             decoration: BoxDecoration(
-              color: hexToColor(bgColor),
+              color: _readingBackground,
               borderRadius: BorderRadius.circular(10.0),
             ),
             child: Row(
@@ -1943,7 +1976,6 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                           : IconButton(
                               tooltip: 'อ่านออกเสียง',
                               icon: const Icon(Icons.volume_up),
-                              color: TColors.secondary,
                               onPressed: () async {
                                 if (!await ensureOnlineSpeechConsent(context)) {
                                   return;
@@ -2315,8 +2347,8 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                           padding: const EdgeInsets.symmetric(horizontal: 6.0),
                           child: Text(
                             '${_playbackSpeed.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '')}x',
-                            style: const TextStyle(
-                              color: TColors.secondary,
+                            style: TextStyle(
+                              color: _readingForeground,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -2343,7 +2375,6 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                       );
                     }
                   },
-                  color: Colors.blue,
                 ),
                 const SizedBox(width: 5),
                 pageChanged == 0
@@ -2428,8 +2459,10 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
               margin: const EdgeInsets.all(1.0),
               padding: const EdgeInsets.all(1.0),
               decoration: BoxDecoration(
-                color: hexToColor(bgColor),
-                border: Border.all(color: Colors.blue, width: 1.0),
+                color: _readingBackground,
+                border: Border.all(
+                  color: _readingForeground.withValues(alpha: 0.42),
+                ),
                 borderRadius: BorderRadius.circular(10.0),
               ),
               // child: showPageView(bookid.toString()),
@@ -2457,7 +2490,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                             index.toString(),
                             tribookline,
                             isMobile,
-                            isTable,
+                            isTablet,
                           ),
                         );
                       },
@@ -2561,7 +2594,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
     );
   }
 
-  Widget showPage(String pageShow, int triLine, bool isMobile, bool isTable) {
+  Widget showPage(String pageShow, int triLine, bool isMobile, bool isTablet) {
     if (loadFirst) {
       _getLogEdit();
       loadFirst = false;
@@ -2647,7 +2680,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
               // as name suggests, optionally set the default text style
               defaultTextStyle: TextStyle(
                 letterSpacing: 0.4,
-                color: HexColor('#475859'), //Colors.grey[700],
+                color: _readingForeground,
                 decoration: TextDecoration.none,
                 fontFamily: "THSarabunNew",
                 fontSize: 28,
@@ -2705,7 +2738,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
 
           final TextStyle baseStyle = TextStyle(
             letterSpacing: 0.4,
-            color: HexColor(fontColor),
+            color: _readingForeground,
             fontFamily: "THSarabunNew",
             fontSize: _fontSize,
             // ให้ระยะห่างบรรทัดชิดเท่ากับฝั่งเว็บ (tri91_process_test.php ใช้
@@ -2996,13 +3029,18 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
               final double contentWidth = constraints.maxWidth > 700
                   ? 700
                   : constraints.maxWidth;
+              final double horizontalPadding = isTablet
+                  ? (contentWidth * 0.05).clamp(12.0, 28.0)
+                  : 12.0;
               return SingleChildScrollView(
                 controller: _scrollController,
                 child: Center(
                   child: SizedBox(
                     width: contentWidth,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: horizontalPadding,
+                      ),
                       child: SelectableText.rich(
                         TextSpan(children: pageSpans),
                         textAlign: isSmallScreen

@@ -16,7 +16,7 @@ stays the same either way).
 ## What's tracked here
 
 All the actual code/small assets: `*.php`, `.htaccess`, `contact_us.html`,
-`favicon.png`, `privacy/`, `img/`, `icons/`,
+`favicon.png`, `privacy/`, `img/`, `icons/`, `web_assets/` (website CSS, JavaScript, and search data),
 `สำรองเปลี่ยนรูปแบบการแสดง/` (an earlier manual backup of
 `tri91_process.php` the user had already made, carried over as-is), and
 **`tri91_legacy/include_file/`** (minus the 3 files below) — small PHP files

@@ -9,6 +9,7 @@ class ScrollControlButton extends StatelessWidget {
   final String buttonText;
   final bool isLeftButton;
   final Color color;
+  final bool iconOnly;
   const ScrollControlButton({
     super.key,
     required this.scrollController,
@@ -16,10 +17,33 @@ class ScrollControlButton extends StatelessWidget {
     required this.buttonText,
     required this.isLeftButton,
     required this.color,
+    this.iconOnly = false,
   });
+
+  void _scroll() {
+    final newOffset = isLeftButton
+        ? scrollController.offset - offset
+        : scrollController.offset + offset;
+    scrollController.animateTo(
+      newOffset,
+      duration: const Duration(milliseconds: 100),
+      curve: Curves.linear,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (iconOnly) {
+      return SizedBox(
+        width: 48,
+        child: IconButton(
+          tooltip: isLeftButton ? 'เลื่อนซ้าย' : 'เลื่อนขวา',
+          onPressed: _scroll,
+          icon: Icon(isLeftButton ? Icons.chevron_left : Icons.chevron_right),
+        ),
+      );
+    }
+
     return Container(
       alignment: Alignment.topLeft,
       child: ClipPath(
@@ -27,17 +51,7 @@ class ScrollControlButton extends StatelessWidget {
             ? LeftTriangleRectangleClipper()
             : RightTriangleRectangleClipper(),
         child: InkWell(
-          onTap: () {
-            final newOffset = isLeftButton
-                ? scrollController.offset - offset
-                : scrollController.offset + offset;
-
-            scrollController.animateTo(
-              newOffset,
-              duration: const Duration(milliseconds: 100),
-              curve: Curves.linear,
-            );
-          },
+          onTap: _scroll,
           child: Container(
             width: 60.0,
             height: 25.0,

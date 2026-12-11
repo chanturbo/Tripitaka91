@@ -138,20 +138,35 @@ Request(
             f"บรรทัดใหม่ (หลังแก้): {new_text}\n"
             f"คำที่แจ้งว่าผิด: {wrong_word}\n"
             f"คำที่แจ้งว่าถูก: {correct_word}\n"
-            f"พบคำว่า \"{correct_word}\" ในพจนานุกรมบาลี-ไทยหรือไม่: {dict_hint}\n"
+            f"พบคำว่า \"{correct_word}\" ในพจนานุกรมหรือไม่: {dict_hint}\n"
         )}],
     ),
 )
 ```
 
 `dict_hint` is a cheap optional enhancement: look `correct_word` up against
-`tripitaka91_dict` (the bundled Pali-Thai dictionary table already used by
-the app, see `db_helper.dart`) before building the prompt, and pass
-"พบ"/"ไม่พบ" as one more data point for the model — combining the
-dictionary-lookup idea from the earlier conversation with the LLM-judge
-idea, rather than treating them as two separate competing approaches. It
-doesn't gate anything by itself (an unrecognized word may still be a
-legitimate proper noun or compound), it's just evidence for the model.
+**both** dictionary tables before building the prompt, and pass the result
+as one more data point for the model:
+
+- `tripitaka91_dict` (`buddic_word`/`buddic_detail`/`buddic_opt`) — the
+  general Thai-Pali dictionary bundled with the app (`db_helper.dart`).
+- `tripitaka91_dictbt` (`buddic_bt_word`/`buddic_bt_detail`) — "พจนานุกรม
+  ฉบับประมวลศัพท์", a separate, more technical Buddhist-terminology glossary
+  (served via `showdictbtall.php`/`showdictbtsearch.php`; not bundled
+  offline today, but it's a production MySQL table `llm_review.py` can
+  query directly like any other table since it runs against the DB
+  connection, not through the app/API).
+
+Build `dict_hint` as e.g. `"พบในฉบับประมวลศัพท์"` /
+`"พบในพจนานุกรมทั่วไป"` / `"พบทั้งสองแหล่ง"` / `"ไม่พบในทั้งสองแหล่ง"` — a
+match in `tripitaka91_dictbt` specifically is stronger evidence (it's the
+more authoritative, technical-terms source), so naming which dictionary
+matched (not just "found: yes/no") gives the model a more useful signal.
+This doesn't gate anything by itself (an unrecognized word may still be a
+legitimate proper noun or compound), it's just evidence for the model —
+combining the dictionary-lookup idea from the earlier conversation with the
+LLM-judge idea, rather than treating them as two separate competing
+approaches.
 
 Use structured output (`output_config: {"format": {...}}`, a JSON schema)
 for the verdict so parsing never depends on free-text matching:

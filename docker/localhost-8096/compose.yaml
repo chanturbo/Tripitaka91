@@ -1,0 +1,40 @@
+name: tripitaka91-local-web
+
+services:
+  web:
+    image: craft_tripitaka91-web:latest
+    container_name: tri91_web_view
+    restart: unless-stopped
+    ports:
+      - "8096:80"
+    volumes:
+      - type: bind
+        source: ../../public_site
+        target: /var/www/html
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../../build/web
+        target: /var/www/flutter
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./apache-flutter.conf
+        target: /etc/apache2/sites-available/000-default.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${TRI91_LOCAL_DB_CONFIG:-C:/tmp/web_test4/secrets_test.php}
+        target: /var/www/tri91_config/secrets.php
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - craft_tripitaka91
+
+networks:
+  craft_tripitaka91:
+    name: craft_tripitaka91_default
+    external: true
