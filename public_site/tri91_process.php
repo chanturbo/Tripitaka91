@@ -251,8 +251,14 @@ function tri91PreserveIndentSpacing($text, $screen) {
                                                 . '</strong> คำที่น่าจะถูก: <strong>'
                                                 . tri91CorrectionEscape($report['tripitaka91_wordcorrect'])
                                                 . '</strong><br>แจ้งโดย: '
-                                                . tri91CorrectionEscape($namePrefix . $report['firstName'] . ' ' . $report['lastName'])
-                                                . '</div>';
+                                                . tri91CorrectionEscape($namePrefix . $report['firstName'] . ' ' . $report['lastName']);
+
+                                            $comment = trim((string) ($report['tripitaka91_wordcorrectcomment'] ?? ''));
+                                            if ($comment !== '') {
+                                                $reportHtml .= '<br><strong>หมายเหตุ:</strong> ' . nl2br(tri91CorrectionEscape($comment), false);
+                                            }
+
+                                            $reportHtml .= '</div>';
                                         }
 
                                         $comparison = tri91CorrectionComparison($result_correct, $row, $isFixed, $isInProgress);
