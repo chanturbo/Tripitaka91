@@ -37,8 +37,14 @@ HTML;
             </div>
             <?php if (!empty($showAppAndWebNav)): ?>
             <div class="site-nav-destination-links">
-                <a href="/">หน้าแอป</a>
-                <a href="/web">หน้าเว็บไซต์</a>
+                <a href="/">
+                    <i class="fa fa-exchange" aria-hidden="true"></i>
+                    <span>เปิดเว็บแอป</span>
+                </a>
+                <a href="/web">
+                    <i class="fa fa-home" aria-hidden="true"></i>
+                    <span>หน้าแรกเว็บไซต์</span>
+                </a>
             </div>
             <?php else: ?>
             <div class="collapse navbar-collapse" id="bs-navbar-collapse">

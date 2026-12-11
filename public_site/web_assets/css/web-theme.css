@@ -108,6 +108,7 @@ a:hover, a:focus { color: var(--ink); }
     display: inline-flex;
     min-height: 44px;
     align-items: center;
+    gap: 6px;
     padding: 8px 10px;
     border: 1px solid #607387;
     border-radius: 8px;
