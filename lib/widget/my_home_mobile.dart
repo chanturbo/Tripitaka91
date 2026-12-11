@@ -1,7 +1,5 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import 'package:tripitaka91/utils/connectivity/refresh_connectivity.dart';
-import 'package:tripitaka91/utils/theme/theme_provider.dart';
 import 'package:tripitaka91/widget/appbar/app_bar.dart';
 import 'package:tripitaka91/utils/constants/colors.dart';
 import 'package:tripitaka91/widget/auto_text/auto_text.dart';
@@ -53,56 +51,15 @@ class _MyHomeMobileState extends State<MyHomeMobile>
           online: widget.online,
         ),
         actions: [
+          if (kIsWeb) const AppBarWebsiteLink(showLabel: false),
           IconButton(
             icon: const Icon(Icons.person),
             color: Colors.white,
             tooltip: 'เข้าสู่ระบบ',
             onPressed: checkLoginStatus,
           ),
-          IconButton(
-            icon: Icon(
-              context.watch<ThemeProvider>().isGrayscale
-                  ? Icons.visibility_off
-                  : Icons.visibility,
-            ),
-            color: Colors.white,
-            tooltip: context.watch<ThemeProvider>().isGrayscale
-                ? 'ปิดโหมดขาว-ดำ'
-                : 'เปิดโหมดขาว-ดำ',
-            onPressed: () {
-              context.read<ThemeProvider>().toggleGrayscale();
-            },
-          ),
-          IconButton(
-            icon: Icon(
-              context.watch<ThemeProvider>().isDarkMode
-                  ? Icons.light_mode
-                  : Icons.dark_mode,
-            ),
-            color: Colors.white,
-            tooltip: context.watch<ThemeProvider>().isDarkMode
-                ? 'ปิดโหมดกลางคืน'
-                : 'เปิดโหมดกลางคืน',
-            onPressed: () {
-              context.read<ThemeProvider>().toggleDarkMode();
-            },
-          ),
-          IconButton(
-            icon: Icon(widget.online ? Icons.wifi : Icons.wifi_off),
-            color: widget.online ? TColors.success : TColors.error,
-            tooltip: widget.online ? 'ONLINE' : 'OFFLINE',
-            onPressed: () {
-              if (widget.online) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('กำลังเชื่อมต่ออินเทอร์เน็ต (ONLINE)'),
-                  ),
-                );
-              } else {
-                refreshConnectivityAndRebirthIfOnline(context);
-              }
-            },
-          ),
+          const AppBarDisplayOptions(),
+          AppBarConnectionIndicator(online: widget.online),
         ],
       ),
       body: Container(

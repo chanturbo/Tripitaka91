@@ -1,6 +1,16 @@
-    <?php $homeSection = empty($isHomePage) ? '/web' : ''; ?>
+    <?php
+    $homeSection = empty($isHomePage) ? '/web' : '';
+    if (!empty($isHomePage)) {
+        $appModeSwitch = <<<'HTML'
+<a class="site-nav-mode-switch" href="/" title="สลับเป็นโหมดเว็บแอป" aria-label="สลับเป็นโหมดเว็บแอป">
+    <i class="fa fa-exchange" aria-hidden="true"></i>
+    <span class="site-nav-mode-label">สลับเป็นโหมดเว็บแอป</span>
+</a>
+HTML;
+    }
+    ?>
     <a class="sr-only sr-only-focusable skip-link" href="#main-content">ข้ามไปยังเนื้อหา</a>
-    <nav class="navbar navbar-default site-nav<?php if (!empty($showAppAndWebNav)) echo ' site-nav-destinations'; ?>" aria-label="เมนูหลัก">
+    <nav class="navbar navbar-default site-nav<?php if (!empty($isHomePage)) echo ' site-nav-home'; ?><?php if (!empty($showAppAndWebNav)) echo ' site-nav-destinations'; ?>" aria-label="เมนูหลัก">
         <div class="container">
             <div class="navbar-header page-scroll">
                 <?php if (empty($showAppAndWebNav)): ?>
@@ -21,6 +31,9 @@
                     <?php endif; ?>
                     <img class="brand-logo" src="/img/web/tripitaka91-logo.png" alt="Tripitaka91" width="976" height="254">
                 </a>
+                <?php if (!empty($isHomePage)): ?>
+                <?= $appModeSwitch ?>
+                <?php endif; ?>
             </div>
             <?php if (!empty($showAppAndWebNav)): ?>
             <div class="site-nav-destination-links">
@@ -38,7 +51,10 @@
                     <li class="nav-group-start"><a href="<?php echo $homeSection; ?>#ebook">หนังสือแนะนำ</a></li>
                     <li><a href="<?php echo $homeSection; ?>#youtube">สื่อการศึกษา</a></li>
                     <li><a href="<?php echo $homeSection; ?>#about">เกี่ยวกับ</a></li>
-                    <li class="nav-group-start"><a href="/login.php"><i class="fa fa-user" aria-hidden="true"></i> เข้าสู่ระบบสมาชิก</a></li>
+                    <?php if (!empty($isHomePage)): ?>
+                    <li class="nav-group-start site-nav-mode-item"><?= $appModeSwitch ?></li>
+                    <?php endif; ?>
+                    <li class="nav-group-start<?php if (!empty($isHomePage)) echo ' site-nav-account'; ?>"><a href="/login.php"><i class="fa fa-user" aria-hidden="true"></i> เข้าสู่ระบบสมาชิก</a></li>
                 </ul>
             </div>
             <?php endif; ?>

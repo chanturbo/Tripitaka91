@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
+import 'package:tripitaka91/utils/connectivity/refresh_connectivity.dart';
 import 'package:tripitaka91/utils/constants/api_constants.dart';
 import 'package:tripitaka91/utils/constants/colors.dart';
 import 'package:tripitaka91/utils/constants/sizes.dart';
@@ -9,9 +11,136 @@ import 'package:tripitaka91/utils/models/users.dart';
 import 'package:tripitaka91/utils/providers/online_speech_provider.dart';
 import 'package:tripitaka91/utils/providers/user_provider.dart';
 import 'package:tripitaka91/utils/theme/theme_helpers.dart';
+import 'package:tripitaka91/utils/theme/theme_provider.dart';
 import 'package:tripitaka91/widget/auto_text/auto_text.dart';
 import 'package:tripitaka91/widget/common/dharma_wheel_icon.dart';
 import 'package:tripitaka91/widget/search/data_search_widget.dart';
+import 'package:url_launcher/link.dart';
+
+class AppBarWebsiteLink extends StatelessWidget {
+  const AppBarWebsiteLink({super.key, this.showLabel = true});
+
+  final bool showLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    const label = 'สลับเป็นโหมดหน้าเว็บ';
+    const icon = Icon(Icons.swap_horiz);
+
+    return Link(
+      uri: Uri.base.resolve('/web'),
+      builder: (context, followLink) => showLabel
+          ? TextButton.icon(
+              icon: icon,
+              label: const Text(label),
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
+              onPressed: followLink,
+            )
+          : IconButton(
+              icon: icon,
+              color: Colors.white,
+              tooltip: label,
+              onPressed: followLink,
+            ),
+    );
+  }
+}
+
+enum _DisplayOption { light, dark, grayscale }
+
+class AppBarDisplayOptions extends StatelessWidget {
+  const AppBarDisplayOptions({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.watch<ThemeProvider>();
+
+    if (!kIsWeb) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            icon: Icon(
+              theme.isGrayscale ? Icons.visibility_off : Icons.visibility,
+            ),
+            color: Colors.white,
+            tooltip: theme.isGrayscale ? 'ปิดโหมดขาว-ดำ' : 'เปิดโหมดขาว-ดำ',
+            onPressed: theme.toggleGrayscale,
+          ),
+          IconButton(
+            icon: Icon(theme.isDarkMode ? Icons.light_mode : Icons.dark_mode),
+            color: Colors.white,
+            tooltip: theme.isDarkMode ? 'ปิดโหมดกลางคืน' : 'เปิดโหมดกลางคืน',
+            onPressed: theme.toggleDarkMode,
+          ),
+        ],
+      );
+    }
+
+    return PopupMenuButton<_DisplayOption>(
+      tooltip: 'การแสดงผล',
+      icon: const Icon(Icons.contrast, color: Colors.white),
+      position: PopupMenuPosition.under,
+      itemBuilder: (context) => [
+        CheckedPopupMenuItem(
+          value: _DisplayOption.light,
+          checked: !theme.isDarkMode,
+          child: const Text('สว่าง'),
+        ),
+        CheckedPopupMenuItem(
+          value: _DisplayOption.dark,
+          checked: theme.isDarkMode,
+          child: const Text('มืด'),
+        ),
+        const PopupMenuDivider(),
+        CheckedPopupMenuItem(
+          value: _DisplayOption.grayscale,
+          checked: theme.isGrayscale,
+          child: const Text('ขาวดำ'),
+        ),
+      ],
+      onSelected: (option) {
+        if (option == _DisplayOption.grayscale) {
+          theme.toggleGrayscale();
+        } else if (theme.isDarkMode != (option == _DisplayOption.dark)) {
+          theme.toggleDarkMode();
+        }
+      },
+    );
+  }
+}
+
+class AppBarConnectionIndicator extends StatelessWidget {
+  const AppBarConnectionIndicator({super.key, required this.online});
+
+  final bool online;
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, tooltip) = switch ((kIsWeb, online)) {
+      (true, true) => (Icons.cloud_outlined, 'โหมดออนไลน์'),
+      (false, true) => (Icons.wifi, 'ONLINE'),
+      (_, false) => (Icons.wifi_off, 'OFFLINE'),
+    };
+
+    return IconButton(
+      icon: Icon(icon),
+      color: online ? TColors.success : TColors.error,
+      tooltip: tooltip,
+      onPressed: () {
+        if (online) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('กำลังเชื่อมต่ออินเทอร์เน็ต (ONLINE)'),
+            ),
+          );
+        } else {
+          refreshConnectivityAndRebirthIfOnline(context);
+        }
+      },
+    );
+  }
+}
 
 class AppBarCustom extends StatefulWidget {
   final bool isTablet;
