@@ -62,6 +62,7 @@ class _SearchShowPagesOnPageState extends State<SearchShowPagesOnPage> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
     audioPlayerManager.dispose();
     super.dispose();
   }
@@ -89,6 +90,7 @@ class _SearchShowPagesOnPageState extends State<SearchShowPagesOnPage> {
           (page - 1) * recordsPerPage,
           recordsPerPage,
         );
+        if (!mounted) return;
 
         setState(() {
           loadedRecords += newData.length;
@@ -97,6 +99,7 @@ class _SearchShowPagesOnPageState extends State<SearchShowPagesOnPage> {
           page++;
         });
       } catch (e) {
+        if (!mounted) return;
         // จัดการข้อผิดพลาดในกรณีเกิดข้อผิดพลาด
         // ignore: avoid_print
         print('Database Error: $e');
@@ -114,6 +117,7 @@ class _SearchShowPagesOnPageState extends State<SearchShowPagesOnPage> {
       });
 
       Users? users = await getUsersList();
+      if (!mounted) return;
       String tmpUser = 'guest';
       if (users != null) {
         tmpUser = users.username;
@@ -129,6 +133,7 @@ class _SearchShowPagesOnPageState extends State<SearchShowPagesOnPage> {
           'page': page.toString(),
         },
       );
+      if (!mounted) return;
 
       if (response.statusCode == 200) {
         var json = response.body;
@@ -143,7 +148,6 @@ class _SearchShowPagesOnPageState extends State<SearchShowPagesOnPage> {
             page++;
           });
         } else {
-          // ignore: use_build_context_synchronously
           _showSnackbar(context, '${jsonResponse['message']}');
           setState(() {
             loading = false;

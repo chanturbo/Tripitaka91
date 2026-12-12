@@ -10,6 +10,7 @@ import 'package:tripitaka91/utils/models/totalsearchtri.dart';
 import 'package:tripitaka91/utils/models/users.dart';
 import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
 import 'package:tripitaka91/widget/auto_text/auto_text.dart';
+import 'package:tripitaka91/widget/search/search_suggestions.dart';
 import 'package:tripitaka91/widget/search/search_tab_show.dart';
 
 class SearchPages extends StatefulWidget {
@@ -30,6 +31,149 @@ class SearchPages extends StatefulWidget {
 }
 
 class _SearchPagesState extends State<SearchPages> {
+  late String _keyword = widget.title;
+  late final _searchController = TextEditingController(text: _keyword);
+  final _searchFocus = FocusNode();
+  final _suggestionQuery = ValueNotifier<String?>(null);
+  int _searchRevision = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchFocus.addListener(_updateSuggestionsForFocus);
+  }
+
+  void _updateSuggestionsForFocus() {
+    final text = _searchController.text;
+    _suggestionQuery.value = _searchFocus.hasFocus
+        ? (text == _keyword ? '' : text)
+        : null;
+  }
+
+  void _setSearchText(String keyword) {
+    _searchController.value = TextEditingValue(
+      text: keyword,
+      selection: TextSelection.collapsed(offset: keyword.length),
+    );
+  }
+
+  void _editSearch(String keyword) {
+    _setSearchText(keyword);
+    _suggestionQuery.value = keyword;
+    _searchFocus.requestFocus();
+  }
+
+  void _submitSearch(String value) {
+    final keyword = value.trim();
+    if (keyword.isEmpty) return;
+
+    _setSearchText(keyword);
+    _suggestionQuery.value = null;
+    _searchFocus.unfocus();
+    setState(() {
+      _keyword = keyword;
+      _searchRevision++;
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchFocus.dispose();
+    _searchController.dispose();
+    _suggestionQuery.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        centerTitle: false,
+        title: TextField(
+          controller: _searchController,
+          focusNode: _searchFocus,
+          textInputAction: TextInputAction.search,
+          onChanged: (value) => _suggestionQuery.value = value,
+          onSubmitted: _submitSearch,
+          decoration: InputDecoration(
+            hintText: 'คำค้นหา',
+            isDense: true,
+            filled: true,
+            fillColor: theme.colorScheme.surface,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+            suffixIcon: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _searchController,
+              builder: (context, value, child) => IconButton(
+                tooltip: 'ล้างคำค้นหา',
+                icon: const Icon(Icons.clear),
+                onPressed: value.text.isEmpty ? null : () => _editSearch(''),
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'ค้นหา',
+            icon: const Icon(Icons.search),
+            color: theme.appBarTheme.iconTheme?.color,
+            onPressed: () => _submitSearch(_searchController.text),
+          ),
+        ],
+      ),
+      body: ValueListenableBuilder<String?>(
+        valueListenable: _suggestionQuery,
+        builder: (context, query, results) {
+          return IndexedStack(
+            index: query == null ? 0 : 1,
+            sizing: StackFit.expand,
+            children: [
+              TickerMode(enabled: query == null, child: results!),
+              if (query != null)
+                TextFieldTapRegion(
+                  child: SearchSuggestions(
+                    query: query.trim(),
+                    online: widget.online,
+                    isM: widget.isM,
+                    onSearch: _submitSearch,
+                    onEdit: _editSearch,
+                  ),
+                ),
+            ],
+          );
+        },
+        child: _SearchResults(
+          key: ValueKey(_searchRevision),
+          title: _keyword,
+          isM: widget.isM,
+          online: widget.online,
+          volumeHelper: widget.volumeHelper,
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchResults extends StatefulWidget {
+  const _SearchResults({
+    required super.key,
+    required this.title,
+    required this.isM,
+    required this.online,
+    required this.volumeHelper,
+  });
+
+  final String title;
+  final bool isM;
+  final bool online;
+  final bool volumeHelper;
+
+  @override
+  State<_SearchResults> createState() => _SearchResultsState();
+}
+
+class _SearchResultsState extends State<_SearchResults> {
+  late final Future<TotalTitleSearch?> _dictbtFuture = fetchDictbt();
   TotalTitleSearch? randTitle;
   TotalTitleSearch? randTitle1;
   TotalTitleSearch? randDict;
@@ -122,41 +266,67 @@ class _SearchPagesState extends State<SearchPages> {
   Future<void> loadSequentially() async {
     // Load each Future in sequence and update state after each completes
     randTitle1 = await fetchDataTitle();
+    if (!mounted) return;
     setState(() {});
     randTri1 = await fetchDataTri1(1, 4);
+    if (!mounted) return;
     setState(() {});
     randTri5 = await fetchDataTri1(5, 5);
+    if (!mounted) return;
     setState(() {});
     randTri6 = await fetchDataTri1(6, 7);
+    if (!mounted) return;
     setState(() {});
     randTri8 = await fetchDataTri1(8, 9);
+    if (!mounted) return;
     setState(() {});
     randTri10 = await fetchDataTri1(10, 10);
+    if (!mounted) return;
     setState(() {});
     randTri11 = await fetchDataTri2(11, 16);
+    if (!mounted) return;
     setState(() {});
     randTri17 = await fetchDataTri2(17, 23);
+    if (!mounted) return;
     setState(() {});
     randTri24 = await fetchDataTri2(24, 31);
+    if (!mounted) return;
     setState(() {});
     randTri32 = await fetchDataTri2(32, 38);
+    if (!mounted) return;
     setState(() {});
     randTri39 = await fetchDataTri2(39, 74);
+    if (!mounted) return;
     setState(() {});
     randTri75 = await fetchDataTri3(75, 76);
+    if (!mounted) return;
     setState(() {});
     randTri77 = await fetchDataTri3(77, 78);
+    if (!mounted) return;
     setState(() {});
     randTri79 = await fetchDataTri3(79, 79);
+    if (!mounted) return;
     setState(() {});
     randTri80 = await fetchDataTri3(80, 81);
+    if (!mounted) return;
     setState(() {});
     randTri82 = await fetchDataTri3(82, 84);
+    if (!mounted) return;
     setState(() {});
     randTri85 = await fetchDataTri3(85, 91);
+    if (!mounted) return;
     setState(() {});
     randDict1 = await fetchDict();
+    if (!mounted) return;
     setState(() {});
+  }
+
+  @override
+  void dispose() {
+    vinayaTotal.dispose();
+    suttantaTotal.dispose();
+    abhidhammaTotal.dispose();
+    super.dispose();
   }
 
   Widget titleByMode(String text, bool isM) {
@@ -182,6 +352,7 @@ class _SearchPagesState extends State<SearchPages> {
 
     /// ✅ บวกเข้าผลรวม (กันบวกซ้ำ)
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       totalCounter.value += total;
     });
 
@@ -450,306 +621,300 @@ class _SearchPagesState extends State<SearchPages> {
   @override
   Widget build(BuildContext context) {
     String wordSearch = widget.title;
-    return Scaffold(
-      appBar: AppBar(
-        title: ATextDiskplayLarge(text: 'ผลการค้นหาคำว่า \'$wordSearch\''),
-      ),
-      body: Center(
-        child: Padding(
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(2.5),
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border.all(color: Colors.blue, width: 1.0),
+            borderRadius: BorderRadius.circular(10.0),
+          ),
           padding: const EdgeInsets.all(2.5),
-          child: Container(
-            decoration: BoxDecoration(
-              border: Border.all(color: Colors.blue, width: 1.0),
-              borderRadius: BorderRadius.circular(10.0),
-            ),
-            padding: const EdgeInsets.all(2.5),
-            child: Column(
-              children: [
-                Expanded(
-                  child: ListView(
-                    children: [
-                      buildListTitle(randTitle1, 'หัวข้อธรรมสำคัญ', 0),
+          child: Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  children: [
+                    buildListTitle(randTitle1, 'หัวข้อธรรมสำคัญ', 0),
 
-                      const Divider(),
-                      ValueListenableBuilder<int>(
-                        valueListenable: vinayaTotal,
-                        builder: (context, total, _) {
-                          return ListTile(
-                            title: titleByMode(
-                              total == 0
-                                  ? '[ พระวินัยปิฎก พบจำนวน 0 รายการ ]'
-                                  : '[ พระวินัยปิฎก ]',
-                              widget.isM,
-                            ),
-                          );
+                    const Divider(),
+                    ValueListenableBuilder<int>(
+                      valueListenable: vinayaTotal,
+                      builder: (context, total, _) {
+                        return ListTile(
+                          title: titleByMode(
+                            total == 0
+                                ? '[ พระวินัยปิฎก พบจำนวน 0 รายการ ]'
+                                : '[ พระวินัยปิฎก ]',
+                            widget.isM,
+                          ),
+                        );
+                      },
+                    ),
+                    buildListTri(
+                      randTri1,
+                      'มหาวิภังค์',
+                      1,
+                      "เล่ม 1-4",
+                      vinayaTotal,
+                    ),
+                    buildListTri(
+                      randTri5,
+                      'ภิกขุนีวิภังค์',
+                      1,
+                      "เล่ม 5",
+                      vinayaTotal,
+                    ),
+                    buildListTri(
+                      randTri6,
+                      'มหาวรรค',
+                      1,
+                      "เล่ม 6-7",
+                      vinayaTotal,
+                    ),
+                    buildListTri(
+                      randTri8,
+                      'จุลวรรค',
+                      1,
+                      "เล่ม 8-9",
+                      vinayaTotal,
+                    ),
+                    buildListTri(
+                      randTri10,
+                      'ปริวาร',
+                      1,
+                      "เล่ม 10",
+                      vinayaTotal,
+                    ),
+
+                    const Divider(),
+                    ValueListenableBuilder<int>(
+                      valueListenable: suttantaTotal,
+                      builder: (context, total, _) {
+                        return ListTile(
+                          title: titleByMode(
+                            total == 0
+                                ? '[ พระสุตตันตปิฎก พบจำนวน 0 รายการ ]'
+                                : '[ พระสุตตันตปิฎก ]',
+                            widget.isM,
+                          ),
+                        );
+                      },
+                    ),
+                    buildListTri(
+                      randTri11,
+                      'ทีฆนิกาย',
+                      2,
+                      "เล่ม 11-16",
+                      suttantaTotal,
+                    ),
+                    buildListTri(
+                      randTri17,
+                      'มัชฌิมนิกาย',
+                      2,
+                      "เล่ม 17-23",
+                      suttantaTotal,
+                    ),
+                    buildListTri(
+                      randTri24,
+                      'สังยุตตนิกาย',
+                      2,
+                      "เล่ม 24-31",
+                      suttantaTotal,
+                    ),
+                    buildListTri(
+                      randTri32,
+                      'อังคุตตรนิกาย',
+                      2,
+                      "เล่ม 32-38",
+                      suttantaTotal,
+                    ),
+                    buildListTri(
+                      randTri39,
+                      'ขุททกนิกาย',
+                      2,
+                      "เล่ม 39-74",
+                      suttantaTotal,
+                    ),
+
+                    const Divider(),
+                    ValueListenableBuilder<int>(
+                      valueListenable: abhidhammaTotal,
+                      builder: (context, total, _) {
+                        return ListTile(
+                          title: titleByMode(
+                            total == 0
+                                ? '[ พระอภิธรรมปิฎก พบจำนวน 0 รายการ ]'
+                                : '[ พระอภิธรรมปิฎก ]',
+                            widget.isM,
+                          ),
+                        );
+                      },
+                    ),
+                    buildListTri(
+                      randTri75,
+                      'ธรรมสังคณี',
+                      3,
+                      "เล่ม 75-76",
+                      abhidhammaTotal,
+                    ),
+                    buildListTri(
+                      randTri77,
+                      'วิภังค์',
+                      3,
+                      "เล่ม 77-78",
+                      abhidhammaTotal,
+                    ),
+                    buildListTri(
+                      randTri79,
+                      'ธาตุกถา-บุคคลบัญญัติ',
+                      3,
+                      "เล่ม 79",
+                      abhidhammaTotal,
+                    ),
+                    buildListTri(
+                      randTri80,
+                      'กถาวัตถุ',
+                      3,
+                      "เล่ม 80-81",
+                      abhidhammaTotal,
+                    ),
+                    buildListTri(
+                      randTri82,
+                      'ยมก',
+                      3,
+                      "เล่ม 82-84",
+                      abhidhammaTotal,
+                    ),
+                    buildListTri(
+                      randTri85,
+                      'ปัฏฐาน',
+                      3,
+                      "เล่ม 85-91",
+                      abhidhammaTotal,
+                    ),
+                    const Divider(),
+                    buildListDict(randDict1, 'พจนานุกรม ฉบับประมวลศัพท์', 4),
+                    const Divider(),
+                    Container(
+                      padding: const EdgeInsets.all(5),
+                      alignment: Alignment.bottomLeft,
+                      child: FutureBuilder<TotalTitleSearch?>(
+                        future: _dictbtFuture,
+                        builder: (context, snapshot) {
+                          if (snapshot.connectionState ==
+                              ConnectionState.waiting) {
+                            // กำลังโหลดข้อมูล
+                            return const CircularProgressIndicator();
+                          } else if (snapshot.hasError) {
+                            // กรณีเกิดข้อผิดพลาด
+                            return Text('Error: ${snapshot.error}');
+                          } else {
+                            TotalTitleSearch? totalTitleSearch = snapshot.data;
+                            int total = totalTitleSearch!.totalRecords;
+                            if (total > 0) {
+                              return ListTile(
+                                leading: CircleAvatar(
+                                  backgroundColor: Colors.blue[900],
+                                  foregroundColor: Colors.white,
+                                  child: Text(total.toString()),
+                                ),
+                                title: widget.isM
+                                    ? ATextTitleMedium18(
+                                        text:
+                                            'พจนานุกรม ไทย-บาลี พบจำนวน $total รายการ',
+                                      )
+                                    : ATextTitleLarge(
+                                        text:
+                                            'พจนานุกรม ไทย-บาลี พบจำนวน $total รายการ',
+                                      ),
+                                onTap: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (context) => SearchTabShow(
+                                        title: wordSearch,
+                                        result: titleMenu,
+                                        resultDetail: listResultsDetail,
+                                        indexShow: 5,
+                                        isM: widget.isM,
+                                        online: widget.online,
+                                        volumeHelper: widget.volumeHelper,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              );
+                            } else {
+                              return ListTile(
+                                enabled: false,
+                                leading: CircleAvatar(
+                                  backgroundColor: Colors.grey,
+                                  foregroundColor: Colors.white,
+                                  child: Text(total.toString()),
+                                ),
+                                title: widget.isM
+                                    ? DefaultTextStyle.merge(
+                                        style: const TextStyle(
+                                          color: Colors.grey,
+                                        ),
+                                        child: ATextTitleMedium18(
+                                          text:
+                                              'พจนานุกรม ไทย-บาลี พบจำนวน $total รายการ',
+                                        ),
+                                      )
+                                    : ATextTitleLarge(
+                                        text:
+                                            'พจนานุกรม ไทย-บาลี พบจำนวน $total รายการ',
+                                        color: Colors.grey,
+                                      ),
+                              );
+                            }
+                          }
                         },
                       ),
-                      buildListTri(
-                        randTri1,
-                        'มหาวิภังค์',
-                        1,
-                        "เล่ม 1-4",
-                        vinayaTotal,
-                      ),
-                      buildListTri(
-                        randTri5,
-                        'ภิกขุนีวิภังค์',
-                        1,
-                        "เล่ม 5",
-                        vinayaTotal,
-                      ),
-                      buildListTri(
-                        randTri6,
-                        'มหาวรรค',
-                        1,
-                        "เล่ม 6-7",
-                        vinayaTotal,
-                      ),
-                      buildListTri(
-                        randTri8,
-                        'จุลวรรค',
-                        1,
-                        "เล่ม 8-9",
-                        vinayaTotal,
-                      ),
-                      buildListTri(
-                        randTri10,
-                        'ปริวาร',
-                        1,
-                        "เล่ม 10",
-                        vinayaTotal,
-                      ),
-
-                      const Divider(),
-                      ValueListenableBuilder<int>(
-                        valueListenable: suttantaTotal,
-                        builder: (context, total, _) {
-                          return ListTile(
-                            title: titleByMode(
-                              total == 0
-                                  ? '[ พระสุตตันตปิฎก พบจำนวน 0 รายการ ]'
-                                  : '[ พระสุตตันตปิฎก ]',
-                              widget.isM,
-                            ),
-                          );
-                        },
-                      ),
-                      buildListTri(
-                        randTri11,
-                        'ทีฆนิกาย',
-                        2,
-                        "เล่ม 11-16",
-                        suttantaTotal,
-                      ),
-                      buildListTri(
-                        randTri17,
-                        'มัชฌิมนิกาย',
-                        2,
-                        "เล่ม 17-23",
-                        suttantaTotal,
-                      ),
-                      buildListTri(
-                        randTri24,
-                        'สังยุตตนิกาย',
-                        2,
-                        "เล่ม 24-31",
-                        suttantaTotal,
-                      ),
-                      buildListTri(
-                        randTri32,
-                        'อังคุตตรนิกาย',
-                        2,
-                        "เล่ม 32-38",
-                        suttantaTotal,
-                      ),
-                      buildListTri(
-                        randTri39,
-                        'ขุททกนิกาย',
-                        2,
-                        "เล่ม 39-74",
-                        suttantaTotal,
-                      ),
-
-                      const Divider(),
-                      ValueListenableBuilder<int>(
-                        valueListenable: abhidhammaTotal,
-                        builder: (context, total, _) {
-                          return ListTile(
-                            title: titleByMode(
-                              total == 0
-                                  ? '[ พระอภิธรรมปิฎก พบจำนวน 0 รายการ ]'
-                                  : '[ พระอภิธรรมปิฎก ]',
-                              widget.isM,
-                            ),
-                          );
-                        },
-                      ),
-                      buildListTri(
-                        randTri75,
-                        'ธรรมสังคณี',
-                        3,
-                        "เล่ม 75-76",
-                        abhidhammaTotal,
-                      ),
-                      buildListTri(
-                        randTri77,
-                        'วิภังค์',
-                        3,
-                        "เล่ม 77-78",
-                        abhidhammaTotal,
-                      ),
-                      buildListTri(
-                        randTri79,
-                        'ธาตุกถา-บุคคลบัญญัติ',
-                        3,
-                        "เล่ม 79",
-                        abhidhammaTotal,
-                      ),
-                      buildListTri(
-                        randTri80,
-                        'กถาวัตถุ',
-                        3,
-                        "เล่ม 80-81",
-                        abhidhammaTotal,
-                      ),
-                      buildListTri(
-                        randTri82,
-                        'ยมก',
-                        3,
-                        "เล่ม 82-84",
-                        abhidhammaTotal,
-                      ),
-                      buildListTri(
-                        randTri85,
-                        'ปัฏฐาน',
-                        3,
-                        "เล่ม 85-91",
-                        abhidhammaTotal,
-                      ),
-                      const Divider(),
-                      buildListDict(randDict1, 'พจนานุกรม ฉบับประมวลศัพท์', 4),
-                      const Divider(),
+                    ),
+                    const Divider(),
+                    if (widget.online || widget.volumeHelper)
                       Container(
                         padding: const EdgeInsets.all(5),
                         alignment: Alignment.bottomLeft,
-                        child: FutureBuilder<TotalTitleSearch?>(
-                          future: fetchDictbt(),
-                          builder: (context, snapshot) {
-                            if (snapshot.connectionState ==
-                                ConnectionState.waiting) {
-                              // กำลังโหลดข้อมูล
-                              return const CircularProgressIndicator();
-                            } else if (snapshot.hasError) {
-                              // กรณีเกิดข้อผิดพลาด
-                              return Text('Error: ${snapshot.error}');
-                            } else {
-                              TotalTitleSearch? totalTitleSearch =
-                                  snapshot.data;
-                              int total = totalTitleSearch!.totalRecords;
-                              if (total > 0) {
-                                return ListTile(
-                                  leading: CircleAvatar(
-                                    backgroundColor: Colors.blue[900],
-                                    foregroundColor: Colors.white,
-                                    child: Text(total.toString()),
-                                  ),
-                                  title: widget.isM
-                                      ? ATextTitleMedium18(
-                                          text:
-                                              'พจนานุกรม ไทย-บาลี พบจำนวน $total รายการ',
-                                        )
-                                      : ATextTitleLarge(
-                                          text:
-                                              'พจนานุกรม ไทย-บาลี พบจำนวน $total รายการ',
-                                        ),
-                                  onTap: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (context) => SearchTabShow(
-                                          title: wordSearch,
-                                          result: titleMenu,
-                                          resultDetail: listResultsDetail,
-                                          indexShow: 5,
-                                          isM: widget.isM,
-                                          online: widget.online,
-                                          volumeHelper: widget.volumeHelper,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                );
-                              } else {
-                                return ListTile(
-                                  enabled: false,
-                                  leading: CircleAvatar(
-                                    backgroundColor: Colors.grey,
-                                    foregroundColor: Colors.white,
-                                    child: Text(total.toString()),
-                                  ),
-                                  title: widget.isM
-                                      ? DefaultTextStyle.merge(
-                                          style: const TextStyle(
-                                            color: Colors.grey,
-                                          ),
-                                          child: ATextTitleMedium18(
-                                            text:
-                                                'พจนานุกรม ไทย-บาลี พบจำนวน $total รายการ',
-                                          ),
-                                        )
-                                      : ATextTitleLarge(
-                                          text:
-                                              'พจนานุกรม ไทย-บาลี พบจำนวน $total รายการ',
-                                          color: Colors.grey,
-                                        ),
-                                );
-                              }
-                            }
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: Colors.blue[900],
+                            foregroundColor: Colors.white,
+                            child: const Text('1+'),
+                          ),
+                          title: widget.isM
+                              ? const ATextTitleMedium18(
+                                  text: 'ค้นหาจากคำใกล้เคียง จำนวน 1+ รายการ',
+                                )
+                              : const ATextTitleLarge(
+                                  text: 'ค้นหาจากคำใกล้เคียง จำนวน 1+ รายการ',
+                                ),
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => SearchTabShow(
+                                  title: wordSearch,
+                                  result: titleMenu,
+                                  resultDetail: listResultsDetail,
+                                  indexShow: 6,
+                                  isM: widget.isM,
+                                  online: widget.online,
+                                  volumeHelper: widget.volumeHelper,
+                                ),
+                              ),
+                            );
                           },
                         ),
                       ),
-                      const Divider(),
-                      if (widget.online || widget.volumeHelper)
-                        Container(
-                          padding: const EdgeInsets.all(5),
-                          alignment: Alignment.bottomLeft,
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: Colors.blue[900],
-                              foregroundColor: Colors.white,
-                              child: const Text('1+'),
-                            ),
-                            title: widget.isM
-                                ? const ATextTitleMedium18(
-                                    text: 'ค้นหาจากคำใกล้เคียง จำนวน 1+ รายการ',
-                                  )
-                                : const ATextTitleLarge(
-                                    text: 'ค้นหาจากคำใกล้เคียง จำนวน 1+ รายการ',
-                                  ),
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => SearchTabShow(
-                                    title: wordSearch,
-                                    result: titleMenu,
-                                    resultDetail: listResultsDetail,
-                                    indexShow: 6,
-                                    isM: widget.isM,
-                                    online: widget.online,
-                                    volumeHelper: widget.volumeHelper,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      if (widget.online || widget.volumeHelper) const Divider(),
-                    ],
-                  ),
+                    if (widget.online || widget.volumeHelper) const Divider(),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

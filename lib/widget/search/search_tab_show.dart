@@ -138,6 +138,9 @@ class MyTabPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     List<String> results = result;
+    final textTheme = Theme.of(context).textTheme;
+    final tabStyle = (isM ? textTheme.displayLarge : textTheme.displayMedium)
+        ?.copyWith(fontSize: isM ? 16 : 14);
     return DefaultTabController(
       initialIndex: indexShow,
       length: pages.length,
@@ -147,71 +150,19 @@ class MyTabPage extends StatelessWidget {
           bottom: TabBar(
             indicatorColor: TColors.secondary,
             isScrollable: true,
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white,
+            labelStyle: tabStyle,
+            unselectedLabelStyle: tabStyle,
             tabs: [
-              Tab(
-                child: isM
-                    ? ATextDiskplayLargeBlack(
-                        text: 'หัวข้อธรรมสำคัญ [ ${results[0]} ]',
-                      )
-                    : ATextDiskplaySmallBlack(
-                        text: 'หัวข้อธรรมสำคัญ [ ${results[0]} ]',
-                      ),
-              ),
-              Tab(
-                child: isM
-                    ? ATextDiskplayLargeBlack(
-                        text: 'พระวินัยปิฎก [ ${results[1]} ]',
-                      )
-                    : ATextDiskplaySmallBlack(
-                        text: 'พระวินัยปิฎก [ ${results[1]} ]',
-                      ),
-              ),
-              Tab(
-                child: isM
-                    ? ATextDiskplayLargeBlack(
-                        text: 'พระสุตันตปิฎก [ ${results[2]} ]',
-                      )
-                    : ATextDiskplaySmallBlack(
-                        text: 'พระสุตันตปิฎก [ ${results[2]} ]',
-                      ),
-              ),
-              Tab(
-                child: isM
-                    ? ATextDiskplayLargeBlack(
-                        text: 'พระอภิธรรมปิฎก [ ${results[3]} ]',
-                      )
-                    : ATextDiskplaySmallBlack(
-                        text: 'พระอภิธรรมปิฎก [ ${results[3]} ]',
-                      ),
-              ),
-              Tab(
-                child: isM
-                    ? ATextDiskplayLargeBlack(
-                        text: 'ประมวลศัพท์ [ ${results[4]} ]',
-                      )
-                    : ATextDiskplaySmallBlack(
-                        text: 'ประมวลศัพท์ [ ${results[4]} ]',
-                      ),
-              ),
-              Tab(
-                child: isM
-                    ? ATextDiskplayLargeBlack(
-                        text: 'พจนานุกรมไทย-บาลี [ ${results[5]} ]',
-                      )
-                    : ATextDiskplaySmallBlack(
-                        text: 'พจนานุกรมไทย-บาลี [ ${results[5]} ]',
-                      ),
-              ),
+              Tab(text: 'หัวข้อธรรมสำคัญ [ ${results[0]} ]'),
+              Tab(text: 'พระวินัยปิฎก [ ${results[1]} ]'),
+              Tab(text: 'พระสุตันตปิฎก [ ${results[2]} ]'),
+              Tab(text: 'พระอภิธรรมปิฎก [ ${results[3]} ]'),
+              Tab(text: 'ประมวลศัพท์ [ ${results[4]} ]'),
+              Tab(text: 'พจนานุกรมไทย-บาลี [ ${results[5]} ]'),
               if (online || volumeHelper)
-                Tab(
-                  child: isM
-                      ? const ATextDiskplayLargeBlack(
-                          text: 'ค้นหาจากคำใกล้เคียง [ 1+ ]',
-                        )
-                      : const ATextDiskplaySmallBlack(
-                          text: 'ค้นหาจากคำใกล้เคียง [ 1+ ]',
-                        ),
-                ),
+                const Tab(text: 'ค้นหาจากคำใกล้เคียง [ 1+ ]'),
             ],
           ),
         ),
