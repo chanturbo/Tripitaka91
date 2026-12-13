@@ -65,8 +65,10 @@ CHUNK_SIZE = 5000
 # Haiku 5.5 thinks by default even at low effort, and that thinking counts
 # toward max_tokens -- generous headroom here costs nothing extra (Batch API
 # bills actual tokens used, not the cap) but avoids truncation turning a
-# clean verdict into an unparseable one.
-MAX_TOKENS = 1024
+# clean verdict into an unparseable one. Measured: a whole-page-context retry
+# prompt pushed thinking alone to ~880 tokens, truncating the JSON at 1024 --
+# bumped with real headroom above that.
+MAX_TOKENS = 2048
 
 JUDGE_SYSTEM_PROMPT = """\
 คุณเป็นผู้ตรวจทานคำแก้ไขในพระไตรปิฎกและอรรถกถาแปล (ภาษาไทยปนคำบาลี)
@@ -268,7 +270,7 @@ def dict_hint_lookup(conn, words):
     return hints
 
 
-def build_prompt_text(cand, dict_hints):
+def build_prompt_text(cand, dict_hints, context_block=None):
     if cand["bucket"] == "auto_apply" and cand.get("pairs"):
         wrong = "; ".join(p[0] for p in cand["pairs"])
         correct = "; ".join(p[1] for p in cand["pairs"])
@@ -278,12 +280,67 @@ def build_prompt_text(cand, dict_hints):
         correct = "(ดูบรรทัดใหม่)"
         hint = "ไม่เกี่ยวข้อง (เป็นการแก้ทั้งบรรทัด)"
 
+    prefix = f"{context_block}\n\n" if context_block else ""
     return (
+        f"{prefix}"
         f"บรรทัดเดิม: {cand['old_text']}\n"
         f"บรรทัดใหม่ (หลังแก้): {cand['new_text']}\n"
         f"คำที่แจ้งว่าผิด: {wrong}\n"
         f"คำที่แจ้งว่าถูก: {correct}\n"
         f"พบคำที่แจ้งว่าถูกในพจนานุกรมหรือไม่: {hint}\n"
+    )
+
+
+def fetch_page_text(conn, page_keys, insert_batch=2000):
+    """page_keys: iterable of (book, page, page_sub). Returns
+    {page_key: [(line_no, book_detail), ...]} ordered by book_lines -- used to
+    give the judge the whole page as extra context on a retry (see
+    build_page_context_block)."""
+    page_keys = list(dict.fromkeys(page_keys))  # de-dup, keep order
+    result = defaultdict(list)
+    if not page_keys:
+        return result
+    with conn.cursor() as cur:
+        cur.execute("DROP TEMPORARY TABLE IF EXISTS le_bulk_pages")
+        cur.execute(
+            """CREATE TEMPORARY TABLE le_bulk_pages (
+                book_id INT NOT NULL,
+                book_pages INT NOT NULL,
+                book_pages_sub VARCHAR(5) NOT NULL DEFAULT '',
+                PRIMARY KEY (book_id, book_pages, book_pages_sub)
+            ) ENGINE=InnoDB"""
+        )
+        for i in range(0, len(page_keys), insert_batch):
+            chunk = page_keys[i : i + insert_batch]
+            placeholders = ",".join(["(%s,%s,%s)"] * len(chunk))
+            params = [v for k in chunk for v in k]
+            cur.execute(f"INSERT IGNORE INTO le_bulk_pages VALUES {placeholders}", params)
+        cur.execute(
+            """SELECT l.book_id, l.book_pages, l.book_pages_sub, l.book_lines, l.book_detail
+               FROM le_bulk_pages t
+               JOIN tripitaka91_91book_line l
+                 ON l.book_id = t.book_id AND l.book_pages = t.book_pages AND l.book_pages_sub = t.book_pages_sub
+               ORDER BY l.book_id, l.book_pages, l.book_pages_sub, l.book_lines"""
+        )
+        for row in cur.fetchall():
+            key = (row["book_id"], row["book_pages"], row["book_pages_sub"])
+            result[key].append((row["book_lines"], row["book_detail"] or ""))
+        cur.execute("DROP TEMPORARY TABLE le_bulk_pages")
+    return result
+
+
+def build_page_context_block(page_lines, target_line):
+    """page_lines: [(line_no, text), ...] for one page, from fetch_page_text.
+    Marks the line under review with >> so the judge can tell it apart from
+    the surrounding context it's allowed to read but not meant to re-judge."""
+    if not page_lines:
+        return None
+    marked = "\n".join(
+        f"{'>>' if ln == target_line else '  '} [บรรทัด {ln}] {text}" for ln, text in page_lines
+    )
+    return (
+        "ข้อความทั้งหน้า (เพื่อใช้เป็นบริบทประกอบการตัดสินใจเท่านั้น -- "
+        "บรรทัดที่ต้องตัดสินคือบรรทัดที่มีเครื่องหมาย >> กำกับ):\n" + marked
     )
 
 
@@ -306,6 +363,7 @@ def cmd_submit(args):
         tuple(item["key"]) for b in batches_state if not b["collected"] for item in b["items"]
     }
 
+    retry_uncertain_keys = set()
     if args.retry_reason:
         retry_keys = {
             k for k, row in verdict_rows.items() if row.get("reason") == args.retry_reason
@@ -313,6 +371,15 @@ def cmd_submit(args):
         retry_keys -= already_in_flight  # never double-submit something still mid-flight
         already_verdicted -= retry_keys
         print(f"--retry-reason: re-queuing {len(retry_keys)} previously-verdicted candidates for resubmission")
+
+    if args.retry_uncertain:
+        retry_uncertain_keys = {k for k, row in verdict_rows.items() if row.get("verdict") == "uncertain"}
+        retry_uncertain_keys -= already_in_flight
+        already_verdicted -= retry_uncertain_keys
+        print(
+            f"--retry-uncertain: re-queuing {len(retry_uncertain_keys)} previously-uncertain candidates "
+            "for resubmission with whole-page context"
+        )
 
     skip_keys = already_verdicted | already_in_flight
 
@@ -336,6 +403,18 @@ def cmd_submit(args):
         for p in c["pairs"]
     ]
     dict_hints = dict_hint_lookup(conn, correct_words)
+
+    page_text_by_key = {}
+    if retry_uncertain_keys:
+        page_keys_needed = [
+            (c["key"][0], c["key"][1], c["key"][2]) for c in pending if c["key"] in retry_uncertain_keys
+        ]
+        page_text_by_page = fetch_page_text(conn, page_keys_needed)
+        for c in pending:
+            if c["key"] in retry_uncertain_keys:
+                page_key = (c["key"][0], c["key"][1], c["key"][2])
+                page_text_by_key[c["key"]] = page_text_by_page.get(page_key, [])
+
     conn.close()
 
     client = anthropic_client()
@@ -347,6 +426,9 @@ def cmd_submit(args):
         for cand in chunk:
             custom_id = new_custom_id()
             items.append({"custom_id": custom_id, "bucket": cand["bucket"], "key": list(cand["key"])})
+            context_block = None
+            if cand["key"] in page_text_by_key:
+                context_block = build_page_context_block(page_text_by_key[cand["key"]], cand["key"][3])
             requests.append(
                 Request(
                     custom_id=custom_id,
@@ -355,7 +437,7 @@ def cmd_submit(args):
                         max_tokens=MAX_TOKENS,
                         output_config={"effort": "low"},
                         system=JUDGE_SYSTEM_PROMPT,
-                        messages=[{"role": "user", "content": build_prompt_text(cand, dict_hints)}],
+                        messages=[{"role": "user", "content": build_prompt_text(cand, dict_hints, context_block)}],
                     ),
                 )
             )
@@ -491,6 +573,13 @@ def main():
         default=None,
         help="Also resubmit candidates already verdicted with this exact reason string "
         "(e.g. 'could not parse LLM response as JSON', to retry after tightening the prompt)",
+    )
+    p_submit.add_argument(
+        "--retry-uncertain",
+        action="store_true",
+        help="Also resubmit every candidate currently verdicted 'uncertain', this time giving the "
+        "judge the whole page as extra context (not just the single line) -- for cases flagged as "
+        "too short / out of context to judge alone",
     )
 
     sub.add_parser("status", help="Poll submitted batches for processing status")

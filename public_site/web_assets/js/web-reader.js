@@ -21,13 +21,13 @@ $(function () {
         previousButton.hidden = lastPage === 0 || hasIntroduction;
         previousButton.textContent = firstPage === 1
             ? 'แสดงคำนำ'
-            : 'แสดงหน้าที่ ' + (firstPage - 1);
+            : 'แสดงเพิ่มเติม หน้าที่ ' + (firstPage - 1);
         bottomControls.hidden = lastPage === 0;
         nextButton.hidden = lastPage >= pageLimit;
 
         const nextPage = lastPage + 1;
         const endPage = Math.min(lastPage + batchSize, pageLimit);
-        nextButton.textContent = 'อ่านต่อ หน้า ' + (nextPage === endPage ? nextPage : nextPage + '–' + endPage);
+        nextButton.textContent = 'อ่านต่อ หน้าที่ ' + (nextPage === endPage ? nextPage : nextPage + '–' + endPage);
     }
 
     function announce(status, message, visible, isError = false) {
@@ -37,6 +37,13 @@ $(function () {
     }
 
     function jumpToReferencedLine() {
+        if (Number(line) > 0 && response.classList.contains('reader-flow')) {
+            const match = response.querySelector('.reading-block > .badge-warning1');
+            if (match) {
+                match.scrollIntoView({ block: 'center' });
+                return;
+            }
+        }
         const lineAnchor = Number(line) > 18 ? 'bottom' : Number(line) > 8 ? 'middle' : '';
         const urlAnchor = window.location.hash.slice(1);
         const anchor = ['middle', 'bottom'].includes(urlAnchor) ? urlAnchor : lineAnchor;
@@ -63,8 +70,6 @@ $(function () {
         const count = previous ? 1 : Math.min(batchSize, pageLimit - page + 1);
         let succeeded = false;
         let scrollPosition = null;
-        let oldFirstElement = null;
-        let oldOffset = 0;
 
         function showError() {
             announce(status, 'โหลดเนื้อหาไม่สำเร็จ กรุณาลองใหม่', true, true);
@@ -93,7 +98,7 @@ $(function () {
                 book_pageMax: pageLimit,
                 row_count: count,
                 keyword: keyword,
-                screen: window.innerWidth <= 650 ? 1 : 0,
+                screen: window.innerWidth <= 600 ? 1 : 0,
                 screen_width: window.innerWidth
             }
         }).done(function (html) {
@@ -105,20 +110,14 @@ $(function () {
             if (initial) {
                 response.innerHTML = html;
                 lastPage = page + count - 1;
+            } else if (previous) {
+                response.insertAdjacentHTML('afterbegin', html);
+                firstPage = page;
+                hasIntroduction = page === 0;
             } else {
                 scrollPosition = window.scrollY;
-                if (previous) {
-                    oldFirstElement = response.firstElementChild;
-                    if (oldFirstElement) {
-                        oldOffset = oldFirstElement.getBoundingClientRect().top + scrollPosition;
-                    }
-                    response.insertAdjacentHTML('afterbegin', html);
-                    firstPage = page;
-                    hasIntroduction = page === 0;
-                } else {
-                    response.insertAdjacentHTML('beforeend', html);
-                    lastPage = page + count - 1;
-                }
+                response.insertAdjacentHTML('beforeend', html);
+                lastPage = page + count - 1;
             }
             succeeded = true;
             announce(status, previous && page === 0 ? 'โหลดคำนำแล้ว' : 'โหลดเนื้อหาแล้ว', false);
@@ -130,10 +129,9 @@ $(function () {
 
             if (succeeded && initial) {
                 jumpToReferencedLine();
+            } else if (succeeded && previous) {
+                reader.scrollIntoView({ block: 'start' });
             } else if (scrollPosition !== null) {
-                if (oldFirstElement) {
-                    scrollPosition += oldFirstElement.getBoundingClientRect().top + window.scrollY - oldOffset;
-                }
                 window.scrollTo(window.scrollX, scrollPosition);
             }
         });
@@ -141,7 +139,10 @@ $(function () {
 
     if (pageLimit > 0) {
         lineButton.addEventListener('click', function () {
-            lineButton.setAttribute('aria-pressed', String(response.classList.toggle('reader-show-lines')));
+            const visible = response.classList.toggle('reader-show-lines');
+            lineButton.setAttribute('aria-pressed', String(visible));
+            lineButton.title = visible ? 'ซ่อนเลขบรรทัด' : 'แสดงเลขบรรทัด';
+            lineButton.setAttribute('aria-label', lineButton.title);
         });
         previousButton.addEventListener('click', () => loadPages('previous'));
         nextButton.addEventListener('click', () => loadPages('next'));

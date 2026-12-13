@@ -145,11 +145,33 @@
                             <div class="reader-before">
                                 <a class="btn reader-secondary-btn reader-page-nav reader-back" href="<?php echo $readerCatalogHref; ?>">
                                     <i class="fa fa-arrow-left" aria-hidden="true"></i>
-                                    <span>ดูสารบัญ เล่ม <?php echo $book_id; ?></span>
+                                    <span>สารบัญ เล่มที่ <?php echo $book_id; ?></span>
                                 </a>
-                                <button type="button" class="btn reader-secondary-btn reader-page-nav" id="more-data-back" aria-controls="response" hidden>แสดงหน้าที่</button>
+                                <button type="button" class="btn reader-secondary-btn reader-page-nav" id="more-data-back" aria-controls="response" hidden>แสดงเพิ่มเติม หน้าที่</button>
                                 <?php if ($book_pageMax > 0): ?>
-                                    <button type="button" class="btn reader-secondary-btn reader-line-toggle" id="hide_line" aria-controls="response" aria-pressed="false">แสดงเลขบรรทัด</button>
+                                    <div class="reader-tools">
+                                        <span id="reader-mode-label">รูปแบบการอ่าน</span>
+                                        <div class="reader-modes" role="radiogroup" aria-labelledby="reader-mode-label">
+                                            <label>
+                                                <input type="radio" name="reading-mode" value="flow" aria-controls="response">
+                                                <span>
+                                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 11h14a4 4 0 0 1 0 8h-5m3-3-3 3 3 3M3 17h4"/></svg>
+                                                    อ่านสบาย
+                                                </span>
+                                            </label>
+                                            <label>
+                                                <input type="radio" name="reading-mode" value="original" aria-controls="response">
+                                                <span>
+                                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg>
+                                                    ต้นฉบับ
+                                                </span>
+                                            </label>
+                                        </div>
+                                        <button type="button" class="btn reader-secondary-btn reader-line-toggle" id="hide_line" aria-controls="response" aria-pressed="false" aria-label="แสดงเลขบรรทัด" title="แสดงเลขบรรทัด">
+                                            <i class="fa fa-list-ol" aria-hidden="true"></i><span>เลขบรรทัด</span>
+                                        </button>
+                                    </div>
+                                    <script defer src="/web_assets/js/reading-mode.js?v=<?= filemtime(__DIR__ . '/web_assets/js/reading-mode.js') ?>"></script>
                                 <?php endif; ?>
                                 <span class="reader-status" id="reader-top-status" role="status"><?php echo $book_pageMax > 0 ? '' : 'ไม่พบข้อมูลเล่มนี้'; ?></span>
                                 <button type="button" class="btn reader-secondary-btn" id="reader-retry" hidden>ลองใหม่</button>

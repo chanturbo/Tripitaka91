@@ -14,6 +14,7 @@ $folderCreatorTmp = new FolderCreatorTmp();
 
 require_once 'user_info.php';
 require_once 'db_connect.php';
+require_once 'confirmed_pronunciations.php';
 
 $speech_api_key = $webconfig->getSpeechApiAzureKey();
 $region = 'southeastasia';
@@ -88,62 +89,9 @@ function thaiRelece($thaiText) {
 }
 
 // แทนที่คำอ่านที่ "ใช้งานจริง" แล้วทุกคำ (log_speak.speak_suscess = 1) ลงใน
-// ข้อความที่จะส่งเข้า TTS รอบนี้ — ใช้ได้กับทุกประเภทเนื้อหาเหมือนกันหมด
-// (บรรทัดพระไตรปิฎก, หัวข้อธรรม/สารบัญ, พจนานุกรม, ผลค้นหา) เพราะยึดจาก
-// "คำ" ที่ยืนยันแล้วโดยตรง ไม่ต้องพึ่งตารางเก็บตำแหน่ง (log_speak_result /
-// tripitaka91_91title.book_speak) ที่สร้างไว้ล่วงหน้าต่อหัวข้อ/บรรทัด — จุด
-// นั้นมีช่องโหว่ (ไม่ครอบคลุมหน้าย่อย, ไม่ครอบคลุมหัวข้อธรรม/พจนานุกรม) เพราะ
-// ต้องแม็ปตำแหน่งให้ถูกไว้ก่อนล่วงหน้า วิธีนี้เลี่ยงปัญหานั้นไปเลยด้วยการเช็ค
-// จากเนื้อความจริงที่จะอ่านโดยตรง — เป็นการแทนที่ข้อความชั่วคราวในหน่วยความจำ
-// เท่านั้น ไม่เขียนกลับฐานข้อมูล และ query ด้วย SELECT อย่างเดียว จึงไม่กระทบ
-// ข้อมูลพระไตรปิฎกที่เก็บไว้จริงแต่อย่างใด
-function applyConfirmedPronunciations($text) {
-    $rows = [];
-    try {
-        $db = new Database();
-        $conn = $db->getConnection();
-        $stmt = $conn->query('SELECT words, words_speak FROM log_speak WHERE speak_suscess = 1');
-        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    } catch (Exception $e) {
-        // อ่านคำอ่านไม่สำเร็จ (เช่น ต่อฐานข้อมูลไม่ได้) ใช้ข้อความเดิมแทน
-        // ไม่ควรทำให้การอ่านออกเสียงทั้งหมดล้มเหลวไปด้วย ถือว่าไม่มีคำยืนยัน
-        $rows = [];
-    }
-
-    if ($rows) {
-        // เรียงคำยาวไปสั้นก่อนแทนที่ — ถ้าคำสั้นเป็น substring ของคำยาวกว่า
-        // (เช่น "สัง" อยู่ใน "สังฆ") แทนคำสั้นก่อนจะไปกินพื้นที่ของคำยาว จน
-        // ไม่เหลือให้แทนที่คำยาวอีกต่อไป
-        usort($rows, function ($a, $b) {
-            return mb_strlen($b['words'], 'UTF-8') - mb_strlen($a['words'], 'UTF-8');
-        });
-    }
-
-    // ต้องแทนคำยืนยันในข้อความ "ดิบ" ก่อนที่ thaiRelece() จะได้แก้ไขมัน (เช่น
-    // ถ้ามีคนแจ้งแก้คำว่า "ก" ตัวเดียวคั่นด้วยเว้นวรรค ถ้า thaiRelece() ทำก่อน
-    // จะเติมสระ "ะ" ไปแล้ว ทำให้หาคำเดิมที่ยืนยันไว้ไม่เจอ) แต่ก็ต้องกันไม่ให้
-    // thaiRelece() ที่รันต่อจากนี้ไปแก้ไขคำอ่านที่ยืนยันแล้วซ้ำอีกที (เช่นถ้า
-    // คำอ่านที่ยืนยันเองก็เป็นพยัญชนะเดี่ยวคั่นด้วยเว้นวรรค) จึงสลับคำยืนยัน
-    // เป็น placeholder ที่ไม่มีอักษรไทยไว้ก่อน ให้ thaiRelece() ผ่านไปเฉย ๆ
-    // แล้วค่อยแทน placeholder กลับเป็นคำอ่านจริงหลัง thaiRelece() เสร็จแล้ว
-    $placeholders = [];
-    foreach ($rows as $i => $row) {
-        $wordOld = $row['words'];
-        $wordNew = $row['words_speak'];
-        if ($wordOld === '' || $wordOld === null || strpos($text, $wordOld) === false) {
-            continue;
-        }
-        $placeholder = "\x01{$i}\x02";
-        $text = str_replace($wordOld, $placeholder, $text);
-        $placeholders[$placeholder] = $wordNew;
-    }
-
-    $text = thaiRelece($text);
-
-    return $placeholders
-        ? str_replace(array_keys($placeholders), array_values($placeholders), $text)
-        : $text;
-}
+// ข้อความที่จะส่งเข้า TTS รอบนี้ — ฟังก์ชัน applyConfirmedPronunciations() อยู่ใน
+// confirmed_pronunciations.php (require_once ไว้ด้านบน) ใช้ร่วมกับ speech.php
+// เพื่อเลี่ยงโค้ดซ้ำ และมี cache (ไฟล์ + TTL) ลดภาระ query เมื่อข้อมูลโตขึ้น
 
   $text_to_convert = thaiToArabic($text_to_convert);
 

@@ -332,3 +332,5 @@ main > section .text-center { text-align: left; }
     .rand-actions-spacer { display: none; }
     .rand-badges { flex-basis: 100%; }
 }
+.hero-content .reading-mode { margin: 12px 0 0; font-weight: 500; }
+.hero-content .reading-mode select { margin-left: 6px; }

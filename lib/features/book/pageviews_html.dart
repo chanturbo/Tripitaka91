@@ -11,6 +11,9 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:simple_html_css/simple_html_css.dart';
 import 'package:substring_highlight/substring_highlight.dart';
+import 'package:tripitaka91/features/book/reader_page_text.dart';
+import 'package:tripitaka91/features/book/reader_paragraphs.dart';
+import 'package:tripitaka91/features/book/reader_toolbar.dart';
 import 'package:tripitaka91/utils/api_connect/remote_service.dart';
 import 'package:tripitaka91/utils/constants/api_constants.dart';
 import 'package:tripitaka91/utils/constants/colors.dart';
@@ -167,6 +170,24 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
   final dbHelper = DatabaseHelper();
   final volumeHelper = VolumeHelper();
   double _fontSize = 24;
+  final _flowPreferences = <ReaderScreen, bool>{};
+  bool _showLineNumbers = false;
+
+  ReaderScreen get _readerScreen =>
+      ReaderScreen.forWidth(MediaQuery.sizeOf(context).width);
+
+  bool get _flow {
+    final screen = _readerScreen;
+    return _flowPreferences[screen] ?? screen == ReaderScreen.mobile;
+  }
+
+  Future<void> _setReadingMode(bool flow) async {
+    final screen = _readerScreen;
+    setState(() => _flowPreferences[screen] = flow);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(screen.preferenceKey, flow);
+  }
+
   bool _showLeftPanel = true;
   // ความกว้างแผงสารบัญ ปรับได้โดยลากที่แถบปุ่ม toggle (ยังไม่ปล่อยเมาส์ก็ลาก
   // ย่อ/ขยายได้ทันที) แยกค่าจอแท็บเล็ต/จอกว้าง เพราะค่าเริ่มต้นต่างกัน
@@ -227,7 +248,12 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
 
   Future<void> _loadShowLeftPanel() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
     setState(() {
+      for (final screen in ReaderScreen.values) {
+        final saved = prefs.getBool(screen.preferenceKey);
+        if (saved != null) _flowPreferences[screen] ??= saved;
+      }
       _showLeftPanel = prefs.getBool('showLeftPanel') ?? true;
       _leftPanelWidthTablet =
           prefs.getDouble('leftPanelWidthTablet') ?? _leftPanelWidthTablet;
@@ -1258,13 +1284,17 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
             : (details) {
                 setState(() {
                   if (isTablet) {
-                    _leftPanelWidthTablet = (_leftPanelWidthTablet +
-                            details.delta.dx)
-                        .clamp(_minLeftPanelWidth, _maxLeftPanelWidth);
+                    _leftPanelWidthTablet =
+                        (_leftPanelWidthTablet + details.delta.dx).clamp(
+                          _minLeftPanelWidth,
+                          _maxLeftPanelWidth,
+                        );
                   } else {
-                    _leftPanelWidthDesktop = (_leftPanelWidthDesktop +
-                            details.delta.dx)
-                        .clamp(_minLeftPanelWidth, _maxLeftPanelWidth);
+                    _leftPanelWidthDesktop =
+                        (_leftPanelWidthDesktop + details.delta.dx).clamp(
+                          _minLeftPanelWidth,
+                          _maxLeftPanelWidth,
+                        );
                   }
                 });
               },
@@ -1686,48 +1716,6 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
     );
   }
 
-  /// เพิ่ม [text] ลงใน [target] เป็น TextSpan ปกติ ยกเว้นโทเค็นเชิงอรรถ ซึ่งจะถูก
-  /// แปลงเป็นตัวเลขอ้างอิงขนาดเล็กและยกขึ้นเหนือบรรทัดจริง (superscript) ด้วย
-  /// WidgetSpan โทเค็นที่รองรับมี 2 แบบ: `<sup>NNN</sup>` (แท็ก HTML ดิบที่ยังไม่ถูก
-  /// ล้างออกจากข้อมูลบางเล่ม) และ `supNNNsup` (เศษที่เหลือจากการล้างแท็กในเล่มอื่น)
-  void _appendTextWithFootnotes(
-    List<InlineSpan> target,
-    String text,
-    TextStyle style,
-  ) {
-    final supRegex = RegExp(
-      r'<sup>([๐-๙0-9]+)</sup>|sup([๐-๙0-9]+)sup',
-      caseSensitive: false,
-    );
-    int last = 0;
-    for (final m in supRegex.allMatches(text)) {
-      if (m.start > last) {
-        target.add(TextSpan(text: text.substring(last, m.start), style: style));
-      }
-      final number = m.group(1) ?? m.group(2);
-      target.add(
-        WidgetSpan(
-          alignment: PlaceholderAlignment.top,
-          child: Transform.translate(
-            offset: const Offset(0, -4),
-            child: Text(
-              '[$number]',
-              style: TextStyle(
-                fontSize: _fontSize * 0.6,
-                color: style.color,
-                fontFamily: style.fontFamily,
-              ),
-            ),
-          ),
-        ),
-      );
-      last = m.end;
-    }
-    if (last < text.length) {
-      target.add(TextSpan(text: text.substring(last), style: style));
-    }
-  }
-
   Widget titleCardSub(
     String triTitle,
     String bookBlue,
@@ -1997,8 +1985,14 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
               color: _readingBackground,
               borderRadius: BorderRadius.circular(10.0),
             ),
-            child: Row(
-              children: [
+            child: ReaderToolbar(
+              flow: _flow,
+              onModeChanged: _setReadingMode,
+              showLineNumbers: _showLineNumbers,
+              onToggleLines: pageChanged == 0
+                  ? null
+                  : () => setState(() => _showLineNumbers = !_showLineNumbers),
+              audio: [
                 widget.online || volumeHelper.showVolume
                     ? pageChanged == 0
                           ? const Text('')
@@ -2372,19 +2366,29 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                           PopupMenuItem(value: 1.75, child: Text('1.75x')),
                           PopupMenuItem(value: 2.0, child: Text('2.0x')),
                         ],
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 6.0),
-                          child: Text(
-                            '${_playbackSpeed.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '')}x',
-                            style: TextStyle(
-                              color: _readingForeground,
-                              fontWeight: FontWeight.bold,
+                        child: SizedBox(
+                          width: isMobile ? 52 : null,
+                          height: 44,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6.0,
+                              ),
+                              child: Text(
+                                '${_playbackSpeed.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '')}x',
+                                style: TextStyle(
+                                  color: _readingForeground,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       )
                     : const Text(''),
-                const Expanded(child: Text('')),
+              ],
+              actions: [
                 IconButton(
                   icon: const Icon(Icons.visibility),
                   tooltip: 'เปลี่ยนสีพื้น',
@@ -2405,80 +2409,53 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                     }
                   },
                 ),
-                const SizedBox(width: 5),
-                pageChanged == 0
-                    ? const Text('')
-                    : isMobile
-                    ? Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton(
-                          style: ButtonStyle(
-                            backgroundColor: WidgetStateProperty.all<Color>(
-                              Colors.blue,
-                            ),
-                          ),
-                          child: const ATextDiskplaySmall(
-                            text: 'สารบัญหัวข้อธรรม',
-                          ),
-                          onPressed: () {
-                            _showDialogTitle(context, true);
-                            _scrollToSelectedIndex1();
-                          },
-                        ),
-                      )
-                    : const Text(''),
-                pageChanged == 0
-                    ? const Text('')
-                    : Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton(
-                          style: ButtonStyle(
-                            backgroundColor: WidgetStateProperty.all<Color>(
-                              Colors.blue,
-                            ),
-                          ),
-                          child: const ATextDiskplaySmall(text: 'พจนานุกรม'),
-                          onPressed: () async {
-                            if (bookTri91.isNotEmpty) {
-                              // print(
-                              //     'bookPageds ${bookTri91[0].bookPages} pageChanged : $pageChanged');
-                              if (bookTri91[0].bookPages != pageChanged) {
-                                // LoadingDialog.hide(context);
-                                _showSnackbar(
-                                  context,
-                                  'กรุณากดปุ่มพจนานุกรมอีกครั้ง',
-                                );
-                                setState(() {});
-                                return;
-                              }
+                if (pageChanged != 0 && isMobile)
+                  IconButton(
+                    icon: const Icon(Icons.toc_rounded),
+                    tooltip: 'สารบัญหัวข้อธรรม',
+                    onPressed: () {
+                      _showDialogTitle(context, true);
+                      _scrollToSelectedIndex1();
+                    },
+                  ),
+                if (pageChanged != 0)
+                  ReaderDictionaryButton(
+                    compact: isMobile,
+                    onPressed: () async {
+                      if (bookTri91.isNotEmpty) {
+                        // print(
+                        //     'bookPageds ${bookTri91[0].bookPages} pageChanged : $pageChanged');
+                        if (bookTri91[0].bookPages != pageChanged) {
+                          // LoadingDialog.hide(context);
+                          _showSnackbar(
+                            context,
+                            'กรุณากดปุ่มพจนานุกรมอีกครั้ง',
+                          );
+                          setState(() {});
+                          return;
+                        }
 
-                              String dictTmp = '';
-                              for (var book in bookTri91) {
-                                dictTmp += '${book.bookDict!},';
-                              }
+                        String dictTmp = '';
+                        for (var book in bookTri91) {
+                          dictTmp += '${book.bookDict!},';
+                        }
 
-                              if (dictTmp.isNotEmpty) {
-                                dictTmp = dictTmp.substring(
-                                  0,
-                                  dictTmp.length - 1,
-                                );
-                                uniqueItems = removeDuplicatesAndDash(dictTmp);
-                                uniqueItems.sort(
-                                  (a, b) => a.length.compareTo(b.length),
-                                );
+                        if (dictTmp.isNotEmpty) {
+                          dictTmp = dictTmp.substring(0, dictTmp.length - 1);
+                          uniqueItems = removeDuplicatesAndDash(dictTmp);
+                          uniqueItems.sort(
+                            (a, b) => a.length.compareTo(b.length),
+                          );
 
-                                String result = uniqueItems.join(',');
+                          String result = uniqueItems.join(',');
 
-                                _showDialogDict(context, result, isMobile);
-                              } else {
-                                _showSnackbar(context, 'ไม่พบข้อมูลคำศัพท์');
-                              }
-
-                              // toggleDrawer();
-                            }
-                          },
-                        ),
-                      ),
+                          _showDialogDict(context, result, isMobile);
+                        } else {
+                          _showSnackbar(context, 'ไม่พบข้อมูลคำศัพท์');
+                        }
+                      }
+                    },
+                  ),
               ],
             ),
           ),
@@ -2629,8 +2606,9 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
       loadFirst = false;
     }
 
-    return FutureBuilder<List<BookTri91>?>(
-      future: widget.online
+    return ReaderPageLoader<List<BookTri91>?>(
+      key: ValueKey((widget.triBookid, pageShow, widget.online)),
+      load: () => widget.online
           ? RemoteServiceBookTri91().getBookTri91(
               widget.triBookid.toString(),
               pageShow,
@@ -2647,6 +2625,42 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
         } else if (!snapshot.hasData || snapshot.data!.isEmpty) {
           if (int.parse(pageShow) == 0) {
             List<dynamic> bookList = json.decode(jsonBookString);
+            if (_flow) {
+              final intro = ReaderParagraphs();
+              final style = TextStyle(
+                fontFamily: 'THSarabunNew',
+                fontSize: _fontSize,
+                color: _readingForeground,
+                height: 1.45,
+              );
+              for (final row in bookList) {
+                final raw = row['book_detail'].toString();
+                final heading =
+                    _isHeaderTaggedLine(raw) || ReaderParagraphs.isHeading(raw);
+                final line = raw == 'LineNull'
+                    ? ''
+                    : raw.replaceAll(RegExp(r'<[^>]*>'), '');
+                intro.add(line, [
+                  if (line.trim().isNotEmpty)
+                    TextSpan(
+                      text: line.trim().replaceAll(RegExp(r' +'), ' '),
+                      style: heading
+                          ? const TextStyle(fontWeight: FontWeight.bold)
+                          : null,
+                    ),
+                ], heading: heading);
+              }
+              return SingleChildScrollView(
+                controller: _scrollController,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 700),
+                    child: intro.build(style),
+                  ),
+                ),
+              );
+            }
             String htmlContent, snapText;
             htmlContent = """
 <body>
@@ -2773,7 +2787,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
             // ให้ระยะห่างบรรทัดชิดเท่ากับฝั่งเว็บ (tri91_process_test.php ใช้
             // line-height:1.35) เพราะค่า default (ไม่กำหนด height) ของฟอนต์นี้ใน
             // Flutter ห่างกว่าที่เบราว์เซอร์แสดงผลด้วยฟอนต์เดียวกันค่อนข้างมาก
-            height: 1.35,
+            height: _flow ? 1.45 : 1.35,
           );
 
           for (final r in _lineRecognizers) {
@@ -2782,11 +2796,12 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
           _lineRecognizers.clear();
 
           final List<InlineSpan> pageSpans = [];
+          final paragraphs = ReaderParagraphs();
 
           // จอเล็ก (มือถือ) เท่านั้นที่ย่อช่องว่างซ้ำให้แคบลง จอใหญ่ (แท็บเล็ต/
           // เดสก์ท็อป) แสดงช่องว่างตามต้นฉบับเหมือนเดิม เพราะไม่ต้องตัดขึ้น
           // บรรทัดใหม่บ่อยอยู่แล้ว
-          final bool isSmallScreen = MediaQuery.of(context).size.width < 600;
+          final bool isSmallScreen = isMobile;
 
           if (triPage != 0) {
             // ขยับหัวข้อไปทางขวาเพิ่มตามหมวด ตามที่ผู้ใช้ขอ เพราะหัวข้อบางหมวด
@@ -2807,7 +2822,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
             // ใช้ WidgetSpan ความกว้างคงที่แทนการเคาะช่องว่างซ้ำ เพราะฟอนต์ตัวนี้
             // เป็น proportional font ความกว้างของอักขระเว้นวรรคไม่คงที่ตาม
             // fontSize/text scale ของอุปกรณ์ ทำให้การเยื้องคลาดเคลื่อนได้
-            if (headerIndent > 0) {
+            if (!_flow && headerIndent > 0) {
               pageSpans.add(
                 WidgetSpan(
                   child: SizedBox(width: headerIndent * _fontSize * 0.25),
@@ -2816,10 +2831,16 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
             }
             pageSpans.add(
               TextSpan(
-                text: ' $title หน้าที่ $page\n',
+                text: _flow
+                    ? '$title หน้าที่ $page'
+                    : ' $title หน้าที่ $page\n',
                 style: baseStyle.copyWith(fontWeight: FontWeight.w800),
               ),
             );
+            if (_flow) {
+              paragraphs.add(title, pageSpans, heading: true);
+              pageSpans.clear();
+            }
           }
 
           for (int i = 0; i < snapshot.data!.length; i++) {
@@ -2864,12 +2885,15 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
             // เกินไปเมื่อแสดงด้วยฟอนต์สัดส่วนบนจอแคบ ย่อให้เหลือ 2 ตัวเสมอ
             // (ยังเว้นกว้างกว่าช่องว่างปกติ พอสังเกตเห็นย่อหน้า/จุดคั่นได้)
             // จอใหญ่ไม่ต้องย่อ เพราะแสดงผลปกติดีอยู่แล้ว
-            if (isSmallScreen) {
+            final sourceLine = snapText;
+            if (_flow) {
+              snapText = snapText.trim().replaceAll(RegExp(r' +'), ' ');
+            } else if (isSmallScreen) {
               snapText = snapText.replaceAll(RegExp(r' {2,}'), '  ');
             }
 
             // หมายเหตุ: โทเค็นเชิงอรรถ supNNNsup ยังคงอยู่ใน snapText เพื่อให้
-            // _appendTextWithFootnotes ด้านล่างแปลงเป็นตัวเลขยกขึ้นจริงทีหลัง
+            // appendReaderText ด้านล่างแปลงเป็นตัวเลขยกขึ้นจริงทีหลัง
 
             final bool isTriLineMatch =
                 snapshot.data?[i].bookLines == (triLine) &&
@@ -2900,7 +2924,10 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
             }
 
             TextStyle lineStyle = baseStyle;
-            if (headerLine) {
+            if (_flow &&
+                (headerLine || ReaderParagraphs.isHeading(sourceLine))) {
+              lineStyle = lineStyle.copyWith(fontWeight: FontWeight.bold);
+            } else if (headerLine) {
               lineStyle = lineStyle.copyWith(fontWeight: FontWeight.w500);
             }
             if (applyCurrentLineBg) {
@@ -3018,38 +3045,47 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
               );
             }
 
-            // ไฮไลต์คำค้นหาในเนื้อหา (เชิงอรรถในแต่ละช่วงจะถูกแปลงเป็นตัวเลขยกขึ้นจริง)
-            if (highlightColor != null && snapText.isNotEmpty) {
-              final pattern = findWord.map(RegExp.escape).join('|');
-              final wordRegex = RegExp(pattern);
-              int last = 0;
-              for (final m in wordRegex.allMatches(snapText)) {
-                if (m.start > last) {
-                  _appendTextWithFootnotes(
-                    pageSpans,
-                    snapText.substring(last, m.start),
-                    lineStyle,
-                  );
-                }
-                _appendTextWithFootnotes(
-                  pageSpans,
-                  snapText.substring(m.start, m.end),
-                  lineStyle.copyWith(color: highlightColor),
-                );
-                last = m.end;
-              }
-              if (last < snapText.length) {
-                _appendTextWithFootnotes(
-                  pageSpans,
-                  snapText.substring(last),
-                  lineStyle,
-                );
-              }
-            } else {
-              _appendTextWithFootnotes(pageSpans, snapText, lineStyle);
+            if (_showLineNumbers && snapText.isNotEmpty) {
+              pageSpans.add(
+                TextSpan(
+                  text: '${bookTri91[i].bookLines} ',
+                  style: baseStyle.copyWith(
+                    fontSize: _fontSize * .65,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              );
             }
+            final search = highlightColor == null
+                ? null
+                : RegExp(findWord.map(RegExp.escape).join('|'));
+            if (_flow) {
+              final number = ReaderParagraphs.number.stringMatch(snapText);
+              if (number != null) {
+                appendReaderText(
+                  pageSpans,
+                  number,
+                  lineStyle.copyWith(fontWeight: FontWeight.bold),
+                  search,
+                  highlightColor,
+                );
+                snapText = snapText.substring(number.length);
+              }
+            }
+            appendReaderText(
+              pageSpans,
+              snapText,
+              lineStyle,
+              search,
+              highlightColor,
+            );
 
-            pageSpans.add(TextSpan(text: '\n', style: lineStyle));
+            if (_flow) {
+              paragraphs.add(sourceLine, pageSpans, heading: headerLine);
+              pageSpans.clear();
+            } else {
+              pageSpans.add(TextSpan(text: '\n', style: lineStyle));
+            }
           }
 
           if (chkTimer) {
@@ -3061,13 +3097,13 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
           }
           return LayoutBuilder(
             builder: (context, constraints) {
-              // บังคับความกว้างให้เท่ากับพื้นที่จอจริงเสมอ กัน WidgetSpan
-              // (เชิงอรรถที่ยกขึ้น) ทำให้ Flutter คำนวณความกว้างเนื้อหาแบบ
-              // ไม่มีขอบเขตแล้วข้อความยาวล้นขอบจอแทนที่จะตัดขึ้นบรรทัดใหม่
+              // จำกัดความกว้างเพื่อให้บรรทัดยาวและเชิงอรรถตัดตามพื้นที่อ่าน
               final double contentWidth = constraints.maxWidth > 700
                   ? 700
                   : constraints.maxWidth;
-              final double horizontalPadding = isTablet
+              final double horizontalPadding = _flow
+                  ? 16
+                  : isTablet
                   ? (contentWidth * 0.05).clamp(12.0, 28.0)
                   : 12.0;
               return SingleChildScrollView(
@@ -3079,12 +3115,12 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                       padding: EdgeInsets.symmetric(
                         horizontal: horizontalPadding,
                       ),
-                      child: SelectableText.rich(
-                        TextSpan(children: pageSpans),
-                        textAlign: isSmallScreen
-                            ? TextAlign.center
-                            : TextAlign.left,
-                      ),
+                      child: _flow
+                          ? paragraphs.build(baseStyle)
+                          : ReaderPageText(
+                              spans: pageSpans,
+                              isSmallScreen: isSmallScreen,
+                            ),
                     ),
                   ),
                 ),

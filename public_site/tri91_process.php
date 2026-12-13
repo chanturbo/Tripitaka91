@@ -81,17 +81,40 @@ function tri91CorrectionComparison(array $reports, array $bookRow, bool $isFixed
 
 // ต้นฉบับเว้นวรรคคั่นคำ/ย่อหน้าด้วยช่องว่างหลายตัว (3-8 ตัว) แต่ HTML จะยุบช่องว่าง
 // ติดกันเหลือตัวเดียวเสมอ (ต่างจาก Flutter Text ที่ไม่ยุบ) ทำให้ระยะย่อหน้าบนเว็บ
-// หายไปเมื่อเทียบกับแอป จึงแปลงช่องว่างในแต่ละ "ชุดที่ติดกันตั้งแต่ 2 ตัวขึ้นไป"
-// เป็น &nbsp; เพื่อให้เบราว์เซอร์คงความกว้างไว้ (ช่องว่างเดี่ยวระหว่างคำปล่อยไว้ตามเดิม
-// เพื่อให้ยังตัดขึ้นบรรทัดใหม่ตรงนั้นได้ตามปกติ) จอแคบ (มือถือ, screen=1) ย่อเหลือ 2 ตัว
-// เสมอ เหมือน isSmallScreen ในแอป จอกว้างคงจำนวนเดิมไว้ทั้งหมด
+// จึงเก็บไว้ใน span เพื่อให้ CSS ยุบช่องว่างได้เฉพาะโหมดอ่านสบาย
 function tri91PreserveIndentSpacing($text, $screen) {
     return preg_replace_callback('/ {2,}/', function ($m) use ($screen) {
         $len = ($screen == 1) ? 2 : strlen($m[0]);
-        return str_repeat('&nbsp;', $len);
+        return '<span class="source-space">' . str_repeat(' ', $len) . '</span>';
     }, (string) $text);
 }
-// --- จบส่วนที่พอร์ตมาจากแอป
+// Keep these paragraph boundaries in sync with ReaderParagraphs in Flutter.
+function tri91ParagraphStart($raw, &$previous) {
+    $line = tri91CleanLegacyTags($raw);
+    $text = trim($line);
+    $indent = strlen($line) - strlen(ltrim($line));
+    if ($text === '' || $text === 'LineNull') {
+        $kind = 'blank';
+    } elseif (tri91IsHeaderTaggedLine($raw) || $indent >= 22 || preg_match('/^(?:คำนำ$|จบ(?:\s|$))/u', $text)) {
+        $kind = 'heading';
+    } elseif (preg_match('/^[๐-๙0-9]+[.)]\s/u', $text)) {
+        $kind = 'list';
+    } elseif (preg_match('/^\[[๐-๙0-9]+\]/u', $text)) {
+        $kind = 'numbered';
+    } elseif ($indent >= 12 || preg_match('/\S {6,}\S/u', $text)) {
+        $kind = 'verse';
+    } else {
+        $kind = 'prose';
+    }
+    $join = $kind === 'prose' && $previous !== null
+        && in_array($previous[0], ['prose', 'numbered', 'list'], true)
+        && $indent < $previous[1] + 3
+        && !($indent >= 8 && $indent <= 10 && $indent === $previous[1]);
+    $prefix = $join ? ($previous[2] ? '' : ' ') : (($previous === null ? '' : '</span>')
+        . '<span class="reading-block reading-' . $kind . '">');
+    $previous = [$kind, $indent, substr($text, -1) === '-'];
+    return $prefix;
+}
 
 			include('workspace/db_connect.php');
 			$database = new Database();
@@ -138,25 +161,28 @@ function tri91PreserveIndentSpacing($text, $screen) {
 				$stmt->bindValue(':book_pages', 1, PDO::PARAM_INT);
 				$stmt->execute();
 
-				// วนลูปแสดงข้อมูลแต่ละแถวจากคำสั่ง SQL
+                $previous = null;
+                echo '<div class="reader-intro">';
 				while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                    echo tri91ParagraphStart($row['book_detail'], $previous);
 				    if ($screen == 1){
 					$intro_div_style = "color:#475859;font-size:{$detail_font_size}px;line-height:1.35;text-align:center;";
 				    }else{
 					$intro_div_style = "color:#475859;font-size:{$detail_font_size}px;line-height:1.35;display:table;margin:0 auto;max-width:100%;text-align:left;";
 				    }
 				    if ($row['book_detail'] == "LineNull"){
-					$book_detail_text = "<div class=\"tri-font-detail\" style=\"{$intro_div_style}\"><br></div>";
+					$book_detail_text = "<span class=\"tri-font-detail\" style=\"{$intro_div_style}\"><br></span>";
 				    }else{
 					$is_header_line = tri91IsHeaderTaggedLine($row['book_detail']);
 					$clean_text = tri91PreserveIndentSpacing(tri91RenderFootnotes(tri91CleanLegacyTags($row['book_detail'])), $screen);
 					if ($is_header_line) {
 					    $clean_text = "<span style=\"font-weight:500;\">" . $clean_text . "</span>";
 					}
-				    	$book_detail_text = "<div class=\"tri-font-detail\" style=\"{$intro_div_style}\"> " .$clean_text ."<br></div>";
+                        $book_detail_text = "<span class=\"tri-font-detail\" style=\"{$intro_div_style}\"> " .$clean_text ."<br></span>";
 				    }
-				    echo "$book_detail_text";
+				    echo $book_detail_text;
 				}
+                echo ($previous === null ? '' : '</span>') . '</div>';
 
 
 			}else{
@@ -205,10 +231,12 @@ function tri91PreserveIndentSpacing($text, $screen) {
                                 $stmt->bindParam(':page', $i, PDO::PARAM_INT);
                                 $stmt->execute();
                                 $book_detail = "";
+                                $previous = null;
 
                                 while($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                                    $book_detail .= tri91ParagraphStart($row['book_detail'], $previous);
                                     $is_header_line = ($row["book_detail"] !== "LineNull") && tri91IsHeaderTaggedLine($row["book_detail"]);
-                                    $book_detail_text = ($row["book_detail"] == "LineNull") ? "<br>" : tri91PreserveIndentSpacing(tri91RenderFootnotes(tri91CleanLegacyTags($row["book_detail"])), $screen);
+                                    $book_detail_text = ($row["book_detail"] == "LineNull") ? "<br>" : tri91RenderFootnotes(tri91CleanLegacyTags($row["book_detail"]));
                                     $book_lines = $row["book_lines"];
 
                                     $sql = "SELECT le.*, u.first_nameid, u.firstName, u.lastName
@@ -301,6 +329,9 @@ function tri91PreserveIndentSpacing($text, $screen) {
                                         }
                                     }
 
+                                    $book_detail_text = preg_replace('/^(\s*)(\[[๐-๙0-9]+\])/u',
+                                        '$1<span class="reading-number">$2</span>', $book_detail_text);
+                                    $book_detail_text = tri91PreserveIndentSpacing($book_detail_text, $screen);
                                     // บรรทัดหัวข้อ (เดิมมีแท็ก <B>/<H1>-<H4> ก่อนล้างแท็ก) ให้ตัวหนาเหมือนแอป
                                     if ($is_header_line && $book_detail_text !== "<br>") {
                                         $book_detail_text = "<span style=\"font-weight:500;\">" . $book_detail_text . "</span>";
@@ -376,9 +407,8 @@ function tri91PreserveIndentSpacing($text, $screen) {
 
                                     }
 
-                                    //$book_detail .= $book_detail_text . "<br>";
-
                                 }
+                                if ($previous !== null) $book_detail .= '</span>';
 
                                 if ($screen == 1){
                                     echo "<div class=\"tri-font-detail\" style=\"color:#475859;font-size:{$detail_font_size}px;line-height:1.35;text-align:center;\">$book_detail<br></div>";

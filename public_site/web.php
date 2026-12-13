@@ -198,6 +198,7 @@ $youtubeChannels = [
                 <p class="hero-edition">ฉบับมหามกุฏราชวิทยาลัย · ชุด 91 เล่ม</p>
                 <p class="hero-description">อ่านพระไตรปิฎก สืบค้นหัวข้อธรรม และค้นคำในพจนานุกรม</p>
                 <?php require __DIR__ . '/tri91_legacy/include_file/search_form.php'; ?>
+                <?php require __DIR__ . '/tri91_legacy/include_file/reading_mode.php'; ?>
 
             </div>
             <div class="hero-books" aria-label="เลือกเล่มพระไตรปิฎก">
