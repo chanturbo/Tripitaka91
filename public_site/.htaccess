@@ -76,3 +76,27 @@ RewriteRule ^search/?$ /search.php [L,QSA]
 
 # /web เปิด web.php (หน้าแรกของเว็บไซต์) แบบ internal rewrite เหมือนกับ /search
 RewriteRule ^web/?$ /web.php [L,QSA]
+
+# -------------------------------
+# URL ไม่มีนามสกุล .php
+# -------------------------------
+# (ก) ลิงก์เก่า/บุ๊กมาร์ก/ลิงก์จากแอป ที่เรียก /login.php ตรง ๆ ด้วย GET ให้ redirect
+# ไปเป็น /login (query string และ #anchor ตามไปด้วย) — เช็คจาก THE_REQUEST
+# (บรรทัดคำขอดิบจากเบราว์เซอร์) ไม่ใช่ REQUEST_URI จึงไม่วนลูปกับข้อ (ข) ที่ rewrite
+# ภายในกลับเป็น .php — จำกัดเฉพาะหน้าที่ผู้ใช้เห็น และเฉพาะ GET: POST ของฟอร์ม
+# และ API (workspace/*.php, tri91_process.php, hitstats.php, sso_login.php)
+# ไม่ถูกแตะ — ใช้ 302 ไปก่อน เมื่อมั่นใจแล้วค่อยเปลี่ยนเป็น 301 (301 เบราว์เซอร์
+# จำถาวร ถ้าต้องถอยกลับจะลบออกจากแคชผู้ใช้ไม่ได้)
+# ยกเว้น tripitaka91.php และ tripitaka91_1.php โดยตั้งใจ: มีเว็บภายนอกลิงก์ URL
+# แบบ .php ของสองหน้านี้อยู่ จึงคงเป็น URL หลักแบบมี .php ไว้ ไม่ redirect
+RewriteCond %{THE_REQUEST} ^GET\s/(login|logout|member|console|search|web)\.php[?\s] [NC]
+RewriteRule ^ /%1 [R=302,L]
+
+# (ข) /login → login.php แบบ internal rewrite (แถบ URL ยังเป็น /login) ใช้ได้กับ
+# ทุกหน้า .php ที่อยู่ชั้นบนสุดของเว็บ — ตั้งใจไม่รับ "/" ท้าย (/login/) เพราะหน้า
+# พวกนี้ใช้ลิงก์แบบ relative (เช่น workspace/member_api.php) ซึ่งจะเพี้ยนเป็น
+# /login/workspace/... — ไฟล์ที่ถูก Require all denied ด้านบนยังถูกบล็อกเหมือนเดิม
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_FILENAME}.php -f
+RewriteRule ^([A-Za-z0-9_]+)$ /$1.php [L,QSA]

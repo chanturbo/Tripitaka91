@@ -27,7 +27,7 @@ if (isset($_SESSION['editorial_return'])) {
 }
 if ($speechSectionRequested || !empty($_SESSION['member_speech_return'])) {
     unset($_SESSION['member_speech_return']);
-    header('Location: member.php#member-speech');
+    header('Location: member#member-speech');
     exit;
 }
 $disputeTarget ??= $_SESSION['member_dispute_target'] ?? null;
@@ -80,9 +80,9 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
     </div>
     <nav class="member-account-nav" aria-label="เมนูบัญชี">
         <?php if ($isAdmin): ?>
-            <a href="console.php"><i class="fa fa-shield" aria-hidden="true"></i> ผู้ดูแลระบบ</a>
+            <a href="console"><i class="fa fa-shield" aria-hidden="true"></i> ผู้ดูแลระบบ</a>
         <?php endif; ?>
-        <a href="logout.php"><i class="fa fa-sign-out" aria-hidden="true"></i> ออกจากระบบ</a>
+        <a href="logout"><i class="fa fa-sign-out" aria-hidden="true"></i> ออกจากระบบ</a>
     </nav>
 </header>
 <aside id="member-sidebar">
@@ -792,7 +792,7 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                     dispute_line: row.line,
                     proposal: '1'
                 });
-                var entry = 'member.php?' + position + '#member-proposal-queue';
+                var entry = 'member?' + position + '#member-proposal-queue';
                 return '<tr><td>' + bookLink(row.book, String(row.book_page) + (row.page_sub ?? ''), row.line) + '</td>' +
                     '<td>' + esc(row.incorrect ?? '–') + '</td>' +
                     '<td>' + esc(row.correct ?? '–') + '</td>' +
@@ -1014,7 +1014,7 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
     });
 
     if (initialDispute) {
-        history.replaceState(null, '', initialDispute.proposal ? 'member.php#member-proposal-queue' : 'member.php#member-applied');
+        history.replaceState(null, '', initialDispute.proposal ? 'member#member-proposal-queue' : 'member#member-applied');
         document.addEventListener('DOMContentLoaded', function () {
             if (initialDispute.proposal) openLineProposal(initialDispute);
             else openDisputeForm(initialDispute);
@@ -1777,7 +1777,7 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                     return;
                 }
                 window.jQuery('#deleteAccountModal').modal('hide');
-                window.location.href = 'login.php';
+                window.location.href = 'login';
             });
     });
 

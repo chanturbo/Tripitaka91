@@ -8,7 +8,7 @@ require_once 'workspace/db_connect.php';
 const DUMMY_PASSWORD_HASH = '$2y$10$m47kjdweD51q7WrRLShN3uRzn2i8/thJtTwSGoXJFmC5wVfUkfXFG';
 
 if (member_logged_in()) {
-    header('Location: member.php');
+    header('Location: member');
     exit;
 }
 
@@ -54,7 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'level_access' => $user['level_access'],
                         'google_sub' => $user['google_sub'],
                     ];
-                    header('Location: member.php');
+                    header('Location: member');
                     exit;
                 }
             } catch (Exception $e) {
@@ -173,7 +173,7 @@ $csrfToken = member_csrf_token();
 
         <div class="divider"><span>หรือ</span></div>
 
-        <form method="post" action="login.php">
+        <form method="post" action="login">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
             <div class="form-group">
                 <label>ชื่อผู้ใช้ หรือ อีเมล</label>
@@ -206,7 +206,7 @@ $csrfToken = member_csrf_token();
                 .then(function (r) { return r.json(); })
                 .then(function (res) {
                     if (res.success) {
-                        window.location.href = 'member.php';
+                        window.location.href = 'member';
                         return;
                     }
                     errorBox.textContent = res.message || 'เข้าสู่ระบบด้วย Google ไม่สำเร็จ';

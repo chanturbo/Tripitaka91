@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'report_ui.dart';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -137,21 +138,56 @@ class _CorrectionProposalEditorState extends State<CorrectionProposalEditor> {
                 const SizedBox(height: 16),
                 Text('คำแจ้งของสมาชิก', style: theme.textTheme.titleMedium),
                 for (final report in detail['reports'] as List<dynamic>)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      '${report['tripitaka91_wordincorrect'] ?? '–'} → ${report['tripitaka91_wordcorrect'] ?? '–'}',
-                    ),
-                    subtitle: Text(
-                      '${report['tripitaka91_user']}\n${report['tripitaka91_wordcorrectcomment'] ?? ''}'
-                          .trimRight(),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ReportComparison(
+                              original:
+                                  report['tripitaka91_wordincorrect']
+                                      ?.toString() ??
+                                  '–',
+                              proposed:
+                                  report['tripitaka91_wordcorrect']
+                                      ?.toString() ??
+                                  '–',
+                            ),
+                            const SizedBox(height: 10),
+                            Text('แจ้งโดย ${report['tripitaka91_user']}'),
+                            if ((report['tripitaka91_wordcorrectcomment'] ?? '')
+                                .toString()
+                                .trim()
+                                .isNotEmpty)
+                              Text(
+                                report['tripitaka91_wordcorrectcomment']
+                                    .toString(),
+                                style: TextStyle(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 for (final proposal in detail['proposals'] as List<dynamic>)
                   Text('ข้อเสนอเดิม: $proposal'),
                 const SizedBox(height: 16),
                 Text('ข้อความปัจจุบัน', style: theme.textTheme.titleMedium),
-                SelectableText(detail['current_text'] as String),
+                const SizedBox(height: 8),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: SelectableText(
+                      detail['current_text'] as String,
+                      style: const TextStyle(fontSize: 17, height: 1.55),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: _text,
@@ -168,9 +204,10 @@ class _CorrectionProposalEditorState extends State<CorrectionProposalEditor> {
                   'ส่งไว้รอตรวจยืนยัน หากเปลี่ยนคำเสนอเดิม ระบบจะเริ่มนับการยืนยันใหม่จากผู้เสนอครั้งนี้',
                 ),
                 const SizedBox(height: 12),
-                FilledButton(
+                FilledButton.icon(
+                  icon: const Icon(Icons.send_outlined, size: 18),
                   onPressed: _busy ? null : () => _request(submit: true),
-                  child: const Text('ส่งข้อเสนอ'),
+                  label: const Text('ส่งข้อเสนอ'),
                 ),
               ],
               TextButton(

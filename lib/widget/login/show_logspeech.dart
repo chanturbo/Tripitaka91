@@ -2,18 +2,20 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 import 'package:tripitaka91/utils/constants/api_constants.dart';
-import 'package:tripitaka91/utils/constants/colors.dart';
 import 'package:tripitaka91/utils/models/users.dart';
 import 'package:tripitaka91/utils/play_audio/audio_manager.dart';
 import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
-import 'package:tripitaka91/utils/theme/theme_helpers.dart';
-import 'package:tripitaka91/widget/common/circular_icon_button.dart';
-import 'package:tripitaka91/widget/common/index_badge.dart';
+import 'report_ui.dart';
 import 'package:tripitaka91/widget/login/loading_dialog.dart';
 
 class LogSpeechScreen extends StatefulWidget {
   final String username;
-  const LogSpeechScreen({super.key, required this.username});
+  final String initialStatus;
+  const LogSpeechScreen({
+    this.initialStatus = "all",
+    super.key,
+    required this.username,
+  });
 
   @override
   State<LogSpeechScreen> createState() => _LogSpeechScreenState();
@@ -23,7 +25,10 @@ class _LogSpeechScreenState extends State<LogSpeechScreen> {
   List<dynamic> dataTitle = [];
   bool loadingTitle = false;
   int pageTitle = 1;
-  int loadedRecordsTitle = 0;
+  late String _status = widget.initialStatus;
+  int _generation = 0;
+  bool _failed = false;
+  bool _hasMore = true;
   bool _isListView = false;
   final ScrollController _scrollControllerTitle = ScrollController();
 
@@ -45,6 +50,7 @@ class _LogSpeechScreenState extends State<LogSpeechScreen> {
   void dispose() {
     _scrollControllerTitle.removeListener(_scrollListener);
     _scrollControllerTitle.dispose();
+    _controlSearchText.dispose();
     audioPlayerManager.dispose();
     super.dispose();
   }
@@ -52,7 +58,9 @@ class _LogSpeechScreenState extends State<LogSpeechScreen> {
   void _scrollListener() {
     if (_scrollControllerTitle.offset >=
             _scrollControllerTitle.position.maxScrollExtent &&
-        !loadingTitle) {
+        !loadingTitle &&
+        !_failed &&
+        _hasMore) {
       _fetchDataSpeech();
     }
   }
@@ -61,59 +69,53 @@ class _LogSpeechScreenState extends State<LogSpeechScreen> {
   void _handleAddData() {
     setState(() {
       dataTitle = [];
-      loadedRecordsTitle = 0;
       pageTitle = 1;
+      _generation++;
+      loadingTitle = false;
+      _hasMore = true;
     });
     _fetchDataSpeech();
   }
 
   Future<void> _fetchDataSpeech() async {
+    if (loadingTitle || !_hasMore) return;
+    final generation = _generation;
     setState(() {
       loadingTitle = true;
+      _failed = false;
     });
-
-    Users? users = await getUsersList();
-    String tmpUser = 'guest';
-    if (users != null) {
-      tmpUser = users.username;
-    }
-
-    final response = await http.post(
-      Uri.parse(tURLshowlogSpeechWithUser),
-      body: {
-        'token': tSecretAPIKey,
-        'username': tmpUser,
-        'page': pageTitle.toString(),
-        'searchText': _searchText,
-      },
-    );
-
-    if (!mounted) return;
-
-    if (response.statusCode == 200) {
-      var json = response.body;
-      var jsonResponse = jsonDecode(json);
-
-      if (jsonResponse['success'] == true) {
-        List<dynamic> newData = jsonResponse['message'];
-        setState(() {
-          dataTitle.addAll(newData);
-          loadedRecordsTitle = dataTitle.length;
-          pageTitle++;
-          loadingTitle = false;
-        });
-      } else {
-        // ignore: use_build_context_synchronously
-        _showSnackbar(context, '${jsonResponse['message']}');
-        setState(() {
-          loadingTitle = false;
-        });
+    try {
+      final users = await getUsersList();
+      if (!mounted || generation != _generation) return;
+      final response = await http.post(
+        Uri.parse(tURLshowlogSpeechWithUser),
+        body: {
+          'token': tSecretAPIKey,
+          'username': users?.username ?? 'guest',
+          'page': pageTitle.toString(),
+          'status': _status,
+          'searchText': _searchText,
+        },
+      );
+      if (!mounted || generation != _generation) return;
+      final result = jsonDecode(utf8.decode(response.bodyBytes));
+      if (response.statusCode != 200 ||
+          result['success'] != true ||
+          result['message'] is! List) {
+        throw const FormatException();
       }
-    } else {
-      // ignore: avoid_print
-      print('HTTP Error: ${response.statusCode}');
+      final rows = result['message'] as List;
+      setState(() {
+        dataTitle.addAll(rows);
+        pageTitle++;
+        loadingTitle = false;
+        _hasMore = rows.length == 50;
+      });
+    } catch (_) {
+      if (!mounted || generation != _generation) return;
       setState(() {
         loadingTitle = false;
+        _failed = true;
       });
     }
   }
@@ -127,13 +129,18 @@ class _LogSpeechScreenState extends State<LogSpeechScreen> {
     ScaffoldMessenger.of(context).showSnackBar(snackBar);
   }
 
-  Future<bool?> _showConfirmDialog(BuildContext context) {
+  Future<bool?> _showConfirmDialog(BuildContext context, String word) {
     return showDialog<bool>(
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          title: const Text('ยืนยันการดำเนินการ'),
-          content: const Text('คุณต้องการดำเนินการต่อ?'),
+          scrollable: true,
+          icon: Icon(
+            Icons.delete_outline,
+            color: Theme.of(context).colorScheme.error,
+          ),
+          title: const Text('ลบคำแจ้งนี้หรือไม่'),
+          content: Text('คำต้นฉบับ “$word”'),
           actions: <Widget>[
             TextButton(
               onPressed: () {
@@ -143,13 +150,16 @@ class _LogSpeechScreenState extends State<LogSpeechScreen> {
               },
               child: const Text('ยกเลิก'),
             ),
-            ElevatedButton(
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+              ),
               onPressed: () {
                 Navigator.of(
                   context,
                 ).pop(true); // ปิดหน้าต่างและส่งค่า true กลับ
               },
-              child: const Text(' ยืนยัน '),
+              child: const Text('ลบคำแจ้ง'),
             ),
           ],
         );
@@ -218,7 +228,10 @@ class _LogSpeechScreenState extends State<LogSpeechScreen> {
   }
 
   Future<void> _deleteRecord(dynamic record) async {
-    bool? confirm = await _showConfirmDialog(context);
+    bool? confirm = await _showConfirmDialog(
+      context,
+      record['words'].toString(),
+    );
     if (confirm == true) {
       await _fetchDeleteSpeakConfirm(record['words']);
       _handleAddData();
@@ -227,257 +240,88 @@ class _LogSpeechScreenState extends State<LogSpeechScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: adaptivePageColor(context),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(12.0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _controlSearchText,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: 'ค้นหาคำที่แจ้ง...',
-                      prefixIcon: const Icon(Icons.search, size: 20),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        vertical: 10,
-                        horizontal: 12,
-                      ),
-                    ),
-                    onChanged: (value) {
-                      _searchText = value;
-                      _handleAddData();
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton(
-                  icon: Icon(
-                    _isListView ? Icons.view_agenda_outlined : Icons.view_list,
-                  ),
-                  tooltip: _isListView ? 'แสดงแบบการ์ด' : 'แสดงแบบลิสต์',
+    return ReportFeed(
+      controller: _scrollControllerTitle,
+      count: dataTitle.length,
+      loading: loadingTitle,
+      retry: _failed ? _fetchDataSpeech : null,
+      extra: Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: ReportFilter(
+          values: const {
+            'all': 'ทั้งหมด',
+            'pending': 'รอดำเนินการ',
+            'confirmed': 'แก้ไขแล้ว',
+          },
+          selected: _status,
+          onChange: (value) {
+            _status = value;
+            _handleAddData();
+          },
+        ),
+      ),
+      compact: _isListView,
+      onToggle: () => setState(() => _isListView = !_isListView),
+      filter: TextField(
+        controller: _controlSearchText,
+        decoration: InputDecoration(
+          hintText: 'ค้นหาคำที่แจ้ง',
+          prefixIcon: const Icon(Icons.search_rounded),
+          suffixIcon: _searchText.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'ล้างคำค้น',
+                  icon: const Icon(Icons.close),
                   onPressed: () {
-                    setState(() => _isListView = !_isListView);
+                    _controlSearchText.clear();
+                    _searchText = '';
+                    _handleAddData();
                   },
                 ),
-              ],
+        ),
+        onChanged: (value) {
+          _searchText = value;
+          _handleAddData();
+        },
+      ),
+      empty: _status != 'all'
+          ? 'ไม่พบรายการตามสถานะที่เลือก'
+          : _searchText.isEmpty
+          ? 'ยังไม่มีคำอ่านที่คุณแจ้ง'
+          : 'ไม่พบคำอ่านที่ค้นหา',
+      itemBuilder: (context, index) {
+        final r = dataTitle[index];
+        return ReportEntry(
+          key: ValueKey(r['words']),
+          number: index + 1,
+          compact: _isListView,
+          speech: true,
+          original: r['words'].toString(),
+          proposed: r['words_speak'].toString(),
+          note: r['comments']?.toString(),
+          status: reportStatus(context, r['speak_suscess'], r['words_comfirm']),
+          actions: [
+            ReportAction(
+              'ฟังเสียง',
+              Icons.volume_up_outlined,
+              primary: true,
+              onPressed: () => _playRecordAudio(r),
             ),
-          ),
-          Expanded(
-            child: dataTitle.isEmpty
-                ? Center(
-                    child: Text(
-                      loadingTitle ? 'กำลังโหลด...' : 'ไม่พบข้อมูล',
-                      style: TextStyle(
-                        color: adaptiveTextColor(
-                          context,
-                        ).withValues(alpha: 0.5),
-                      ),
-                    ),
-                  )
-                : ListView.builder(
-                    controller: _scrollControllerTitle,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    itemCount: loadedRecordsTitle + (loadingTitle ? 1 : 0),
-                    itemBuilder: (context, index) {
-                      if (index >= loadedRecordsTitle) {
-                        return const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 16),
-                          child: Center(
-                            child: SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                              ),
-                            ),
-                          ),
-                        );
-                      }
-                      final record = dataTitle[index];
-                      return _isListView
-                          ? _buildListRow(context, record, index)
-                          : _buildCard(context, record, index);
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCard(BuildContext context, dynamic record, int index) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: adaptiveSurfaceColor(context),
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          IndexBadge(index: index + 1, radius: 15),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'คำที่ระบบน่าจะอ่านผิด: ${record['words']}',
-                  style: TextStyle(
-                    fontFamily: 'THSarabunNew',
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    color: adaptiveTextColor(context),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                RichText(
-                  text: TextSpan(
-                    children: [
-                      TextSpan(
-                        text: 'คำอ่าน: ',
-                        style: TextStyle(
-                          fontFamily: 'THSarabunNew',
-                          fontSize: 20,
-                          color: adaptiveTextColor(
-                            context,
-                          ).withValues(alpha: 0.6),
-                        ),
-                      ),
-                      TextSpan(
-                        text: '${record['words_speak']}',
-                        style: const TextStyle(
-                          fontFamily: 'THSarabunNew',
-                          fontSize: 20,
-                          color: TColors.error,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    CircularIconButton(
-                      icon: Icons.volume_up,
-                      color: Colors.blue[300]!,
-                      onTap: () => _playRecordAudio(record),
-                    ),
-                    if (_canEdit(record))
-                      CircularIconButton(
-                        icon: Icons.edit,
-                        color: Colors.blue[300]!,
-                        onTap: () => _editRecord(record),
-                      ),
-                    CircularIconButton(
-                      icon: Icons.delete,
-                      color: Colors.blue[300]!,
-                      onTap: () => _deleteRecord(record),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // แถวแบบย่อ (โหมดลิสต์): บรรทัดเดียวต่อรายการ เพื่อให้เห็นข้อมูลได้เยอะขึ้น
-  // ส่วนปุ่มจัดการรวมไว้ในเมนู ⋮ แทนการกางไอคอนแยก
-  Widget _buildListRow(BuildContext context, dynamic record, int index) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: adaptiveSurfaceColor(context),
-        borderRadius: BorderRadius.circular(10),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 6,
-            offset: const Offset(0, 1),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          IndexBadge(index: index + 1, radius: 13),
-          const SizedBox(width: 10),
-          Expanded(
-            child: RichText(
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              text: TextSpan(
-                children: [
-                  TextSpan(
-                    text: '${record['words']}',
-                    style: TextStyle(
-                      fontFamily: 'THSarabunNew',
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                      color: adaptiveTextColor(context),
-                    ),
-                  ),
-                  TextSpan(
-                    text: '  →  ',
-                    style: TextStyle(
-                      fontSize: 16,
-                      color: adaptiveTextColor(context).withValues(alpha: 0.4),
-                    ),
-                  ),
-                  TextSpan(
-                    text: '${record['words_speak']}',
-                    style: const TextStyle(
-                      fontFamily: 'THSarabunNew',
-                      fontSize: 22,
-                      color: TColors.error,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
+            if (_canEdit(r))
+              ReportAction(
+                'แก้ไข',
+                Icons.edit_outlined,
+                onPressed: () => _editRecord(r),
               ),
+            ReportAction(
+              'ลบ',
+              Icons.delete_outline,
+              color: Theme.of(context).colorScheme.error,
+              onPressed: () => _deleteRecord(r),
             ),
-          ),
-          const SizedBox(width: 6),
-          CircularIconButton(
-            icon: Icons.volume_up,
-            size: 18,
-            color: Colors.blue[300]!,
-            onTap: () => _playRecordAudio(record),
-          ),
-          if (_canEdit(record))
-            CircularIconButton(
-              icon: Icons.edit,
-              size: 18,
-              color: Colors.blue[300]!,
-              onTap: () => _editRecord(record),
-            ),
-          CircularIconButton(
-            icon: Icons.delete,
-            size: 18,
-            color: Colors.blue[300]!,
-            onTap: () => _deleteRecord(record),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
   }
 }
@@ -584,6 +428,7 @@ class _EditDialogState extends State<EditDialog> {
     final busy = _saving || _previewing;
     return AlertDialog(
       scrollable: true,
+      icon: const Icon(Icons.record_voice_over_outlined),
       title: const Text('แก้คำอ่านที่ฉันแจ้ง'),
       content: SizedBox(
         width: 420,

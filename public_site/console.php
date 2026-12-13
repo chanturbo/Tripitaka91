@@ -5,7 +5,7 @@ require_once 'workspace/db_connect.php';
 if (!member_logged_in() && isset($_GET['workflow'])) {
     $workflow = ['disputes' => 'panel-dispute', 'speech' => 'panel-speech'][(string) $_GET['workflow']] ?? 'panel-editorial';
     $target = array_intersect_key($_GET, array_flip(['book', 'page', 'page_sub', 'line']));
-    $_SESSION['editorial_return'] = 'console.php?' . http_build_query($target) . '#' . $workflow;
+    $_SESSION['editorial_return'] = 'console?' . http_build_query($target) . '#' . $workflow;
 }
 $db = new Database();
 member_require_admin($db->getConnection());
@@ -38,8 +38,8 @@ $csrfToken = member_csrf_token();
         <div id="menu-results" hidden></div>
     </div>
     <nav class="member-account-nav" aria-label="เมนูบัญชี">
-        <a href="member.php"><i class="fa fa-user" aria-hidden="true"></i> หน้าสมาชิก</a>
-        <a href="logout.php"><i class="fa fa-sign-out" aria-hidden="true"></i> ออกจากระบบ</a>
+        <a href="member"><i class="fa fa-user" aria-hidden="true"></i> หน้าสมาชิก</a>
+        <a href="logout"><i class="fa fa-sign-out" aria-hidden="true"></i> ออกจากระบบ</a>
     </nav>
 </header>
 <aside id="member-sidebar">
@@ -59,7 +59,7 @@ $csrfToken = member_csrf_token();
         <small>ระบบ</small>
         <a href="#panel-activity"><i class="fa fa-list-alt" aria-hidden="true"></i>กิจกรรมผู้ดูแล</a>
     </nav>
-    <a class="member-profile" href="member.php">
+    <a class="member-profile" href="member">
         <span class="avatar-circle" aria-hidden="true"><i class="fa fa-shield"></i></span>
         <span><strong><?= htmlspecialchars($me['name'] ?? $me['username'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></strong><small>ผู้ดูแลระบบ</small></span>
         <i class="fa fa-angle-right" aria-hidden="true"></i>

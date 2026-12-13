@@ -23,20 +23,7 @@ function tri91IsHeaderTaggedLine($raw) {
     return false;
 }
 
-function tri91CleanLegacyTags($text) {
-    $text = (string) $text;
-    static $replacements = [
-        '<  /B>' => '', '<  /SUP>' => '', '<  /H1>' => '', '<  /H2>' => '',
-        '< /B>' => '', '< /H1>' => '', '< /H2>' => '',
-        '<ฺฺB>' => '', '<ฺฺ/B>' => '',
-        '</็H2>' => '', '<H/1>' => '', '</H2 >' => '', '</3 1>' => '',
-        '</SUP' => '', '/SUP>' => '', 'SUP>' => '', '</H >' => '',
-        '/B>' => '', '</H4' => '', '</H3' => '', '</H2' => '', '</H1' => '',
-        '</I' => '', '</B' => '', 'H1>' => '', 'B>' => '',
-        '</' => '', '<' => '', '>' => '',
-    ];
-    return str_replace(array_keys($replacements), array_values($replacements), $text);
-}
+require_once __DIR__ . '/workspace/reader_text.php';
 
 function tri91RenderFootnotes($text) {
     return (string) preg_replace('/sup([๐-๙0-9]+)sup/iu', '<sup>$1</sup>', (string) $text);
@@ -223,7 +210,12 @@ function tri91ParagraphStart($raw, &$previous) {
                                 // ใช้ padding-left แทน margin-left: พื้นหลังสีเทาของกล่องหัวเรื่องยังเต็ม
                                 // ความกว้างคอลัมน์เหมือนเดิม (ไม่ถูกบีบแคบจากด้านซ้าย) มีแค่ตัวอักษร
                                 // ข้างในที่ถูกเยื้องขวาเข้ามาตามหมวดหนังสือ
-                                echo "<div class=\"well well-sm tri-font-24\" style=\"color:#475859;font-weight:800;text-align:center;padding-left:{$header_indent_px}px;\">" . $book_title . " - หน้าที่ " . $i ."</div>";
+                                $pageNumber = (int) $i;
+                                echo "<div class='well well-sm tri-font-24 reader-page-title' style='padding-left:{$header_indent_px}px'>"
+                                    . "<span>$book_title - หน้าที่ $pageNumber</span>"
+                                    . "<button type='button' class='page-actions' data-page='$pageNumber' aria-expanded='false' aria-controls='report-options'"
+                                    . " aria-label='แจ้งคำผิดหรือคำอ่าน หน้า $pageNumber' title='แจ้งคำผิดหรือคำอ่าน'>"
+                                    . "<i class='fa fa-ellipsis-v' aria-hidden='true'></i></button></div>";
 
                                 $sql = "SELECT * FROM tripitaka91_91book_line WHERE book_id = :book_id AND book_pages = :page ORDER BY book_line";
                                 $stmt = $conn->prepare($sql);
@@ -309,7 +301,7 @@ function tri91ParagraphStart($raw, &$previous) {
                                                 'dispute_line' => (int) $book_lines,
                                                 'proposal' => $isFixed ? 0 : 1,
                                             ]);
-                                            $memberUrl = '/member.php?' . $memberQuery . ($isFixed ? '#member-applied' : '#member-proposal-queue');
+                                            $memberUrl = '/member?' . $memberQuery . ($isFixed ? '#member-applied' : '#member-proposal-queue');
                                             $linkLabel = $isFixed ? 'แจ้งข้อโต้แย้งการแก้ไข' : 'ตรวจและเสนอคำแก้';
                                             $reportHtml .= '<p class="reader-correction-action"><a href="' . tri91CorrectionEscape($memberUrl) . '">' . $linkLabel . '</a></p>';
                                         }

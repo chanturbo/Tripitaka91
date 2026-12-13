@@ -31,8 +31,28 @@ class ReportSortControl extends StatelessWidget {
           ],
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-            child: Text(
-              sort == null ? 'เรียงตาม' : 'เรียงตาม ${columns[sort]} ▾',
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.sort_rounded,
+                  color: Theme.of(context).colorScheme.primary,
+                  size: 19,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    sort == null ? 'เรียงตาม' : 'เรียงตาม ${columns[sort]}',
+                    style: TextStyle(
+                      fontFamily: 'Sarabun',
+                      fontSize: 14,
+                      color: Theme.of(context).colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const Icon(Icons.expand_more, size: 18),
+              ],
             ),
           ),
         ),

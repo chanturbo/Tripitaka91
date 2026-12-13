@@ -55,6 +55,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
     <link href="/web_assets/css/web-theme.css?v=<?= filemtime(__DIR__ . '/web_assets/css/web-theme.css') ?>" rel="stylesheet">
     <link href="/web_assets/css/web-reader.css?v=<?= filemtime(__DIR__ . '/web_assets/css/web-reader.css') ?>" rel="stylesheet">
+    <link href="/web_assets/css/reader-reports.css?v=<?= filemtime(__DIR__ . '/web_assets/css/reader-reports.css') ?>" rel="stylesheet">
 
     <!-- HTML5 Shim and Respond.js IE8 support of HTML5 elements and media queries -->
     <!-- WARNING: Respond.js doesn't work if you view the page via file:// -->
@@ -200,6 +201,31 @@
         <a class="btn btn-primary" href="#page-top" aria-label="กลับขึ้นด้านบน"><i class="fa fa-chevron-up" aria-hidden="true"></i></a>
     </div>
 
+    <div id="report-options" hidden>
+        <button type="button" data-report="text"><i class="fa fa-pencil" aria-hidden="true"></i>แจ้งคำผิดคำถูก</button>
+        <button type="button" data-report="speech"><i class="fa fa-volume-up" aria-hidden="true"></i>แจ้งการอ่านออกเสียง</button>
+    </div>
+    <dialog id="reader-report" aria-labelledby="report-title" lang="th">
+        <form id="report-form">
+            <header>
+                <i class="fa fa-pencil" aria-hidden="true"></i>
+                <div><h2 id="report-title">แจ้งคำผิดคำถูก</h2><div id="report-position"></div></div>
+                <button type="button" class="report-close" aria-label="ปิด"><i class="fa fa-times" aria-hidden="true"></i></button>
+            </header>
+            <div class="report-scroll">
+                <p id="report-hint"></p>
+                <div id="report-fields"></div>
+            </div>
+            <div id="report-feedback" role="status"></div>
+            <footer>
+                <span id="report-count" aria-live="polite"></span>
+                <button type="button" class="report-close">ปิด</button>
+                <button type="submit"><i class="fa fa-paper-plane-o" aria-hidden="true"></i> ส่งคำแจ้ง</button>
+            </footer>
+        </form>
+    </dialog>
+    <div id="report-toast" role="status" hidden></div>
+    <script defer src="/web_assets/js/reader-reports.js?v=<?= filemtime(__DIR__ . '/web_assets/js/reader-reports.js') ?>"></script>
     <script src="/tri91_legacy/js/jquery.js"></script>
     <script src="/tri91_legacy/js/jquery-ui.min.js"></script>
     <script src="/tri91_legacy/jBox-master/Source/jBox.min.js"></script>

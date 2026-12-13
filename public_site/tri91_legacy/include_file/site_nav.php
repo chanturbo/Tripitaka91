@@ -63,7 +63,7 @@ HTML;
                     <?php if (!empty($isHomePage)): ?>
                     <li class="nav-group-start site-nav-mode-item"><?= $appModeSwitch ?></li>
                     <?php endif; ?>
-                    <li class="nav-group-start<?php if (!empty($isHomePage)) echo ' site-nav-account'; ?>"><a href="/login.php"><i class="fa fa-user" aria-hidden="true"></i> เข้าสู่ระบบสมาชิก</a></li>
+                    <li class="nav-group-start<?php if (!empty($isHomePage)) echo ' site-nav-account'; ?>"><a href="/login"><i class="fa fa-user" aria-hidden="true"></i> เข้าสู่ระบบสมาชิก</a></li>
                 </ul>
             </div>
             <?php endif; ?>

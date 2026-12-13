@@ -42,61 +42,42 @@ try {
     $conn = $db->getConnection();
 
     switch ($action) {
-
-        case 'my_summary': {
-            $stmt = $conn->prepare(
-                "SELECT COUNT(*) AS total,
-                        SUM(CASE WHEN book_suscess = 1 THEN 1 ELSE 0 END) AS confirmed,
-                        SUM(CASE WHEN book_suscess = 0 THEN 1 ELSE 0 END) AS pending
-                 FROM log_edit WHERE tripitaka91_user = :username"
-            );
-            $stmt->bindValue(':username', $username, PDO::PARAM_STR);
-            $stmt->execute();
-            $row = $stmt->fetch(PDO::FETCH_ASSOC);
-
-            $stmtD = $conn->prepare(
-                "SELECT COUNT(*) AS pending_disputes FROM log_edit_dispute
-                 WHERE tripitaka91_user = :username AND status = 0"
-            );
-            $stmtD->bindValue(':username', $username, PDO::PARAM_STR);
-            $stmtD->execute();
-            $rowD = $stmtD->fetch(PDO::FETCH_ASSOC);
-
-            echo json_encode([
-                'success' => true,
-                'data' => [
-                    'total' => (int) $row['total'],
-                    'confirmed' => (int) $row['confirmed'],
-                    'pending' => (int) $row['pending'],
-                    'pending_disputes' => (int) $rowD['pending_disputes'],
-                ],
-            ], JSON_UNESCAPED_UNICODE);
+        case 'reader_reports':
+        case 'submit_reader_reports':
+            require_once __DIR__ . '/reader_reports.php';
+            header('Cache-Control: no-store');
+            try {
+                if ($action === 'reader_reports') {
+                    $result = ['success' => true, 'csrf' => member_csrf_token()];
+                    if (isset($_GET['page'])) {
+                        $result['lines'] = reader_report_lines($conn, $_GET);
+                    }
+                } else {
+                    $token = $_POST['csrf_token'] ?? null;
+                    if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !is_string($token) || !member_csrf_check($token)) {
+                        throw new InvalidArgumentException('กรุณาเปิดแบบฟอร์มใหม่แล้วลองอีกครั้ง');
+                    }
+                    reader_submit_reports($conn, $_POST, $username);
+                    $result = ['success' => true];
+                }
+            } catch (InvalidArgumentException $e) {
+                $result = ['success' => false, 'message' => $e->getMessage()];
+            } catch (Throwable $e) {
+                http_response_code(500);
+                $result = ['success' => false, 'message' => 'ดำเนินการไม่สำเร็จ กรุณาลองอีกครั้ง'];
+            }
+            echo json_encode($result, JSON_UNESCAPED_UNICODE);
             break;
-        }
 
-        case 'system_summary': {
-            $stmt = $conn->query(
-                "SELECT COUNT(*) AS total,
-                        SUM(CASE WHEN book_suscess = 1 THEN 1 ELSE 0 END) AS confirmed,
-                        SUM(CASE WHEN book_suscess = 0 THEN 1 ELSE 0 END) AS pending
-                 FROM log_edit"
-            );
-            $row = $stmt->fetch(PDO::FETCH_ASSOC);
-
-            $stmtD = $conn->query("SELECT COUNT(*) AS pending_disputes FROM log_edit_dispute WHERE status = 0");
-            $rowD = $stmtD->fetch(PDO::FETCH_ASSOC);
-
-            echo json_encode([
-                'success' => true,
-                'data' => [
-                    'total' => (int) $row['total'],
-                    'confirmed' => (int) $row['confirmed'],
-                    'pending' => (int) $row['pending'],
-                    'pending_disputes' => (int) $rowD['pending_disputes'],
-                ],
-            ], JSON_UNESCAPED_UNICODE);
+        case 'my_summary':
+        case 'system_summary':
+        case 'speech_my_summary':
+        case 'speech_system_summary':
+            require_once __DIR__ . '/report_summary.php';
+            $speech = str_starts_with($action, 'speech_');
+            $owner = str_ends_with($action, 'my_summary') ? $username : null;
+            echo json_encode(['success' => true, 'data' => report_summary($conn, $speech, $owner)]);
             break;
-        }
 
         case 'my_list': {
             $status = isset($_GET['status']) ? (string) $_GET['status'] : 'all';
@@ -293,48 +274,6 @@ try {
             $conn->commit();
 
             echo json_encode(['success' => true, 'message' => 'แจ้งข้อโต้แย้งเรียบร้อยแล้ว รอการตรวจสอบจากผู้ดูแลระบบ'], JSON_UNESCAPED_UNICODE);
-            break;
-        }
-
-        case 'speech_my_summary': {
-            $stmt = $conn->prepare(
-                "SELECT COUNT(*) AS total,
-                        SUM(CASE WHEN speak_suscess = 1 THEN 1 ELSE 0 END) AS confirmed,
-                        SUM(CASE WHEN speak_suscess = 0 THEN 1 ELSE 0 END) AS pending
-                 FROM log_speak WHERE username = :username"
-            );
-            $stmt->bindValue(':username', $username, PDO::PARAM_STR);
-            $stmt->execute();
-            $row = $stmt->fetch(PDO::FETCH_ASSOC);
-
-            echo json_encode([
-                'success' => true,
-                'data' => [
-                    'total' => (int) $row['total'],
-                    'confirmed' => (int) $row['confirmed'],
-                    'pending' => (int) $row['pending'],
-                ],
-            ], JSON_UNESCAPED_UNICODE);
-            break;
-        }
-
-        case 'speech_system_summary': {
-            $stmt = $conn->query(
-                "SELECT COUNT(*) AS total,
-                        SUM(CASE WHEN speak_suscess = 1 THEN 1 ELSE 0 END) AS confirmed,
-                        SUM(CASE WHEN speak_suscess = 0 THEN 1 ELSE 0 END) AS pending
-                 FROM log_speak"
-            );
-            $row = $stmt->fetch(PDO::FETCH_ASSOC);
-
-            echo json_encode([
-                'success' => true,
-                'data' => [
-                    'total' => (int) $row['total'],
-                    'confirmed' => (int) $row['confirmed'],
-                    'pending' => (int) $row['pending'],
-                ],
-            ], JSON_UNESCAPED_UNICODE);
             break;
         }
 

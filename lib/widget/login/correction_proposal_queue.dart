@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'report_ui.dart';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -173,7 +174,16 @@ class _CorrectionProposalQueueState extends State<CorrectionProposalQueue> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(hasProposal ? 'มีข้อเสนอแล้ว' : 'ยังไม่ได้ระบุ'),
+        Text(
+          hasProposal ? 'มีข้อเสนอแล้ว' : 'รอข้อเสนอ',
+          style: TextStyle(
+            color: hasProposal
+                ? reportGreen(context)
+                : Theme.of(context).colorScheme.onSurfaceVariant,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 6),
         OutlinedButton(
           onPressed: () => _openProposal(row),
           child: const Text('ตรวจและเสนอคำแก้'),
@@ -232,7 +242,7 @@ class _CorrectionProposalQueueState extends State<CorrectionProposalQueue> {
 
   Widget _tableRow(List<Widget> cells, Color background) {
     const widths = [19, 15, 15, 16, 16, 24];
-    return ColoredBox(
+    return Material(
       color: background,
       child: Row(
         children: [
@@ -313,8 +323,20 @@ class _CorrectionProposalQueueState extends State<CorrectionProposalQueue> {
       return _tableRow(
         [
           position,
-          Text('${row['incorrect'] ?? '–'}'),
-          Text('${row['correct'] ?? '–'}'),
+          Text(
+            '${row['incorrect'] ?? '–'}',
+            style: TextStyle(
+              color: theme.colorScheme.error,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          Text(
+            '${row['correct'] ?? '–'}',
+            style: TextStyle(
+              color: reportGreen(context),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
           Text('${row['reporters'] ?? '–'}'),
           Text('${row['reported_at'] ?? '–'}'),
           _proposalAction(row),
@@ -333,8 +355,11 @@ class _CorrectionProposalQueueState extends State<CorrectionProposalQueue> {
           children: [
             position,
             const SizedBox(height: 8),
-            Text('คำที่แจ้งว่าผิด ${row['incorrect'] ?? '–'}'),
-            Text('คำที่เสนอว่าถูก ${row['correct'] ?? '–'}'),
+            ReportComparison(
+              original: row['incorrect']?.toString() ?? '–',
+              proposed: row['correct']?.toString() ?? '–',
+            ),
+            const SizedBox(height: 12),
             Text('ผู้แจ้ง ${row['reporters'] ?? '–'}'),
             Text('คำแจ้งล่าสุด ${row['reported_at'] ?? '–'}'),
             const SizedBox(height: 8),
@@ -448,7 +473,8 @@ class _CorrectionProposalQueueState extends State<CorrectionProposalQueue> {
     final theme = Theme.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 900;
+        final wide =
+            constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(900);
         final filterWidth = constraints.maxWidth - 24;
         return Column(
           children: [
@@ -514,10 +540,10 @@ class _CorrectionProposalQueueState extends State<CorrectionProposalQueue> {
                         },
                       ),
                     ),
+                  if (_total != null) SliverToBoxAdapter(child: _pager()),
                 ],
               ),
             ),
-            if (_total != null) _pager(),
           ],
         );
       },

@@ -45,6 +45,10 @@ try {
         $sql .= " AND words LIKE :searchText";
     }
 
+    $status = $_POST['status'] ?? 'all';
+    if ($status === 'pending') $sql .= " AND speak_suscess = 0";
+    if ($status === 'confirmed') $sql .= " AND speak_suscess = 1";
+    if (isset($_POST['status'])) $sql .= " ORDER BY words";
     $sql .= " LIMIT 50 OFFSET :offset";  // เพิ่ม LIMIT และ OFFSET
 
     $stmt = $conn->prepare($sql);
@@ -60,7 +64,7 @@ try {
 
     $result = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    if ($result) {
+    if ($result || isset($_POST['status'])) {
         echo json_encode([
             'success' => true,
             'message' => $result

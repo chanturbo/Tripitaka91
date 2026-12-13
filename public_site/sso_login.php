@@ -60,5 +60,5 @@ if ($token !== '') {
     }
 }
 
-header('Location: ' . ($loginOk ? 'member.php' : 'login.php?sso=expired'));
+header('Location: ' . ($loginOk ? 'member' : 'login?sso=expired'));
 exit;

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'member_dashboard.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_phoenix/flutter_phoenix.dart';
@@ -6,20 +7,13 @@ import 'package:provider/provider.dart';
 import 'package:tripitaka91/utils/api_connect/google_auth_helper.dart';
 import 'package:tripitaka91/utils/constants/api_constants.dart';
 import 'package:tripitaka91/utils/constants/colors.dart';
-import 'package:tripitaka91/utils/constants/sizes.dart';
 import 'package:tripitaka91/utils/format_date/format_date.dart';
 import 'package:tripitaka91/utils/launch_url/launch_url.dart';
 import 'package:tripitaka91/utils/models/users.dart';
 import 'package:tripitaka91/utils/providers/user_provider.dart';
 import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
-import 'package:tripitaka91/utils/shared_preferences/shared_value.dart';
-import 'package:tripitaka91/utils/theme/theme_helpers.dart';
 import 'package:tripitaka91/widget/login/change_password_dialog.dart';
 import 'package:tripitaka91/widget/login/edit_profile_dialog.dart';
-import 'package:tripitaka91/widget/login/profile_menu.dart';
-import 'package:tripitaka91/widget/login/profile_menu_future.dart';
-import 'package:tripitaka91/widget/login/profile_menu_speech.dart';
-import 'package:tripitaka91/widget/login/section_heading.dart';
 import 'package:http/http.dart' as http;
 import 'package:tripitaka91/widget/login/set_voice.dart';
 import 'package:tripitaka91/widget/login/show_logedit_dispute.dart';
@@ -27,7 +21,8 @@ import 'package:tripitaka91/widget/login/show_userall.dart';
 import 'package:tripitaka91/widget/login/user_activity_log.dart';
 
 class MemberDisplay extends StatefulWidget {
-  const MemberDisplay({super.key});
+  final OpenMemberReport onOpen;
+  const MemberDisplay({super.key, required this.onOpen});
 
   @override
   State<MemberDisplay> createState() => _MemberDisplayState();
@@ -36,7 +31,7 @@ class MemberDisplay extends StatefulWidget {
 class _MemberDisplayState extends State<MemberDisplay> {
   late Future<Users?> _usersFuture;
   late FormatDate formatDate;
-  int values = 0;
+  late final Future<String> _adminTotal = _logUserSum();
   String totalMembers = '0';
   bool _openingWebMemberPage = false;
   // เปลี่ยนค่าเพื่อสร้างป้ายตัวเลขสมาชิกรอยืนยันใหม่ (โหลดจำนวนล่าสุด) หลังกลับจากหน้ายืนยัน
@@ -47,10 +42,6 @@ class _MemberDisplayState extends State<MemberDisplay> {
     super.initState();
     _usersFuture = _getUser();
     formatDate = FormatDate();
-    Future<int> valueCorrect = getValueCorrectFurture();
-    valueCorrect.then((int value) {
-      values = value;
-    });
   }
 
   /// ลบบัญชีถาวร — ต้องยืนยันด้วยรหัสผ่านปัจจุบัน หรือ Google ID token สดเสมอ
@@ -320,7 +311,7 @@ class _MemberDisplayState extends State<MemberDisplay> {
   /// ก่อนลบบัญชีของบัญชีกลุ่มนี้) และไม่รองรับบนเว็บ (kIsWeb) เพราะ
   /// google_sign_in ฝั่งเว็บไม่มี authenticate() แบบ popup ให้เรียกตรงๆ —
   /// ถ้าหาหลักฐานไม่ได้เลยก็ fallback ไปเปิดลิงก์ member.php ธรรมดาแทน
-  Future<void> _openWebMemberPage() async {
+  Future<void> _openWebMemberPage({bool disputes = false}) async {
     // กันกดซ้ำระหว่างรอผล (โดยเฉพาะบัญชี Google ที่ต้องเปิด account picker
     // ของ Google ให้เลือก) ไม่งั้นกดรัวๆ จะยิง sign-in/ขอ token ซ้ำซ้อนหลายรอบ
     if (_openingWebMemberPage) return;
@@ -342,67 +333,9 @@ class _MemberDisplayState extends State<MemberDisplay> {
       final url = ssoToken != null
           ? '${tURLmain}sso_login.php?token=$ssoToken'
           : '${tURLmain}member.php';
-      await openLinkInNewTab(url);
+      await openLinkInNewTab(disputes ? '$url#member-disputes' : url);
     } finally {
       _openingWebMemberPage = false;
-    }
-  }
-
-  Future<String> _logEditFutureSum() async {
-    Users? users = await getUsersList();
-    String tmpUser = 'guest';
-    if (users != null) {
-      tmpUser = users.username;
-    }
-
-    final response = await http.post(
-      Uri.parse(tURLshowlogEditSum),
-      body: {'token': tSecretAPIKey, 'username': tmpUser},
-    );
-
-    if (response.statusCode == 200) {
-      var json = response.body;
-      var jsonResponse = jsonDecode(json);
-
-      if (jsonResponse['success'] == true) {
-        // ถ้าสำเร็จ คืนค่าจำนวนรายการที่ได้จาก API
-        return jsonResponse['total_logs'].toString();
-      } else {
-        // ถ้าไม่สำเร็จ คืนค่าว่าง
-        return '';
-      }
-    } else {
-      // ถ้าเกิด HTTP Error จะ throw Exception
-      throw Exception('HTTP Error: ${response.statusCode}');
-    }
-  }
-
-  Future<String> _logSpeechFutureSum() async {
-    Users? users = await getUsersList();
-    String tmpUser = 'guest';
-    if (users != null) {
-      tmpUser = users.username;
-    }
-
-    final response = await http.post(
-      Uri.parse(tURLshowlogSpeechSum),
-      body: {'token': tSecretAPIKey, 'username': tmpUser},
-    );
-
-    if (response.statusCode == 200) {
-      var json = response.body;
-      var jsonResponse = jsonDecode(json);
-
-      if (jsonResponse['success'] == true) {
-        // ถ้าสำเร็จ คืนค่าจำนวนรายการที่ได้จาก API
-        return jsonResponse['total_logs'].toString();
-      } else {
-        // ถ้าไม่สำเร็จ คืนค่าว่าง
-        return '';
-      }
-    } else {
-      // ถ้าเกิด HTTP Error จะ throw Exception
-      throw Exception('HTTP Error: ${response.statusCode}');
     }
   }
 
@@ -492,567 +425,404 @@ class _MemberDisplayState extends State<MemberDisplay> {
           return const Center(child: Text('ไม่พบข้อมูลผู้ใช้'));
         }
 
-        Users? users = snapshot.data!;
-        final isAdmin = users.levelAccess == '1';
-        return Container(
-          color: adaptivePageColor(context),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(TSizes.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _ProfileHeaderCard(users: users, isAdmin: isAdmin),
-                const SizedBox(height: TSizes.md),
-                _SectionCard(
-                  title: 'ข้อมูลโปรไฟล์',
-                  children: [
-                    TProfileMenu(
-                      icon: Icons.person_outline,
-                      onPressed: () {},
-                      title: 'ชื่อผู้ใช้งาน',
-                      value: users.username,
-                    ),
-                    TProfileMenu(
-                      icon: Icons.badge_outlined,
-                      onPressed: () => _editProfile(users),
-                      title: 'ชื่อ',
-                      value:
-                          '${users.firstNameid}${users.firstName} ${users.lastName}',
-                    ),
-                    TProfileMenu(
-                      icon: Icons.email_outlined,
-                      onPressed: () {},
-                      title: 'E-mail',
-                      value: users.email,
-                    ),
-                    TProfileMenu(
-                      icon: Icons.cake_outlined,
-                      onPressed: () => _editProfile(users),
-                      title: 'วัน/เดือน/ปีเกิด',
-                      value: formatDate.formatDate(users.birthDate),
-                    ),
-                    TProfileMenu(
-                      icon: Icons.record_voice_over_outlined,
-                      onPressed: () {},
-                      title: 'เสียงอ่าน',
-                      value: users.voiceChoice,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: TSizes.md),
-                _SectionCard(
-                  title: 'กิจกรรมของฉัน',
-                  children: [
-                    TProfileMenuFuture(
-                      onPressed: () {},
-                      title: 'รายการแจ้งคำผิดคำถูก',
-                      valueFuture: _logEditFutureSum(),
-                    ),
-                    TProfileMenuSpeechFuture(
-                      onPressed: () {},
-                      title: 'รายการแจ้งคำอ่าน',
-                      valueFuture: _logSpeechFutureSum(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: TSizes.md),
-                _SectionCard(
-                  title: 'การตั้งค่าบัญชี',
-                  children: [
-                    _ActionGrid(
-                      children: [
-                        _ActionButton(
-                          icon: Icons.manage_accounts_outlined,
-                          label: 'แก้ไขข้อมูลส่วนตัว',
-                          onPressed: () => _editProfile(users),
-                        ),
-                        _ActionButton(
-                          icon: Icons.record_voice_over_outlined,
-                          label: 'กำหนดเสียงอ่าน',
-                          onPressed: () {
-                            showDialog<String>(
-                              context: context,
-                              builder: (BuildContext context) {
-                                return SetVoice(
-                                  tmpUser: users
-                                      .username, // ส่งค่า tmpUser ไปที่ dialog
-                                );
-                              },
-                            ).then((newVoiceChoice) async {
-                              if (newVoiceChoice == null) return;
-                              // อัปเดตผ่าน UserProvider เพื่อให้ทั้งแอป (AppBar ฯลฯ)
-                              // เห็นค่าใหม่ทันที ไม่ต้อง logout/รีสตาร์ทแอป
-                              users.voiceChoice = newVoiceChoice;
-                              // ignore: use_build_context_synchronously
-                              context.read<UserProvider>().updateVoiceChoice(
-                                newVoiceChoice,
-                              );
-                              setState(() {});
-                            });
-                          },
-                        ),
-                        _ActionButton(
-                          icon: Icons.lock_outline,
-                          label: 'เปลี่ยนรหัสผ่าน Tripitaka91',
-                          onPressed: () async {
-                            final changed = await showDialog<bool>(
-                              context: context,
-                              barrierDismissible: false,
-                              builder: (_) => ChangePasswordDialog(
-                                username: users.username,
-                                signedInWithGoogle: users.password.isEmpty,
-                              ),
-                            );
-                            if (!context.mounted) return;
-                            if (changed == true) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'เปลี่ยนรหัสผ่าน Tripitaka91 เรียบร้อยแล้ว',
-                                  ),
-                                ),
-                              );
-                            }
-                          },
-                        ),
-                        _ActionButton(
-                          icon: Icons.open_in_browser_outlined,
-                          label: 'เปิดหน้าสมาชิกแบบเว็บ (PHP)',
-                          outlined: true,
-                          onPressed: _openWebMemberPage,
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                if (isAdmin) ...[
-                  const SizedBox(height: TSizes.md),
-                  _SectionCard(
-                    title: 'เครื่องมือผู้ดูแลระบบ',
-                    children: [
-                      TProfileMenuFuture(
-                        icon: Icons.groups_outlined,
-                        onPressed: () {},
-                        title: 'จำนวนสมาชิกทั้งหมด [User]',
-                        valueFuture: _logUserSum(),
-                      ),
-                      const SizedBox(height: TSizes.sm),
-                      _ActionGrid(
-                        children: [
-                          _ActionButton(
-                            icon: Icons.groups_outlined,
-                            label: 'แสดงสมาชิกทั้งหมด',
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => MyUserPage(
-                                    totalMember: totalMembers,
-                                    filterType: 'ชื่อทั้งหมด',
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          _ActionButton(
-                            icon: Icons.admin_panel_settings_outlined,
-                            label: 'แสดงรายชื่อ Admin',
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => MyUserPage(
-                                    totalMember: totalMembers,
-                                    filterType: 'Admin',
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          _ActionButton(
-                            icon: Icons.how_to_reg_outlined,
-                            label: 'กำหนดผู้มีสิทธิ์ยืนยันการแก้ไขเสียงอ่าน',
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => MyUserPage(
-                                    totalMember: totalMembers,
-                                    filterType: 'ผู้มีสิทธิ์ยืนยันเสียงอ่าน',
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          _ActionButton(
-                            icon: Icons.hourglass_empty,
-                            label: 'สมาชิกรอยืนยัน',
-                            badge: PendingMemberBadge(
-                              key: ValueKey(_pendingBadgeVersion),
-                            ),
-                            onPressed: () async {
-                              await Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => MyUserPage(
-                                    totalMember: totalMembers,
-                                    filterType: 'รอการยืนยัน',
-                                  ),
-                                ),
-                              );
-                              if (!mounted) return;
-                              setState(() => _pendingBadgeVersion++);
-                            },
-                          ),
-                          _ActionButton(
-                            icon: Icons.fact_check_outlined,
-                            label: 'แสดง Log Admin',
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) =>
-                                      const UserActivityLogPage(),
-                                ),
-                              );
-                            },
-                          ),
-                          _ActionButton(
-                            icon: Icons.report_gmailerrorred_outlined,
-                            label: 'ตรวจสอบข้อโต้แย้งการแก้ไข',
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) =>
-                                      const LogEditDisputePage(),
-                                ),
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: TSizes.md),
-                _SectionCard(
-                  title: 'บัญชีผู้ใช้งาน',
-                  titleColor: TColors.error,
-                  children: [
-                    _ActionGrid(
-                      children: [
-                        _ActionButton(
-                          icon: Icons.delete_outline,
-                          label: 'ลบบัญชีผู้ใช้งาน',
-                          danger: true,
-                          onPressed: () async {
-                            Users? users = await getUsersList();
-                            String tmpUser = 'guest';
-                            if (users != null) {
-                              tmpUser = users.username;
-                            }
-
-                            // ignore: use_build_context_synchronously
-                            _confirmDelete(context, tmpUser);
-                          },
-                        ),
-                        _ActionButton(
-                          icon: Icons.logout,
-                          label: 'ออกจากระบบ',
-                          outlined: true,
-                          onPressed: () async {
-                            await _logOut();
-                            clearUsersList();
-                            // ignore: use_build_context_synchronously
-                            Phoenix.rebirth(context);
-                          },
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-// การ์ดส่วนหัวโปรไฟล์: อวตาร + ชื่อผู้ใช้ + อีเมล + ป้าย Admin (ถ้ามีสิทธิ์)
-class _ProfileHeaderCard extends StatelessWidget {
-  const _ProfileHeaderCard({required this.users, required this.isAdmin});
-
-  final Users users;
-  final bool isAdmin;
-
-  @override
-  Widget build(BuildContext context) {
-    final initial = users.username.isNotEmpty
-        ? users.username[0].toUpperCase()
-        : '?';
-    return Container(
-      padding: const EdgeInsets.all(TSizes.md),
-      decoration: BoxDecoration(
-        color: adaptiveSurfaceColor(context),
-        borderRadius: BorderRadius.circular(TSizes.cardRadiusLg),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 32,
-            backgroundColor: TColors.buttonPrimary,
-            child: Text(
-              initial,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 26,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          const SizedBox(width: TSizes.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        users.username,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: adaptiveTextColor(context),
-                        ),
-                      ),
-                    ),
-                    if (isAdmin) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: TColors.buttonPrimary.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: const Text(
-                          'Admin',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: TColors.buttonPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  users.email,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: adaptiveTextColor(context).withValues(alpha: 0.6),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// การ์ดเนื้อหาแบบเว็บ: หัวข้อ + เส้นคั่นบางๆ + รายการลูก
-class _SectionCard extends StatelessWidget {
-  const _SectionCard({
-    required this.title,
-    required this.children,
-    this.titleColor,
-  });
-
-  final String title;
-  final List<Widget> children;
-  final Color? titleColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(TSizes.md),
-      decoration: BoxDecoration(
-        color: adaptiveSurfaceColor(context),
-        borderRadius: BorderRadius.circular(TSizes.cardRadiusLg),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TSectionHeading(title: title, textColor: titleColor),
-          const SizedBox(height: 4),
-          const Divider(height: 16),
-          ...children,
-        ],
-      ),
-    );
-  }
-}
-
-// จัดการ์ดเมนูเป็นตารางแบบ responsive: มือถือ 2 คอลัมน์, แท็บเล็ต 3, เดสก์ท็อป 4
-class _ActionGrid extends StatelessWidget {
-  const _ActionGrid({required this.children});
-
-  final List<Widget> children;
-
-  static const double _gap = TSizes.sm;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final w = constraints.maxWidth;
-        final cols = w >= 840
-            ? 4
-            : w >= 520
-            ? 3
-            : 2;
-        final tileWidth = (w - _gap * (cols - 1)) / cols;
-        return Wrap(
-          spacing: _gap,
-          runSpacing: _gap,
-          children: [
-            for (final c in children) SizedBox(width: tileWidth, child: c),
-          ],
-        );
-      },
-    );
-  }
-}
-
-// การ์ดเมนู: ไอคอนในวงกลมสีอ่อน + ข้อความใต้ไอคอน ขนาดคงที่ทุกใบให้ตารางดูเรียบร้อย
-class _ActionButton extends StatelessWidget {
-  const _ActionButton({
-    required this.icon,
-    required this.onPressed,
-    this.label,
-    this.badge,
-    this.danger = false,
-    this.outlined = false,
-  });
-
-  final IconData icon;
-  final String? label;
-  // วางไว้มุมขวาบนของการ์ด (เช่น ตัวเลขแจ้งเตือน)
-  final Widget? badge;
-  final VoidCallback onPressed;
-  final bool danger;
-  // outlined = การ์ดโทนกลาง (ไม่ใช่สีหลัก) สำหรับคำสั่งรอง
-  final bool outlined;
-
-  @override
-  Widget build(BuildContext context) {
-    final textColor = adaptiveTextColor(context);
-    final accent = danger
-        ? TColors.error
-        : outlined
-        ? textColor
-        : TColors.buttonPrimary;
-    final radius = BorderRadius.circular(TSizes.cardRadiusMd);
-
-    final child = Text(
-      label ?? '',
-      textAlign: TextAlign.center,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        fontSize: 13.5,
-        height: 1.3,
-        fontWeight: FontWeight.w600,
-        color: danger ? TColors.error : textColor,
-      ),
-    );
-
-    final card = Material(
-      color: accent.withValues(alpha: outlined ? 0.04 : 0.06),
-      borderRadius: radius,
-      child: InkWell(
-        borderRadius: radius,
-        onTap: onPressed,
-        child: Container(
-          // สูงขึ้นตามขนาดตัวอักษรที่ผู้ใช้ตั้ง (accessibility) ไม่ให้ข้อความถูกตัด
-          height:
-              120 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            border: Border.all(color: accent.withValues(alpha: 0.16)),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+        final users = snapshot.data!;
+        final c = Theme.of(context).colorScheme;
+        final profile = DashboardPanel(
+          'ข้อมูลส่วนตัว',
+          Icons.person_outline,
+          Column(
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, size: 22, color: accent),
+              _ProfileValue(
+                Icons.account_circle_outlined,
+                'ชื่อผู้ใช้งาน',
+                users.username,
               ),
-              const SizedBox(height: 8),
-              Flexible(
-                child: DefaultTextStyle.merge(
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    height: 1.3,
-                    fontWeight: FontWeight.w600,
-                    color: textColor,
+              _ProfileValue(
+                Icons.badge_outlined,
+                'ชื่อและนามสกุล',
+                '${users.firstNameid}${users.firstName} ${users.lastName}'
+                    .trim(),
+                edit: () => _editProfile(users),
+              ),
+              _ProfileValue(Icons.email_outlined, 'อีเมล', users.email),
+              _ProfileValue(
+                Icons.cake_outlined,
+                'วันเกิด',
+                formatDate.formatDate(users.birthDate),
+                edit: () => _editProfile(users),
+              ),
+              _ProfileValue(
+                Icons.record_voice_over_outlined,
+                'เสียงอ่าน',
+                users.voiceChoice,
+              ),
+            ],
+          ),
+        );
+        final settings = DashboardPanel(
+          'การตั้งค่าบัญชี',
+          Icons.settings_outlined,
+          Column(
+            children: [
+              _ActionButton(
+                icon: Icons.manage_accounts_outlined,
+                label: 'แก้ไขข้อมูลส่วนตัว',
+                onPressed: () => _editProfile(users),
+              ),
+              _ActionButton(
+                icon: Icons.record_voice_over_outlined,
+                label: 'กำหนดเสียงอ่าน',
+                onPressed: () {
+                  showDialog<String>(
+                    context: context,
+                    builder: (BuildContext context) {
+                      return SetVoice(
+                        tmpUser: users.username, // ส่งค่า tmpUser ไปที่ dialog
+                      );
+                    },
+                  ).then((newVoiceChoice) async {
+                    if (newVoiceChoice == null || !context.mounted) return;
+                    // อัปเดตผ่าน UserProvider เพื่อให้ทั้งแอป (AppBar ฯลฯ)
+                    // เห็นค่าใหม่ทันที ไม่ต้อง logout/รีสตาร์ทแอป
+                    users.voiceChoice = newVoiceChoice;
+                    // ignore: use_build_context_synchronously
+                    context.read<UserProvider>().updateVoiceChoice(
+                      newVoiceChoice,
+                    );
+                    setState(() {});
+                  });
+                },
+              ),
+              _ActionButton(
+                icon: Icons.lock_outline,
+                label: 'เปลี่ยนรหัสผ่าน Tripitaka91',
+                onPressed: () async {
+                  final changed = await showDialog<bool>(
+                    context: context,
+                    barrierDismissible: false,
+                    builder: (_) => ChangePasswordDialog(
+                      username: users.username,
+                      signedInWithGoogle: users.password.isEmpty,
+                    ),
+                  );
+                  if (!context.mounted) return;
+                  if (changed == true) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'เปลี่ยนรหัสผ่าน Tripitaka91 เรียบร้อยแล้ว',
+                        ),
+                      ),
+                    );
+                  }
+                },
+              ),
+              _ActionButton(
+                icon: Icons.open_in_browser_outlined,
+                label: 'เปิดหน้าสมาชิกบนเว็บไซต์',
+                onPressed: () => _openWebMemberPage(),
+              ),
+              _ActionButton(
+                icon: Icons.logout,
+                label: 'ออกจากระบบ',
+                onPressed: () async {
+                  await _logOut();
+                  clearUsersList();
+                  if (context.mounted) Phoenix.rebirth(context);
+                },
+              ),
+            ],
+          ),
+        );
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(14, 16, 14, 28),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 16,
+            children: [
+              MemberWelcome(
+                user: users,
+                edit: () => _editProfile(users),
+                read: () => openLinkInNewTab(tURLmain),
+              ),
+              MemberActivity(
+                key: ValueKey(users.username),
+                username: users.username,
+                open: widget.onOpen,
+                disputes: () => _openWebMemberPage(disputes: true),
+              ),
+              LayoutBuilder(
+                builder: (context, box) =>
+                    box.maxWidth >=
+                        760 * MediaQuery.textScalerOf(context).scale(1)
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 16,
+                        children: [
+                          Expanded(child: profile),
+                          Expanded(child: settings),
+                        ],
+                      )
+                    : Column(
+                        spacing: 16,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [profile, settings],
+                      ),
+              ),
+              if (users.levelAccess == '1')
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: ExpansionTile(
+                    leading: Icon(
+                      Icons.admin_panel_settings_outlined,
+                      color: c.primary,
+                    ),
+                    title: const Text(
+                      'เครื่องมือผู้ดูแลระบบ',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 17,
+                      ),
+                    ),
+                    childrenPadding: const EdgeInsets.all(14),
+                    children: [
+                      FutureBuilder<String>(
+                        future: _adminTotal,
+                        builder: (context, snapshot) =>
+                            Text('สมาชิกทั้งหมด  ${snapshot.data ?? '–'} คน'),
+                      ),
+                      const SizedBox(height: 12),
+                      LayoutBuilder(
+                        builder: (context, box) {
+                          final width = box.maxWidth >= 700
+                              ? (box.maxWidth - 12) / 2
+                              : box.maxWidth;
+                          return Wrap(
+                            spacing: 12,
+                            children: [
+                              for (final action in [
+                                _ActionButton(
+                                  icon: Icons.groups_outlined,
+                                  label: 'แสดงสมาชิกทั้งหมด',
+                                  onPressed: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) => MyUserPage(
+                                          totalMember: totalMembers,
+                                          filterType: 'ชื่อทั้งหมด',
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                                _ActionButton(
+                                  icon: Icons.admin_panel_settings_outlined,
+                                  label: 'แสดงรายชื่อ Admin',
+                                  onPressed: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) => MyUserPage(
+                                          totalMember: totalMembers,
+                                          filterType: 'Admin',
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                                _ActionButton(
+                                  icon: Icons.how_to_reg_outlined,
+                                  label:
+                                      'กำหนดผู้มีสิทธิ์ยืนยันการแก้ไขเสียงอ่าน',
+                                  onPressed: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) => MyUserPage(
+                                          totalMember: totalMembers,
+                                          filterType:
+                                              'ผู้มีสิทธิ์ยืนยันเสียงอ่าน',
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                                _ActionButton(
+                                  icon: Icons.hourglass_empty,
+                                  label: 'สมาชิกรอยืนยัน',
+                                  badge: PendingMemberBadge(
+                                    key: ValueKey(_pendingBadgeVersion),
+                                  ),
+                                  onPressed: () async {
+                                    await Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) => MyUserPage(
+                                          totalMember: totalMembers,
+                                          filterType: 'รอการยืนยัน',
+                                        ),
+                                      ),
+                                    );
+                                    if (!mounted) return;
+                                    setState(() => _pendingBadgeVersion++);
+                                  },
+                                ),
+                                _ActionButton(
+                                  icon: Icons.fact_check_outlined,
+                                  label: 'แสดง Log Admin',
+                                  onPressed: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) =>
+                                            const UserActivityLogPage(),
+                                      ),
+                                    );
+                                  },
+                                ),
+                                _ActionButton(
+                                  icon: Icons.report_gmailerrorred_outlined,
+                                  label: 'ตรวจสอบข้อโต้แย้งการแก้ไข',
+                                  onPressed: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) =>
+                                            const LogEditDisputePage(),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ])
+                                SizedBox(width: width, child: action),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
                   ),
-                  child: child,
+                ),
+              Material(
+                color: c.error.withValues(alpha: .045),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: BorderSide(color: c.error.withValues(alpha: .28)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
+                      Text(
+                        'การลบบัญชีเป็นการถาวรและไม่สามารถกู้คืนได้',
+                        style: TextStyle(color: c.error),
+                      ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          foregroundColor: c.error,
+                          side: BorderSide(color: c.error),
+                        ),
+                        onPressed: () =>
+                            _confirmDelete(context, users.username),
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('ลบบัญชีผู้ใช้งาน'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
           ),
-        ),
-      ),
-    );
-    if (badge == null) return card;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        card,
-        Positioned(top: 8, right: 8, child: badge!),
-      ],
+        );
+      },
     );
   }
 }
 
-// ตัวเลขสมาชิกรอยืนยัน แสดงเป็นป้ายสีแดงมุมการ์ด เฉพาะเมื่อยังมีค้างอยู่ (> 0)
+class _ProfileValue extends StatelessWidget {
+  const _ProfileValue(this.icon, this.label, this.value, {this.edit});
+  final IconData icon;
+  final String label, value;
+  final VoidCallback? edit;
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(icon, size: 20, color: c.onSurfaceVariant),
+      title: Text(
+        label,
+        style: TextStyle(fontSize: 13, color: c.onSurfaceVariant),
+      ),
+      subtitle: Text(
+        value.isEmpty ? '–' : value,
+        style: TextStyle(
+          fontSize: 15,
+          color: c.onSurface,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      onTap: edit,
+      trailing: edit == null
+          ? null
+          : Icon(Icons.edit_outlined, size: 18, color: c.primary),
+    );
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  const _ActionButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.badge,
+  });
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+  final Widget? badge;
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onPressed,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: c.primary.withValues(alpha: .09),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(icon, size: 20, color: c.primary),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 15,
+                ),
+              ),
+            ),
+            ?badge,
+            Icon(Icons.chevron_right, size: 19, color: c.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class PendingMemberBadge extends StatefulWidget {
   const PendingMemberBadge({super.key});
 

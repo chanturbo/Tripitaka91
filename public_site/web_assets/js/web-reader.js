@@ -57,6 +57,17 @@ $(function () {
         }
     }
 
+    function requestPages(page, count, referenced) {
+        return $.ajax({
+            url: '/tri91_process.php', method: 'POST', dataType: 'text', timeout: 30000,
+            data: {
+                book_id: book, book_page: page, book_page_sub: referenced ? pageSub : '',
+                book_line: referenced ? line : 0, book_pageMax: pageLimit, row_count: count,
+                keyword, screen: window.innerWidth <= 600 ? 1 : 0, screen_width: window.innerWidth
+            }
+        });
+    }
+
     function loadPages(direction) {
         const initial = direction === 'initial';
         const previous = direction === 'previous';
@@ -85,23 +96,7 @@ $(function () {
         }
         announce(status, 'กำลังโหลด…', initial);
 
-        $.ajax({
-            url: '/tri91_process.php',
-            method: 'POST',
-            dataType: 'text',
-            timeout: 30000,
-            data: {
-                book_id: book,
-                book_page: page,
-                book_page_sub: initial ? pageSub : '',
-                book_line: initial ? line : 0,
-                book_pageMax: pageLimit,
-                row_count: count,
-                keyword: keyword,
-                screen: window.innerWidth <= 600 ? 1 : 0,
-                screen_width: window.innerWidth
-            }
-        }).done(function (html) {
+        requestPages(page, count, initial).done(function (html) {
             if (!html.trim()) {
                 showError();
                 return;
@@ -136,6 +131,19 @@ $(function () {
             }
         });
     }
+
+    reader.addEventListener('reader-reported', event => {
+        const { trigger, done } = event.detail;
+        const page = Number(trigger.dataset.page);
+        requestPages(page, 1, page === startingPage).done(html => {
+            const fragment = new DOMParser().parseFromString(html, 'text/html');
+            const content = fragment.querySelector('.reader-page-title')?.nextElementSibling;
+            const old = trigger.closest('.reader-page-title').nextElementSibling;
+            if (!content || !old || !content.querySelector('.showCorrect')) return done(false);
+            old.replaceWith(content);
+            done(true);
+        }).fail(() => done(false));
+    });
 
     if (pageLimit > 0) {
         lineButton.addEventListener('click', function () {

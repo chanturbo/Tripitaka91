@@ -43,6 +43,10 @@ try {
         $sql .= " AND tripitaka91_book = :book";  // กรองตาม tripitaka91_book
     }
 
+    $status = $_POST['status'] ?? 'all';
+    if ($status === 'pending') $sql .= " AND book_suscess = 0";
+    if ($status === 'confirmed') $sql .= " AND book_suscess = 1";
+    if (isset($_POST['status'])) $sql .= " ORDER BY tripitaka91_book, tripitaka91_page, tripitaka91_page_sub, tripitaka91_line";
     $sql .= " LIMIT :limit OFFSET :offset";  // เพิ่ม limit และ offset
 
     $stmt = $conn->prepare($sql);
@@ -58,7 +62,7 @@ try {
 
     $result = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    if ($result) {
+    if ($result || isset($_POST['status'])) {
         echo json_encode([
             'success' => true,
             'message' => $result

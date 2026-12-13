@@ -30,6 +30,21 @@ try {
     $db = new Database(); // สร้างอ็อบเจกต์ Database
     $conn = $db->getConnection(); // รับการเชื่อมต่อ PDO
     
+    if (($_POST['dashboard'] ?? '') === '1') {
+        require_once __DIR__ . '/report_summary.php';
+        header('Cache-Control: no-store');
+        $mine = report_summary($conn, false, $username);
+        echo json_encode([
+            'success' => true,
+            'total_logs' => $mine['total'],
+            'text' => $mine,
+            'speech' => report_summary($conn, true, $username),
+            'system_text' => report_summary($conn, false, null),
+            'system_speech' => report_summary($conn, true, null),
+        ]);
+        exit;
+    }
+
     $sql = "SELECT COUNT(*) as total
             FROM log_edit
             WHERE tripitaka91_user = :username";

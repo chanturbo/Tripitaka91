@@ -31,7 +31,7 @@ function member_current(): array
     return $_SESSION['member'] ?? [];
 }
 
-function member_require_login(string $redirectTo = 'login.php'): void
+function member_require_login(string $redirectTo = 'login'): void
 {
     if (!member_logged_in()) {
         header('Location: ' . $redirectTo);
@@ -71,7 +71,7 @@ function member_is_admin(PDO $conn): bool
     return $row !== false && (int) $row['level_access'] === 1;
 }
 
-function member_require_admin(PDO $conn, string $redirectTo = 'member.php'): void
+function member_require_admin(PDO $conn, string $redirectTo = 'member'): void
 {
     member_require_login();
     if (!member_is_admin($conn)) {

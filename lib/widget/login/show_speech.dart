@@ -4,7 +4,8 @@ import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
 import 'package:tripitaka91/widget/login/show_logspeech.dart';
 
 class ShowSpeech extends StatefulWidget {
-  const ShowSpeech({super.key});
+  final String initialStatus;
+  const ShowSpeech({this.initialStatus = "all", super.key});
 
   @override
   State<ShowSpeech> createState() => _ShowSpeechState();
@@ -21,14 +22,17 @@ class _ShowSpeechState extends State<ShowSpeech> {
 
   void _getUser() async {
     _usersData = await getUsersList();
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
     return Center(
       child: _usersData != null
-          ? LogSpeechScreen(username: _usersData!.username)
+          ? LogSpeechScreen(
+              initialStatus: widget.initialStatus,
+              username: _usersData!.username,
+            )
           : const Center(child: CircularProgressIndicator()),
     );
   }
