@@ -53,3 +53,12 @@ def production_db_config():
         password=secret("db_pass", "TRI91_DB_PASS"),
         database=secret("db_name", "TRI91_DB_NAME"),
     )
+
+
+def anthropic_api_key():
+    """Used by tools/log_edit_bulk_review/llm_review.py. Checks the
+    ANTHROPIC_API_KEY env var first (same precedence the Anthropic SDK's
+    own zero-arg client would use), then falls back to an 'anthropic_api_key'
+    entry in tri91_config/secrets.php -- add one there if you don't want to
+    set the env var every session."""
+    return secret("anthropic_api_key", "ANTHROPIC_API_KEY")

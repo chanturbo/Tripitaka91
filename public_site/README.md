@@ -63,3 +63,26 @@ convention even before this move — this just makes it explicit.
 
 This is a local staging copy — editing files here does **not** change the
 live site. Upload changes to the server yourself.
+
+For the editorial workflow, apply the schema migrations on a staging copy before
+deploying PHP or the Flutter Web build. Apply the existing log-edit and speech
+review migrations first, then `tools/editorial_workflow_migration/migration.sql`.
+Verify that both triggers exist. One queues a speech review after a change to the
+text, and the other records old and new pronunciation rules when they go live.
+
+To queue existing corrections, run `tools/editorial_workflow_migration/backfill_audio_review.sql`
+after the migration. It queues the latest active history entry for each full
+position whose current text still matches, and preserves any existing review.
+The admin queue shows the most recently applied corrections first among
+entries that have not been marked for further work.
+
+Publish the PHP pages, their `workspace/` endpoints and `web_assets/`, and the
+Flutter Web build together. Use a member account and an admin account to check
+both approval paths, the speech preview, and an end-to-end objection and restore
+on staging. Include a lettered sub-page and verify that approved wording and
+pronunciation changes return fresh audio. The original runtime configuration and
+audio directories are managed separately from the deployment files.
+
+Older speech AI reviews without the pronunciation snapshot must be reviewed
+again before approval. Older live pronunciation rules without a history entry
+can receive objections, but automatic rollback requires a matching history entry.

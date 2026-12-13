@@ -593,17 +593,25 @@ class _MemberDisplayState extends State<MemberDisplay> {
                         ),
                         _ActionButton(
                           icon: Icons.lock_outline,
-                          label: 'เปลี่ยนรหัสผ่าน',
+                          label: 'เปลี่ยนรหัสผ่าน Tripitaka91',
                           onPressed: () async {
-                            final value = await showDialog(
+                            final changed = await showDialog<bool>(
                               context: context,
-                              builder: (BuildContext context) {
-                                return const ChangePasswordDialog();
-                              },
+                              barrierDismissible: false,
+                              builder: (_) => ChangePasswordDialog(
+                                username: users.username,
+                                signedInWithGoogle: users.password.isEmpty,
+                              ),
                             );
                             if (!context.mounted) return;
-                            if (value == true) {
-                              Navigator.of(context).pop();
+                            if (changed == true) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'เปลี่ยนรหัสผ่าน Tripitaka91 เรียบร้อยแล้ว',
+                                  ),
+                                ),
+                              );
                             }
                           },
                         ),

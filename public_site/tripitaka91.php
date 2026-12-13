@@ -121,6 +121,9 @@
     <?php
     $showDharmaWheel = true;
     $showAppAndWebNav = true;
+    $siteNavTitle = $book_pageMax > 0
+        ? 'เล่ม ' . $book_id . ' มีทั้งหมด ' . number_format($book_pageMax) . ' หน้า'
+        : '';
     require __DIR__ . '/tri91_legacy/include_file/site_nav.php';
     ?>
 
@@ -142,9 +145,9 @@
                             <div class="reader-before">
                                 <a class="btn reader-secondary-btn reader-page-nav reader-back" href="<?php echo $readerCatalogHref; ?>">
                                     <i class="fa fa-arrow-left" aria-hidden="true"></i>
-                                    <span>ดูสารบัญเล่ม <?php echo $book_id; ?></span>
+                                    <span>ดูสารบัญ เล่ม <?php echo $book_id; ?></span>
                                 </a>
-                                <button type="button" class="btn reader-secondary-btn reader-page-nav" id="more-data-back" aria-controls="response" hidden>แสดงหน้า</button>
+                                <button type="button" class="btn reader-secondary-btn reader-page-nav" id="more-data-back" aria-controls="response" hidden>แสดงหน้าที่</button>
                                 <?php if ($book_pageMax > 0): ?>
                                     <button type="button" class="btn reader-secondary-btn reader-line-toggle" id="hide_line" aria-controls="response" aria-pressed="false">แสดงเลขบรรทัด</button>
                                 <?php endif; ?>

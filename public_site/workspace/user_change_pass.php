@@ -1,75 +1,53 @@
 <?php
 require_once 'db_connect.php';
 require_once 'websiteconfig.php';
-header("Access-Control-Allow-Origin: *");
+require_once 'member_password.php';
+header('Access-Control-Allow-Origin: *');
 header('Content-Type: application/json');
 
-try {
-    $webconfig = new WebsiteConfig();
-    $db = new Database(); // สร้างอ็อบเจกต์ Database
-    $conn = $db->getConnection(); // รับการเชื่อมต่อ PDO
-
-    $token = isset($_POST["token"]) ? $_POST["token"] : '';
-    $email = isset($_POST["email"]) ? $_POST["email"] : '';
-    $oldPassword = isset($_POST["old_password"]) ? $_POST["old_password"] : '';
-    $newPassword = isset($_POST["new_password"]) ? $_POST["new_password"] : '';
-
-    // ตรวจสอบความถูกต้องของ Token ก่อนดำเนินการต่อ
-    $tokenkey = $webconfig->getToken();
-    if ($token != $tokenkey) {
-        echo json_encode([
-            'success' => false,
-            'message' => 'Token ไม่ถูกต้อง'
-        ], JSON_UNESCAPED_UNICODE);
-        die(); // หยุดการทำงานถ้า Token ไม่ถูกต้อง
-    }
-
-    // ตรวจสอบชื่อผู้ใช้และรหัสผ่านในฐานข้อมูล
-    $sql = "SELECT * FROM users WHERE email = :email OR username = :email";
-    $stmt = $conn->prepare($sql);
-    $stmt->bindParam(':email', $email);
-    $stmt->execute();
-    
-    $user = $stmt->fetch(PDO::FETCH_ASSOC);
-    
-    if ($user) {
-        // ตรวจสอบรหัสผ่านเดิม
-        if (password_verify($oldPassword, $user['password'])) {
-            // รหัสผ่านเก่าถูกต้อง
-            // อัพเดทรหัสผ่านใหม่ในฐานข้อมูล
-            $hashedPassword = password_hash($newPassword, PASSWORD_DEFAULT);
-            $updateSql = "UPDATE users SET password = :password WHERE email = :email OR username = :email";
-            $updateStmt = $conn->prepare($updateSql);
-            $updateStmt->bindParam(':password', $hashedPassword);
-            $updateStmt->bindParam(':email', $email);
-            $updateStmt->execute();
-
-            echo json_encode([
-                'success' => true,
-                'message' => 'รีเซ็ตรหัสผ่านสำเร็จ',
-                // ส่ง hash ใหม่กลับไปให้แอปอัปเดตค่าที่เก็บไว้ (ใช้ยืนยันตัวตนตอนแก้ไขโปรไฟล์)
-                'password_hash' => $hashedPassword,
-            ], JSON_UNESCAPED_UNICODE);
-        } else {
-            // ไม่พบผู้ใช้หรือรหัสผ่านเก่าไม่ถูกต้อง
-            echo json_encode([
-                'success' => false,
-                'message' => 'รหัสผ่านเดิมไม่ถูกต้อง'
-            ], JSON_UNESCAPED_UNICODE);
-        }
-    } else {
-        // ไม่พบผู้ใช้หรือรหัสผ่านเก่าไม่ถูกต้อง
-        echo json_encode([
-            'success' => false,
-            'message' => 'อีเมล์หรือรหัสผ่านเก่าไม่ถูกต้อง'
-        ], JSON_UNESCAPED_UNICODE);
-    }
-
-} catch (Exception $e) {
-    // จัดการข้อผิดพลาดที่เกิดขึ้นจากการเชื่อมต่อหรือการประมวลผล SQL
-    echo json_encode([
-        'success' => false,
-        'message' => 'ไม่สามารถติดต่อฐานข้อมูลได้: ' . $e->getMessage()
-    ], JSON_UNESCAPED_UNICODE);
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    echo json_encode(['success' => false, 'message' => 'Method not allowed'], JSON_UNESCAPED_UNICODE);
+    exit;
 }
-?>
+
+try {
+    $token = $_POST['token'] ?? '';
+    $tokenKey = (new WebsiteConfig())->getToken();
+    if (!is_string($token) || $tokenKey === '' || !hash_equals($tokenKey, $token)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Token ไม่ถูกต้อง'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    $conn = (new Database())->getConnection();
+    $username = $_POST['username'] ?? '';
+    if ($username === '') {
+        // Older apps submit a username or email in the email field.
+        $identifier = $_POST['email'] ?? '';
+        if (is_string($identifier) && $identifier !== '') {
+            $account = $conn->prepare('SELECT username FROM users
+                WHERE active = 1 AND (username = :login_name OR email = :login_email) LIMIT 2');
+            $account->execute(['login_name' => $identifier, 'login_email' => $identifier]);
+            $matches = $account->fetchAll(PDO::FETCH_COLUMN);
+            $username = count($matches) === 1 ? $matches[0] : '';
+        }
+    }
+    if (!is_string($username) || $username === '') {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'ชื่อผู้ใช้หรือรหัสผ่านเดิมไม่ถูกต้อง'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    $newPassword = $_POST['new_password'] ?? '';
+    $result = change_tripitaka_password($conn, $username, $_POST['old_password'] ?? '',
+        $newPassword, $_POST['confirm_password'] ?? $newPassword);
+    http_response_code($result['status']);
+    unset($result['status']);
+    // Password-based app sessions refresh their cached hash after the change.
+    echo json_encode($result, JSON_UNESCAPED_UNICODE);
+} catch (Exception $e) {
+    error_log('Tripitaka91 app password change failed');
+    http_response_code(500);
+    echo json_encode(['success' => false, 'message' => 'เปลี่ยนรหัสผ่านไม่สำเร็จ กรุณาลองอีกครั้ง'], JSON_UNESCAPED_UNICODE);
+}

@@ -1,6 +1,7 @@
 <?php
 require_once 'db_connect.php';
 require_once 'websiteconfig.php';
+require_once 'log_edit_proposal.php';
 header("Access-Control-Allow-Origin: *");
 header('Content-Type: application/json');
 
@@ -34,65 +35,29 @@ try {
         
     $db = new Database(); // สร้างอ็อบเจกต์ Database
     $conn = $db->getConnection(); // รับการเชื่อมต่อ PDO
-    
-    // เริ่ม Transaction
-    $conn->beginTransaction();
 
-    // กำหนด SQL UPDATE 
-    $sql_update = "UPDATE log_edit
-                   SET book_detail_new = :bookdetail,
-                       book_confirm = 1
-                   WHERE tripitaka91_book = :bookid
-                   AND tripitaka91_page = :bookpage
-                   AND tripitaka91_page_sub = :pagesub
-                   AND tripitaka91_line = :bookline";
-
-    $stmt_update = $conn->prepare($sql_update);
-    $stmt_update->bindValue(':bookdetail', $bookdetail, PDO::PARAM_STR);
-    $stmt_update->bindValue(':bookid', $bookid, PDO::PARAM_STR);
-    $stmt_update->bindValue(':bookpage', $bookpage, PDO::PARAM_INT);
-    $stmt_update->bindValue(':pagesub', $pagesub, PDO::PARAM_STR);
-    $stmt_update->bindValue(':bookline', $bookline, PDO::PARAM_INT);
-    $stmt_update->execute();
-
-    // ตรวจสอบว่ามีการอัปเดตเรียบร้อย
-    $rowsAffected = $stmt_update->rowCount();
-    if ($rowsAffected <= 0) {
-        $conn->rollBack(); // ถ้าไม่มีการอัปเดตให้ยกเลิก Transaction และส่งข้อความว่าไม่สามารถอัปเดตข้อมูลได้
-        echo json_encode([
-            'success' => false,
-            'message' => 'ไม่พบข้อมูลที่ต้องการอัปเดต'
-        ], JSON_UNESCAPED_UNICODE);
-        die();
+    $action = $_POST['action'] ?? '';
+    if ($action === 'proposal_detail' || $action === 'proposal_submit') {
+        $member = $conn->prepare('SELECT username FROM users WHERE username = ? AND active = 1');
+        $member->execute([$username]);
+        $memberName = $member->fetchColumn();
+        $response = $memberName
+            ? le_handle_proposal($conn, $_POST, $memberName, $action === 'proposal_submit')
+            : ['success' => false, 'message' => 'กรุณาเข้าสู่ระบบก่อนเสนอคำแก้'];
+        echo json_encode($response, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        exit;
     }
 
-    // กำหนด SQL INSERT    
-    $sql_insert = "INSERT INTO log_edit_confirm (tripitaka91_book, tripitaka91_page, tripitaka91_page_sub, tripitaka91_line, tripitaka91_user, tripitaka91_ip)
-                   VALUES (:bookid, :bookpage, :pagesub, :bookline, :username, :ip)";
-
-    $stmt_insert = $conn->prepare($sql_insert);
-    $stmt_insert->bindValue(':bookid', $bookid, PDO::PARAM_INT);
-    $stmt_insert->bindValue(':bookpage', $bookpage, PDO::PARAM_INT);
-    $stmt_insert->bindValue(':pagesub', $pagesub, PDO::PARAM_STR);
-    $stmt_insert->bindValue(':bookline', $bookline, PDO::PARAM_INT);
-    $stmt_insert->bindValue(':username', $username, PDO::PARAM_STR);
-    // รับค่า IP address จากผู้ใช้
-    $client_ip = $_SERVER['HTTP_X_FORWARDED_FOR'];
-    $stmt_insert->bindValue(':ip', $client_ip, PDO::PARAM_STR);
-
-    $stmt_insert->execute();
-
-    // Commit Transaction เมื่อไม่มีข้อผิดพลาดเกิดขึ้นในการประมวลผล
-    $conn->commit();
-
-    echo json_encode([
-        'success' => true,
-        'message' => 'อัปเดตข้อมูลและบันทึกข้อมูลเข้าฐานข้อมูลเรียบร้อย'
-    ], JSON_UNESCAPED_UNICODE);
+    $position = le_proposal_position(['book' => $bookid, 'page' => $bookpage, 'page_sub' => $pagesub, 'line' => $bookline]);
+    $detail = $position ? le_proposal_detail($conn, $position) : null;
+    $result = $detail
+        ? le_submit_proposal($conn, $position, $username, $detail['revision'], (string) $bookdetail)
+        : ['success' => false, 'message' => 'ไม่พบรายการที่รอตรวจ'];
+    echo json_encode($result, JSON_UNESCAPED_UNICODE);
 
 } catch (Exception $e) {
     // Rollback Transaction ในกรณีที่เกิดข้อผิดพลาด
-    $conn->rollBack();
+    if (isset($conn) && $conn->inTransaction()) $conn->rollBack();
     // จัดการข้อผิดพลาดที่เกิดขึ้นจากการเชื่อมต่อหรือการประมวลผล SQL
     echo json_encode([
         'success' => false,

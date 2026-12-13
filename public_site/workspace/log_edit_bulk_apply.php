@@ -78,7 +78,7 @@ function le_bulk_apply_candidate_keys(PDO $conn): array
  * เรื่องนี้ใน le_recompute_all() ของ log_edit_classifier.php)
  * คืนค่า [$rowsByKey, $currentByKey] โดย $currentByKey[key] = [book_detail, book_detail_old]
  */
-function le_bulk_apply_fetch_chunk(PDO $conn, array $keys): array
+function le_bulk_apply_fetch_chunk(PDO $conn, array $keys, bool $lock = false): array
 {
     $rowsByKey = [];
     $currentByKey = [];
@@ -118,7 +118,7 @@ function le_bulk_apply_fetch_chunk(PDO $conn, array $keys): array
          FROM le_bulk_apply_keys t
          JOIN tripitaka91_91book_line l
            ON l.book_id = t.book_id AND l.book_pages = t.book_pages
-              AND l.book_pages_sub = t.book_pages_sub AND l.book_lines = t.book_lines'
+              AND l.book_pages_sub = t.book_pages_sub AND l.book_lines = t.book_lines' . ($lock ? ' FOR UPDATE' : '')
     );
     foreach ($stmtCur->fetchAll(PDO::FETCH_ASSOC) as $row) {
         $key = $row['book_id'] . '|' . $row['book_pages'] . '|' . $row['book_pages_sub'] . '|' . $row['book_lines'];
@@ -130,12 +130,12 @@ function le_bulk_apply_fetch_chunk(PDO $conn, array $keys): array
                 le.tripitaka91_page_sub AS page_sub, le.tripitaka91_line AS line,
                 le.tripitaka91_user AS user, le.book_detail_old, le.book_detail_new,
                 le.tripitaka91_wordincorrect, le.tripitaka91_wordcorrect,
-                le.book_confirm, le.tripitaka91_dateedit
+                le.book_confirm, le.tripitaka91_dateedit, le.bucket
          FROM le_bulk_apply_keys t
          JOIN log_edit le
            ON le.tripitaka91_book = t.book_id AND le.tripitaka91_page = t.book_pages
               AND le.tripitaka91_page_sub = t.book_pages_sub AND le.tripitaka91_line = t.book_lines
-         WHERE le.book_suscess = 0'
+         WHERE le.book_suscess = 0' . ($lock ? ' FOR UPDATE' : '')
     );
     foreach ($stmtRows->fetchAll(PDO::FETCH_ASSOC) as $row) {
         $key = $row['book'] . '|' . $row['page'] . '|' . $row['page_sub'] . '|' . $row['line'];
@@ -150,16 +150,23 @@ function le_bulk_apply_fetch_chunk(PDO $conn, array $keys): array
 /**
  * ดูตัวอย่างก่อนรันจริง (dry-run, ไม่เขียนอะไร) — ตรวจคุณสมบัติสดจากข้อมูล
  * จริงทุกตำแหน่งใน candidate list (ไม่ใช่เชื่อ bucket ที่แคชไว้เฉยๆ) คืนค่า
- * จำนวนต่อ bucket + ตัวอย่างข้อความก่อน/หลัง (จำกัด 20 รายการต่อ bucket) +
+ * จำนวนต่อ bucket + ข้อความก่อน/หลังของหน้าที่เลือก +
  * จำนวนที่ cache ไม่ตรงกับความเป็นจริงสด (stale_mismatch)
  */
-function le_bulk_apply_preview(PDO $conn): array
+function le_bulk_apply_preview(PDO $conn, int $page = 1, bool $descending = false): array
 {
+    require_once __DIR__ . '/web_list_page.php';
     $keys = le_bulk_apply_candidate_keys($conn);
+    if ($descending) {
+        rsort($keys);
+    } else {
+        sort($keys);
+    }
     [$rowsByKey, $currentByKey] = le_bulk_apply_fetch_chunk($conn, $keys);
 
     $counts = ['auto_apply' => 0, 'manual_fulltext' => 0];
-    $samples = ['auto_apply' => [], 'manual_fulltext' => []];
+    $pageRows = $lastPage = [];
+    $total = 0;
     $staleMismatch = 0;
 
     foreach ($keys as $tuple) {
@@ -175,20 +182,27 @@ function le_bulk_apply_preview(PDO $conn): array
             continue;
         }
         $counts[$eligible['bucket']]++;
-        if (count($samples[$eligible['bucket']]) < 20) {
-            $samples[$eligible['bucket']][] = [
-                'book' => $tuple[0], 'page' => $tuple[1], 'page_sub' => $tuple[2], 'line' => $tuple[3],
-                'old_text' => $eligible['old_text'], 'new_text' => $eligible['new_text'],
-            ];
+        if ($total % WEB_LIST_PAGE_SIZE === 0) {
+            $lastPage = [];
         }
+        $row = [
+            'book' => $tuple[0], 'page' => $tuple[1], 'page_sub' => $tuple[2], 'line' => $tuple[3],
+            'bucket' => $eligible['bucket'], 'old_text' => $eligible['old_text'], 'new_text' => $eligible['new_text'],
+        ];
+        $lastPage[] = $row;
+        if (intdiv($total, WEB_LIST_PAGE_SIZE) + 1 === $page) {
+            $pageRows[] = $row;
+        }
+        $total++;
     }
 
+    $info = web_page_info($total, $page);
     return [
         'counts' => $counts,
-        'samples' => $samples,
-        'total_safe' => $counts['auto_apply'] + $counts['manual_fulltext'],
+        'rows' => $page === $info['page'] ? $pageRows : $lastPage,
+        'total_safe' => $total,
         'stale_mismatch' => $staleMismatch,
-    ];
+    ] + $info;
 }
 
 /**
@@ -210,10 +224,10 @@ function le_bulk_apply_execute(PDO $conn, string $appliedBy): array
     $skipped = [];
 
     foreach (array_chunk($keys, $chunkSize) as $chunk) {
-        [$rowsByKey, $currentByKey] = le_bulk_apply_fetch_chunk($conn, $chunk);
-
         $conn->beginTransaction();
         try {
+            [$rowsByKey, $currentByKey] = le_bulk_apply_fetch_chunk($conn, $chunk, true);
+            $chunkApplied = ['auto_apply' => 0, 'manual_fulltext' => 0];
             foreach ($chunk as $tuple) {
                 [$book, $page, $pageSub, $line] = $tuple;
                 $key = "$book|$page|$pageSub|$line";
@@ -251,6 +265,10 @@ function le_bulk_apply_execute(PDO $conn, string $appliedBy): array
                     $stmtHist->bindValue(':after', $eligible['new_text'], PDO::PARAM_STR);
                     $stmtHist->bindValue(':by', $appliedBy, PDO::PARAM_STR);
                     $stmtHist->execute();
+                    $historyId = (int) $conn->lastInsertId();
+                    if ($eligible['new_text'] !== $currentText) {
+                        $conn->prepare('INSERT IGNORE INTO log_edit_audio_review (history_id) VALUES (?)')->execute([$historyId]);
+                    }
 
                     $stmtLine = $conn->prepare(
                         'UPDATE tripitaka91_91book_line
@@ -277,15 +295,16 @@ function le_bulk_apply_execute(PDO $conn, string $appliedBy): array
                     $stmtLog->execute();
 
                     $conn->exec('RELEASE SAVEPOINT loc');
-                    $applied[$eligible['bucket']]++;
+                    $chunkApplied[$eligible['bucket']]++;
                 } catch (Throwable $e) {
                     $conn->exec('ROLLBACK TO SAVEPOINT loc');
                     $skipped[] = [$book, $page, $pageSub, $line, 'write error: ' . $e->getMessage()];
                 }
             }
             $conn->commit();
+            foreach ($chunkApplied as $bucket => $count) $applied[$bucket] += $count;
         } catch (Throwable $e) {
-            $conn->rollBack();
+            if ($conn->inTransaction()) $conn->rollBack();
             foreach ($chunk as $tuple) {
                 $skipped[] = [$tuple[0], $tuple[1], $tuple[2], $tuple[3], 'chunk error: ' . $e->getMessage()];
             }

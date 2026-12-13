@@ -132,6 +132,11 @@
 .reader-correction-comparison dd { margin: 0 0 6px; white-space: pre-wrap; }
 .reader-correction-old { color: #9d2724; }
 .reader-correction-new { color: #24683b; font-weight: 600; }
+.reader-correction-action {
+    margin: 8px 0 0;
+    text-align: right;
+}
+.reader-correction-action a { font-size: 14px; }
 
 @media (max-width: 767px) {
     .reader-before { grid-template-columns: auto minmax(0, 1fr); }

@@ -1,6 +1,7 @@
 <?php
 require_once 'db_connect.php';
 require_once 'websiteconfig.php';
+require_once 'log_edit_proposal.php';
 header("Access-Control-Allow-Origin: *");
 header('Content-Type: application/json');
 
@@ -12,6 +13,7 @@ try {
     $bookpage = isset($_POST["bookpage"]) ? $_POST["bookpage"] : '';
     $bookline = isset($_POST["bookline"]) ? $_POST["bookline"] : '';
     $pagesub = isset($_POST["pagesub"]) ? $_POST["pagesub"] : '';
+    $proposal = $_POST['expected_proposal'] ?? null;
 
     $tokenkey = $webconfig->getToken();
     if ($token != $tokenkey) {
@@ -23,7 +25,7 @@ try {
     }
 
     // เพิ่มเงื่อนไขเพื่อตรวจสอบว่า username ไม่เป็นค่าว่าง
-    if (empty($username)) {
+    if (empty($username) || ($proposal !== null && !is_string($proposal))) {
         echo json_encode([
             'success' => false,
             'message' => 'กรุณากรอกชื่อผู้ใช้'
@@ -36,6 +38,12 @@ try {
     
     // เริ่ม Transaction
     $conn->beginTransaction();
+    $position = le_proposal_position(['book' => $bookid, 'page' => $bookpage, 'page_sub' => $pagesub, 'line' => $bookline]);
+    if ($position && (le_proposal_detail($conn, $position, true)['returned_for_revision'] ?? false)) {
+        $conn->rollBack();
+        echo json_encode(['success' => false, 'message' => 'รายการนี้ถูกส่งกลับแก้ไขแล้ว'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
 
     // กำหนดค่า SQL UPDATE สำหรับตาราง log_edit
     $sql_update = "UPDATE log_edit
@@ -43,13 +51,19 @@ try {
                    WHERE tripitaka91_book = :book
                    AND tripitaka91_page = :page
                    AND tripitaka91_page_sub = :pagesub
-                   AND tripitaka91_line = :line";
+                   AND tripitaka91_line = :line AND book_suscess = 0";
+    if ($proposal !== null) {
+        $sql_update .= " AND book_detail_new <> '' AND BINARY book_detail_new = BINARY :proposal";
+    }
 
     $stmt_update = $conn->prepare($sql_update);
     $stmt_update->bindParam(':book', $bookid, PDO::PARAM_INT);
     $stmt_update->bindParam(':page', $bookpage, PDO::PARAM_INT);
     $stmt_update->bindParam(':pagesub', $pagesub, PDO::PARAM_STR);
     $stmt_update->bindParam(':line', $bookline, PDO::PARAM_INT);
+    if ($proposal !== null) {
+        $stmt_update->bindValue(':proposal', $proposal, PDO::PARAM_STR);
+    }
     $stmt_update->execute();
 
     // ตรวจสอบว่ามีการอัปเดตเรียบร้อย
@@ -58,7 +72,7 @@ try {
         $conn->rollBack(); // ถ้าไม่มีการอัปเดตให้ยกเลิก Transaction และส่งข้อความว่าไม่สามารถอัปเดตข้อมูลได้
         echo json_encode([
             'success' => false,
-            'message' => 'ไม่พบข้อมูลที่ต้องการอัปเดต'
+            'message' => 'คำเสนอเปลี่ยนแล้ว กรุณาโหลดข้อมูลล่าสุดก่อนยืนยัน'
         ], JSON_UNESCAPED_UNICODE);
         die();
     }

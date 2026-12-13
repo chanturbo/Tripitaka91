@@ -273,6 +273,19 @@ function tri91PreserveIndentSpacing($text, $screen) {
                                                 . '</dd></dl>';
                                         }
 
+                                        if ((int) $book_lines > 0) {
+                                            $memberQuery = http_build_query([
+                                                'dispute_book' => (int) $row['book_id'],
+                                                'dispute_page' => (int) $row['book_pages'],
+                                                'dispute_page_sub' => (string) ($row['book_pages_sub'] ?? ''),
+                                                'dispute_line' => (int) $book_lines,
+                                                'proposal' => $isFixed ? 0 : 1,
+                                            ]);
+                                            $memberUrl = '/member.php?' . $memberQuery . ($isFixed ? '#member-applied' : '#member-proposal-queue');
+                                            $linkLabel = $isFixed ? 'แจ้งข้อโต้แย้งการแก้ไข' : 'ตรวจและเสนอคำแก้';
+                                            $reportHtml .= '<p class="reader-correction-action"><a href="' . tri91CorrectionEscape($memberUrl) . '">' . $linkLabel . '</a></p>';
+                                        }
+
                                         $reportHtml = tri91CorrectionEscape($reportHtml . '</div>');
                                         $book_detail .= "<span style=\"{$gutter_left_style}\"><span class=\"showCorrect\" role=\"button\" tabindex=\"0\""
                                             . " aria-label=\"ดูรายงานคำที่น่าจะผิด\" data-correction=\"{$reportHtml}\">"

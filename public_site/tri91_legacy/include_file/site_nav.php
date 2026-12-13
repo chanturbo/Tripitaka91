@@ -36,6 +36,9 @@ HTML;
                 <?php endif; ?>
             </div>
             <?php if (!empty($showAppAndWebNav)): ?>
+            <?php if (!empty($siteNavTitle)): ?>
+            <span class="site-nav-context"><span><?php echo htmlspecialchars($siteNavTitle, ENT_QUOTES, 'UTF-8'); ?></span></span>
+            <?php endif; ?>
             <div class="site-nav-destination-links">
                 <a href="/">
                     <i class="fa fa-exchange" aria-hidden="true"></i>

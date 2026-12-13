@@ -52,7 +52,9 @@ $audio_filename = $audio_folder_path . '/' . $file_name . '.mp3';
 if($title == '4'){        
     $randomNumber = rand(10, 99); // สุ่มเลข 2 หลัก    
     $audio_filename = $audio_folder_path . '/' . $file_name . '-' . $randomNumber . '.mp3';
-    $folderCreator->deleteMp3Files($audio_folder_path);
+    if (empty($editorialPreview)) {
+        $folderCreator->deleteMp3Files($audio_folder_path);
+    }
 }
 
 function thaiToArabic($thaiNumber) {
@@ -152,7 +154,12 @@ function applyConfirmedPronunciations($text) {
   // เหตุผลของลำดับการทำงานในฟังก์ชัน applyConfirmedPronunciations ด้านบน) —
   // ไม่จำกัดเฉพาะ title ใดค่าหนึ่ง เพราะใช้ได้ทั้งบรรทัดพระไตรปิฎก, หัวข้อธรรม/
   // สารบัญ, พจนานุกรม, ผลค้นหา
-  $text_to_convert = applyConfirmedPronunciations($text_to_convert);
+  if (empty($editorialLiteralPreview)) {
+      $text_to_convert = applyConfirmedPronunciations($text_to_convert);
+  }
+  if ($title !== '4') {
+      $audio_filename = $audio_folder_path . '/f-' . hash('sha256', $file_name . "\0" . $text_to_convert) . '.mp3';
+  }
 
 if ($title == '4'){
     $speech_data = getSound($text_to_convert);

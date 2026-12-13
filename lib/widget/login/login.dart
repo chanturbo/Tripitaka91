@@ -17,7 +17,9 @@ import 'package:tripitaka91/widget/login/signup_screen.dart';
 import 'package:url_launcher/link.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  const LoginPage({super.key, this.memberDestination});
+
+  final MemberTabShow? memberDestination;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -177,7 +179,8 @@ class _LoginPageState extends State<LoginPage> {
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
-            builder: (context) => const MemberTabShow(indexShow: 0),
+            builder: (context) =>
+                widget.memberDestination ?? const MemberTabShow(indexShow: 0),
           ),
         );
       } else {
@@ -205,7 +208,8 @@ class _LoginPageState extends State<LoginPage> {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
-          builder: (context) => const MemberTabShow(indexShow: 0),
+          builder: (context) =>
+              widget.memberDestination ?? const MemberTabShow(indexShow: 0),
         ),
       );
     } else {

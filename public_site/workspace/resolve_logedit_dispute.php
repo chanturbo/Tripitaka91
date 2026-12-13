@@ -1,29 +1,24 @@
 <?php
 require_once 'db_connect.php';
-require_once 'websiteconfig.php';
+require_once 'member_session.php';
 header("Access-Control-Allow-Origin: *");
 header('Content-Type: application/json');
 
 $conn = null;
 
 try {
-    $webconfig = new WebsiteConfig();
-    $token = isset($_POST["token"]) ? $_POST["token"] : '';
-    $username = isset($_POST["username"]) ? $_POST["username"] : '';
+    $csrf = $_POST['csrf_token'] ?? null;
+    if (!member_logged_in() || $_SERVER['REQUEST_METHOD'] !== 'POST' || !is_string($csrf) || !member_csrf_check($csrf)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'กรุณาตรวจข้อโต้แย้งจากหน้าผู้ดูแลบนเว็บ'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $username = member_current()['username'];
     $bookid = isset($_POST["bookid"]) ? $_POST["bookid"] : '';
     $bookpage = isset($_POST["bookpage"]) ? $_POST["bookpage"] : '';
     $bookline = isset($_POST["bookline"]) ? $_POST["bookline"] : '';
     $pagesub = isset($_POST["pagesub"]) ? $_POST["pagesub"] : '';
     $action = isset($_POST["action"]) ? $_POST["action"] : '';
-
-    $tokenkey = $webconfig->getToken();
-    if ($token != $tokenkey) {
-        echo json_encode([
-            'success' => false,
-            'message' => 'Token ไม่ถูกต้อง'
-        ], JSON_UNESCAPED_UNICODE);
-        die(); // หยุดการทำงานถ้า Token ไม่ถูกต้อง
-    }
 
     if (empty($bookid) || empty($bookpage) || empty($bookline) || ($action != 'revert' && $action != 'reject')) {
         echo json_encode([
@@ -35,6 +30,11 @@ try {
 
     $db = new Database();
     $conn = $db->getConnection();
+    if (!member_is_admin($conn)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'ต้องเป็นผู้ดูแลระบบเท่านั้น'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     $conn->beginTransaction();
 
     if ($action == 'reject') {
@@ -71,12 +71,12 @@ try {
     }
 
     // action == 'revert'
-    $sql_history = "SELECT id, book_detail_before, book_detail_old_before
+    $sql_history = "SELECT id, book_detail_before, book_detail_old_before, book_detail_after
         FROM log_edit_history
         WHERE tripitaka91_book = :bookid AND tripitaka91_page = :bookpage AND tripitaka91_page_sub = :pagesub AND tripitaka91_line = :bookline
         AND reverted_at IS NULL
-        ORDER BY applied_at DESC
-        LIMIT 1";
+        ORDER BY applied_at DESC, id DESC
+        LIMIT 1 FOR UPDATE";
     $stmt_history = $conn->prepare($sql_history);
     $stmt_history->bindParam(':bookid', $bookid, PDO::PARAM_INT);
     $stmt_history->bindParam(':bookpage', $bookpage, PDO::PARAM_INT);
@@ -100,10 +100,12 @@ try {
 
     $sql_restore = "UPDATE tripitaka91_91book_line
         SET book_detail = :detail_before, book_detail_old = :detail_old_before
-        WHERE book_id = :bookid AND book_pages = :bookpage AND book_pages_sub = :pagesub AND book_lines = :bookline";
+        WHERE book_id = :bookid AND book_pages = :bookpage AND book_pages_sub = :pagesub AND book_lines = :bookline
+        AND BINARY book_detail = BINARY :expected";
     $stmt_restore = $conn->prepare($sql_restore);
     $stmt_restore->bindParam(':detail_before', $detailBefore, PDO::PARAM_STR);
     $stmt_restore->bindParam(':detail_old_before', $detailOldBefore, PDO::PARAM_STR);
+    $stmt_restore->bindValue(':expected', $historyRow['book_detail_after'], PDO::PARAM_STR);
     $stmt_restore->bindParam(':bookid', $bookid, PDO::PARAM_INT);
     $stmt_restore->bindParam(':bookpage', $bookpage, PDO::PARAM_INT);
     $stmt_restore->bindParam(':pagesub', $pagesub, PDO::PARAM_STR);
@@ -113,7 +115,7 @@ try {
     // ไม่มีแถวใน tripitaka91_91book_line ตรงกับ pagesub นี้จริง (เช่น pagesub
     // ที่ส่งมาไม่ตรงกับหน้าย่อยจริงของบรรทัดนี้) — history row เจอ แต่ไม่ได้
     // คืนค่าข้อความอะไรเลย ไม่ควรรายงานสำเร็จ
-    if ($stmt_restore->rowCount() === 0) {
+    if ($stmt_restore->rowCount() !== 1) {
         $conn->rollBack();
         echo json_encode([
             'success' => false,

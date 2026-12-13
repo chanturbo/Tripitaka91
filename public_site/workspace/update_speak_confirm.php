@@ -9,6 +9,7 @@ try {
     $token = isset($_POST["token"]) ? $_POST["token"] : '';
     $username = isset($_POST["username"]) ? $_POST["username"] : '';
     $words = isset($_POST["words"]) ? $_POST["words"] : '';    
+    $expectedReading = $_POST['expected_reading'] ?? null;
     
     $tokenkey = $webconfig->getToken();
     if ($token != $tokenkey) {
@@ -20,7 +21,7 @@ try {
     }
 
     // เพิ่มเงื่อนไขเพื่อตรวจสอบว่า username ไม่เป็นค่าว่าง
-    if (empty($username)) {
+    if (empty($username) || ($expectedReading !== null && !is_string($expectedReading))) {
         echo json_encode([
             'success' => false,
             'message' => 'กรุณากรอกชื่อผู้ใช้'
@@ -37,10 +38,16 @@ try {
     // กำหนดค่า SQL UPDATE สำหรับตาราง log_edit
     $sql_update = "UPDATE log_speak 
                    SET words_comfirm = words_comfirm + 1 
-                   WHERE words = :words";
+                   WHERE words = :words AND speak_suscess = 0";
+    if ($expectedReading !== null) {
+        $sql_update .= ' AND BINARY words_speak = BINARY :reading';
+    }
 
     $stmt_update = $conn->prepare($sql_update);
     $stmt_update->bindParam(':words', $words, PDO::PARAM_STR);
+    if ($expectedReading !== null) {
+        $stmt_update->bindValue(':reading', $expectedReading, PDO::PARAM_STR);
+    }
     $stmt_update->execute();
 
     // ตรวจสอบว่ามีการอัปเดตเรียบร้อย
@@ -49,7 +56,7 @@ try {
         $conn->rollBack(); // ถ้าไม่มีการอัปเดตให้ยกเลิก Transaction และส่งข้อความว่าไม่สามารถอัปเดตข้อมูลได้
         echo json_encode([
             'success' => false,
-            'message' => 'ไม่พบข้อมูลที่ต้องการอัปเดต'
+            'message' => 'รายการหรือคำอ่านเปลี่ยนแล้ว กรุณาโหลดข้อมูลล่าสุดก่อนยืนยัน'
         ], JSON_UNESCAPED_UNICODE);
         die();
     }

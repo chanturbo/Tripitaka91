@@ -50,6 +50,10 @@ function le_try_match(string $text, string $word): array
  */
 function le_classify_group(array $rows, ?string $currentText): array
 {
+    // A reviewer must submit a new proposal before this group can be classified again.
+    if (in_array('returned_for_revision', array_column($rows, 'bucket'), true)) {
+        return ['bucket' => 'returned_for_revision', 'detail' => []];
+    }
     if ($currentText === null) {
         return ['bucket' => 'line_not_found', 'detail' => []];
     }
@@ -155,10 +159,11 @@ function le_fetch_group_rows(PDO $conn, int $book, int $page, string $pageSub, i
 {
     $stmt = $conn->prepare(
         'SELECT tripitaka91_user AS user, book_detail_old, book_detail_new,
-                tripitaka91_wordincorrect, tripitaka91_wordcorrect, book_confirm, tripitaka91_dateedit
+                tripitaka91_wordincorrect, tripitaka91_wordcorrect, book_confirm, tripitaka91_dateedit, bucket
          FROM log_edit
          WHERE tripitaka91_book = :b AND tripitaka91_page = :p AND tripitaka91_page_sub = :ps
-               AND tripitaka91_line = :l AND book_suscess = 0'
+               AND tripitaka91_line = :l AND book_suscess = 0
+         ORDER BY tripitaka91_user'
     );
     $stmt->bindValue(':b', $book, PDO::PARAM_INT);
     $stmt->bindValue(':p', $page, PDO::PARAM_INT);
@@ -194,11 +199,13 @@ function le_recompute_group(PDO $conn, int $book, int $page, string $pageSub, in
     $rows = le_fetch_group_rows($conn, $book, $page, $pageSub, $line);
     $currentText = le_fetch_current_text($conn, $book, $page, $pageSub, $line);
     $result = le_classify_group($rows, $currentText);
+    if ($result['bucket'] === 'returned_for_revision') return $result['bucket'];
 
     $stmt = $conn->prepare(
         'UPDATE log_edit SET bucket = :bucket, bucket_computed_at = NOW()
          WHERE tripitaka91_book = :b AND tripitaka91_page = :p AND tripitaka91_page_sub = :ps
-               AND tripitaka91_line = :l AND book_suscess = 0'
+               AND tripitaka91_line = :l AND book_suscess = 0
+               AND (bucket IS NULL OR bucket <> \'returned_for_revision\')'
     );
     $stmt->bindValue(':bucket', $result['bucket'], PDO::PARAM_STR);
     $stmt->bindValue(':b', $book, PDO::PARAM_INT);
@@ -234,7 +241,7 @@ function le_recompute_all_inner(PDO $conn): array
         "SELECT tripitaka91_book AS book, tripitaka91_page AS page, tripitaka91_page_sub AS page_sub,
                 tripitaka91_line AS line, tripitaka91_user AS user,
                 book_detail_old, book_detail_new, tripitaka91_wordincorrect, tripitaka91_wordcorrect,
-                book_confirm, tripitaka91_dateedit
+                book_confirm, tripitaka91_dateedit, bucket
          FROM log_edit WHERE book_suscess = 0"
     );
 
@@ -311,6 +318,7 @@ function le_recompute_all_inner(PDO $conn): array
         $result = le_classify_group($rows, $currentText);
         $bucket = $result['bucket'];
         $counts[$bucket] = ($counts[$bucket] ?? 0) + 1;
+        if ($bucket === 'returned_for_revision') continue;
         $tuplesByBucket[$bucket][] = [(int) $b, (int) $p, $ps, (int) $l];
     }
 
@@ -325,7 +333,8 @@ function le_recompute_all_inner(PDO $conn): array
                 $conditions[] = '(tripitaka91_book=? AND tripitaka91_page=? AND tripitaka91_page_sub=? AND tripitaka91_line=?)';
             }
             $sql = 'UPDATE log_edit SET bucket = ?, bucket_computed_at = NOW()
-                    WHERE book_suscess = 0 AND (' . implode(' OR ', $conditions) . ')';
+                    WHERE book_suscess = 0 AND (bucket IS NULL OR bucket <> \'returned_for_revision\')
+                      AND (' . implode(' OR ', $conditions) . ')';
             $stmtUpd = $conn->prepare($sql);
             // bindValue() ทีละตัวพร้อมระบุชนิด เหตุผลเดียวกับด้านบน
             $stmtUpd->bindValue(1, $bucket, PDO::PARAM_STR);

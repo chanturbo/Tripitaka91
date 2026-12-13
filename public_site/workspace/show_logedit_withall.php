@@ -1,6 +1,8 @@
 <?php
 require_once 'db_connect.php';
 require_once 'websiteconfig.php';
+require_once 'log_edit_applied.php';
+require_once 'log_edit_proposal.php';
 header("Access-Control-Allow-Origin: *");
 header('Content-Type: application/json');
 
@@ -24,6 +26,37 @@ try {
 
     $db = new Database();
     $conn = $db->getConnection();
+
+    if ($opt === '4') {
+        $member = $conn->prepare('SELECT 1 FROM users WHERE username = ? AND active = 1 LIMIT 1');
+        $member->execute([is_string($user) ? $user : '']);
+        if (!$member->fetchColumn()) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'กรุณาเข้าสู่ระบบก่อนดูคำแจ้ง'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        try {
+            $response = ['success' => true] + le_proposal_queue_page($conn, (int) $page, $_POST);
+        } catch (InvalidArgumentException $e) {
+            http_response_code(400);
+            $response = ['success' => false, 'error' => 'invalid_filters', 'message' => $e->getMessage()];
+        }
+        echo json_encode($response, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        exit;
+    }
+
+    if ($opt === '3') {
+        try {
+            $results = log_edit_applied_page($conn, (int) $page, $limit, $_POST);
+            $response = ['success' => true, 'message' => $results['data'], 'has_more' => $results['has_more']];
+        } catch (InvalidArgumentException $e) {
+            http_response_code(400);
+            $response = ['success' => false, 'error' => 'invalid_filters', 'message' => $e->getMessage()];
+        }
+        echo json_encode($response, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        exit;
+    }
 
     if (($opt == '0') || ($opt == '1')) {    
         $sql = "

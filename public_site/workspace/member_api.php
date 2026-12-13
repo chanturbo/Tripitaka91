@@ -9,9 +9,15 @@
  */
 
 require_once 'member_session.php';
+require_once 'member_password.php';
 require_once 'db_connect.php';
 require_once 'account_deletion.php';
 require_once 'log_edit_classifier.php';
+require_once 'log_edit_applied.php';
+require_once 'log_edit_proposal.php';
+require_once 'speech_report_edit.php';
+require_once 'speech_report_list.php';
+require_once 'editorial_workflow.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -24,7 +30,7 @@ if (!member_logged_in()) {
 $me = member_current();
 $username = $me['username'];
 $action = isset($_REQUEST['action']) ? (string) $_REQUEST['action'] : '';
-$limit = 50;
+$limit = WEB_LIST_PAGE_SIZE;
 
 function member_total_pages(int $total, int $limit): int
 {
@@ -95,7 +101,6 @@ try {
         case 'my_list': {
             $status = isset($_GET['status']) ? (string) $_GET['status'] : 'all';
             $page = isset($_GET['page']) && (int) $_GET['page'] > 0 ? (int) $_GET['page'] : 1;
-            $offset = ($page - 1) * $limit;
 
             $where = 'WHERE tripitaka91_user = :username';
             if ($status === 'pending') {
@@ -108,14 +113,22 @@ try {
             $stmtCount->bindValue(':username', $username, PDO::PARAM_STR);
             $stmtCount->execute();
             $total = (int) $stmtCount->fetch(PDO::FETCH_ASSOC)['total'];
+            $page = min($page, member_total_pages($total, $limit));
+            $offset = ($page - 1) * $limit;
+            $location = web_line_order();
+            $order = web_list_order($_GET, [
+                'position' => $location, 'incorrect' => 'tripitaka91_wordincorrect',
+                'correct' => 'tripitaka91_wordcorrect', 'note' => 'tripitaka91_wordcorrectcomment',
+                'date' => 'tripitaka91_dateadd', 'status' => 'book_suscess',
+            ], 'tripitaka91_dateadd DESC, ' . implode(', ', $location));
 
             $stmt = $conn->prepare(
-                "SELECT tripitaka91_book, tripitaka91_page, tripitaka91_line,
+                "SELECT tripitaka91_book, tripitaka91_page, tripitaka91_page_sub, tripitaka91_line,
                         tripitaka91_wordincorrect, tripitaka91_wordcorrect, tripitaka91_wordcorrectcomment,
                         tripitaka91_dateadd, book_confirm, book_suscess
                  FROM log_edit
                  $where
-                 ORDER BY tripitaka91_dateadd DESC
+                 ORDER BY $order
                  LIMIT :limit OFFSET :offset"
             );
             $stmt->bindValue(':username', $username, PDO::PARAM_STR);
@@ -135,21 +148,51 @@ try {
             break;
         }
 
+        case 'applied_list': {
+            $page = max(1, (int) ($_GET['page'] ?? 1));
+            try {
+                $result = ['success' => true] + log_edit_applied_page($conn, $page, $limit, $_GET, true);
+            } catch (InvalidArgumentException $e) {
+                http_response_code(400);
+                $result = ['success' => false, 'error' => 'invalid_filters', 'message' => $e->getMessage()];
+            }
+            echo json_encode($result,
+                JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            break;
+        }
+
+        case 'proposal_queue': {
+            try {
+                $result = ['success' => true] + le_proposal_queue_page($conn, (int) ($_GET['page'] ?? 1), $_GET);
+            } catch (InvalidArgumentException $e) {
+                http_response_code(400);
+                $result = ['success' => false, 'error' => 'invalid_filters', 'message' => $e->getMessage()];
+            }
+            echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            break;
+        }
+
         case 'my_disputes': {
             $page = isset($_GET['page']) && (int) $_GET['page'] > 0 ? (int) $_GET['page'] : 1;
-            $offset = ($page - 1) * $limit;
 
             $stmtCount = $conn->prepare("SELECT COUNT(*) AS total FROM log_edit_dispute WHERE tripitaka91_user = :username");
             $stmtCount->bindValue(':username', $username, PDO::PARAM_STR);
             $stmtCount->execute();
             $total = (int) $stmtCount->fetch(PDO::FETCH_ASSOC)['total'];
+            $page = min($page, member_total_pages($total, $limit));
+            $offset = ($page - 1) * $limit;
+            $location = web_line_order();
+            $order = web_list_order($_GET, [
+                'position' => $location, 'note' => 'tripitaka91_comment',
+                'date' => 'tripitaka91_dateadd', 'status' => 'status',
+            ], 'tripitaka91_dateadd DESC, ' . implode(', ', $location));
 
             $stmt = $conn->prepare(
-                "SELECT tripitaka91_book, tripitaka91_page, tripitaka91_line, tripitaka91_comment,
+                "SELECT tripitaka91_book, tripitaka91_page, tripitaka91_page_sub, tripitaka91_line, tripitaka91_comment,
                         tripitaka91_dateadd, status, resolved_at
                  FROM log_edit_dispute
                  WHERE tripitaka91_user = :username
-                 ORDER BY tripitaka91_dateadd DESC
+                 ORDER BY $order
                  LIMIT :limit OFFSET :offset"
             );
             $stmt->bindValue(':username', $username, PDO::PARAM_STR);
@@ -295,10 +338,73 @@ try {
             break;
         }
 
+        case 'editorial_speech_list': {
+            $page = max(1, min(100000, (int) ($_GET['page'] ?? 1)));
+            $status = match ($_GET['status'] ?? '') {
+                'applied' => 'applied',
+                'all' => 'all',
+                default => 'pending',
+            };
+            try {
+                $result = ['success' => true] + speech_report_page($conn, $page, $limit, $_GET, $status, showTotal: true);
+            } catch (InvalidArgumentException $e) {
+                http_response_code(400);
+                $result = ['success' => false, 'error' => 'invalid_filters', 'message' => $e->getMessage()];
+            }
+            echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            break;
+        }
+
+        case 'editorial_speech_confirm':
+        case 'editorial_speech_dispute':
+        case 'editorial_speech_preview': {
+            $csrf = $_POST['csrf_token'] ?? null;
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !is_string($csrf) || !member_csrf_check($csrf)) {
+                http_response_code(403);
+                echo json_encode(editorial_result(false, 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่'), JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            $word = (string) ($_POST['word'] ?? '');
+            $reading = (string) ($_POST['reading'] ?? '');
+            if ($action === 'editorial_speech_confirm') {
+                $result = editorial_confirm_speech($conn, $word, $reading, $username);
+            } elseif ($action === 'editorial_speech_dispute') {
+                $result = editorial_speech_dispute($conn, $word, $reading, (string) ($_POST['reason'] ?? ''), $username);
+            } else {
+                $historyId = (int) ($_POST['history_id'] ?? 0);
+                if ($historyId > 0) {
+                    if (!member_is_admin($conn)) {
+                        http_response_code(403);
+                        echo json_encode(editorial_result(false, 'ต้องเป็นผู้ดูแลระบบเท่านั้น'), JSON_UNESCAPED_UNICODE);
+                        break;
+                    }
+                    $column = ($_POST['version'] ?? '') === 'before' ? 'book_detail_before' : 'book_detail_after';
+                    $preview = $conn->prepare("SELECT $column FROM log_edit_history WHERE id = ?");
+                    $preview->execute([$historyId]);
+                    $reading = $preview->fetchColumn();
+                } else {
+                    $preview = $conn->prepare('SELECT words_speak FROM log_speak WHERE words = ?');
+                    $preview->execute([$word]);
+                    $reading = $preview->fetchColumn();
+                }
+                if (is_string($reading) && trim($reading) !== '' && mb_strlen($reading, 'UTF-8') <= 255) {
+                    require_once 'websiteconfig.php';
+                    $editorialPreview = true;
+                    $editorialLiteralPreview = $historyId === 0;
+                    $_POST = ['token' => (new WebsiteConfig())->getToken(), 'title' => '4',
+                        'file_name' => 'review-' . bin2hex(random_bytes(8)), 'text_to_read' => $reading];
+                    require __DIR__ . '/speech.php';
+                    exit;
+                }
+                $result = editorial_result(false, 'ไม่พบข้อความที่จะทดลองฟัง');
+            }
+            echo json_encode($result, JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
         case 'speech_my_list': {
             $status = isset($_GET['status']) ? (string) $_GET['status'] : 'all';
             $page = isset($_GET['page']) && (int) $_GET['page'] > 0 ? (int) $_GET['page'] : 1;
-            $offset = ($page - 1) * $limit;
 
             $where = 'WHERE username = :username';
             if ($status === 'pending') {
@@ -311,12 +417,15 @@ try {
             $stmtCount->bindValue(':username', $username, PDO::PARAM_STR);
             $stmtCount->execute();
             $total = (int) $stmtCount->fetch(PDO::FETCH_ASSOC)['total'];
+            $page = min($page, member_total_pages($total, $limit));
+            $offset = ($page - 1) * $limit;
+            $order = web_list_order($_GET, speech_report_sort_columns(), 'words_dataaddedit DESC, words');
 
             $stmt = $conn->prepare(
                 "SELECT words, words_speak, words_comfirm, comments, words_dataaddedit, speak_suscess
                  FROM log_speak
                  $where
-                 ORDER BY words_dataaddedit DESC
+                 ORDER BY $order
                  LIMIT :limit OFFSET :offset"
             );
             $stmt->bindValue(':username', $username, PDO::PARAM_STR);
@@ -333,6 +442,17 @@ try {
                 'total_pages' => member_total_pages($total, $limit),
                 'has_more' => $offset + count($rows) < $total,
             ], JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
+        case 'edit_speech': {
+            $csrfToken = $_POST['csrf_token'] ?? null;
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !is_string($csrfToken) || !member_csrf_check($csrfToken)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'เซสชันหมดอายุ กรุณาโหลดหน้าใหม่'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            echo json_encode(speech_report_edit($conn, $username, $_POST), JSON_UNESCAPED_UNICODE);
             break;
         }
 
@@ -402,6 +522,30 @@ try {
             break;
         }
 
+        case 'change_password': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['success' => false, 'message' => 'Method not allowed'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            $csrf = $_POST['csrf_token'] ?? null;
+            if (!is_string($csrf) || !member_csrf_check($csrf)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'เซสชันหมดอายุ กรุณาโหลดหน้าใหม่'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $result = change_tripitaka_password($conn, $username, $_POST['current_password'] ?? '',
+                $_POST['new_password'] ?? '', $_POST['confirm_password'] ?? '');
+            if ($result['success']) {
+                session_regenerate_id(true);
+            }
+            http_response_code($result['status']);
+            unset($result['status'], $result['password_hash']);
+            echo json_encode($result, JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
         case 'delete_account': {
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
                 http_response_code(405);
@@ -449,14 +593,7 @@ try {
         // ===================== ช่วยตรวจสอบรายการที่ไม่ชัดเจน (log_edit bucket review) =====================
 
         case 'review_list': {
-            // ใช้ page size ของตัวเอง แยกจาก $limit ที่ใช้ร่วมกับ my_list/
-            // my_disputes/speech_my_list (ปรับเป็น 50 ตามที่ขอ) — action นี้
-            // คิวรีสดต่อแถวเพิ่มอีก 2-3 ครั้ง (le_fetch_group_rows,
-            // le_fetch_current_text, และคิวรี log_edit_invalid_flag สำหรับ
-            // บาง bucket) ถ้าใช้ $limit=50 ร่วมกับที่อื่นจะกลายเป็นมากถึง ~150
-            // คิวรีเพิ่มต่อการโหลดหนึ่งหน้า จึงคงไว้ที่ 20 เหมือนเดิมตามที่
-            // คอมเมนต์ด้านล่างระบุไว้แต่แรก
-            $reviewLimit = 20;
+            $reviewLimit = $limit;
 
             $unsafeBuckets = ['conflict', 'ambiguous_occurrence', 'manual_fulltext_changed', 'no_match', 'noop_or_empty', 'line_not_found'];
             $bucketParam = isset($_GET['bucket']) ? (string) $_GET['bucket'] : '';
@@ -473,7 +610,6 @@ try {
             }
 
             $page = isset($_GET['page']) && (int) $_GET['page'] > 0 ? (int) $_GET['page'] : 1;
-            $offset = ($page - 1) * $reviewLimit;
             $placeholders = implode(',', array_fill(0, count($buckets), '?'));
 
             $stmtCount = $conn->prepare(
@@ -482,6 +618,11 @@ try {
             );
             $stmtCount->execute($buckets);
             $total = (int) $stmtCount->fetch(PDO::FETCH_ASSOC)['total'];
+            $page = min($page, member_total_pages($total, $reviewLimit));
+            $offset = ($page - 1) * $reviewLimit;
+            $order = web_list_order($_GET, [
+                'position' => web_line_order(''), 'status' => 'MAX(bucket)',
+            ], 'MAX(bucket), MAX(tripitaka91_dateadd) DESC, book, page, page_sub, line');
 
             // ORDER BY bucket ตรงๆ (ไม่ผ่าน aggregate) จะใช้ไม่ได้ถ้าเปิด
             // ONLY_FULL_GROUP_BY (ค่าเริ่มต้นของ MySQL 5.7+/บาง managed host)
@@ -494,7 +635,7 @@ try {
                         tripitaka91_line AS line, MAX(bucket) AS cached_bucket
                  FROM log_edit WHERE book_suscess = 0 AND bucket IN ($placeholders)
                  GROUP BY tripitaka91_book, tripitaka91_page, tripitaka91_page_sub, tripitaka91_line
-                 ORDER BY MAX(bucket), MAX(tripitaka91_dateadd) DESC
+                 ORDER BY $order
                  LIMIT $reviewLimit OFFSET $offset"
             );
             $stmt->execute($buckets);
@@ -521,11 +662,13 @@ try {
                 // อยู่แล้ว) เขียนค่าใหม่กลับไปทันที ไม่ต้องรอ job คำนวณใหม่ทั้งระบบ
                 // — ทำให้ครั้งต่อไปที่คิวรี list/count (ซึ่งกรอง/เรียงด้วย
                 // คอลัมน์ cache เพื่อความเร็ว) เห็นค่าที่ตรงกับความจริงแล้ว
+                if ($classified['bucket'] === 'returned_for_revision') continue;
                 if ($classified['bucket'] !== (string) $loc['cached_bucket']) {
                     $stmtHeal = $conn->prepare(
                         'UPDATE log_edit SET bucket = :bucket, bucket_computed_at = NOW()
                          WHERE tripitaka91_book = :b AND tripitaka91_page = :p AND tripitaka91_page_sub = :ps
-                               AND tripitaka91_line = :l AND book_suscess = 0'
+                               AND tripitaka91_line = :l AND book_suscess = 0
+                               AND (bucket IS NULL OR bucket <> \'returned_for_revision\')'
                     );
                     $stmtHeal->bindValue(':bucket', $classified['bucket'], PDO::PARAM_STR);
                     $stmtHeal->bindValue(':b', $book, PDO::PARAM_INT);
@@ -588,6 +731,19 @@ try {
             break;
         }
 
+        case 'proposal_detail':
+        case 'proposal_submit': {
+            $submit = $action === 'proposal_submit';
+            if ($submit && ($_SERVER['REQUEST_METHOD'] !== 'POST' || !member_csrf_check($_POST['csrf_token'] ?? null))) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'เซสชันหมดอายุ กรุณาโหลดหน้าใหม่'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            echo json_encode(le_handle_proposal($conn, $submit ? $_POST : $_GET, $username, $submit),
+                JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            break;
+        }
+
         case 'review_propose': {
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
                 http_response_code(405);
@@ -600,67 +756,12 @@ try {
                 break;
             }
 
-            $book = (int) ($_POST['book'] ?? 0);
-            $page = (int) ($_POST['page'] ?? 0);
-            $pageSub = trim((string) ($_POST['page_sub'] ?? ''));
-            $line = (int) ($_POST['line'] ?? 0);
-            $bookDetailNew = trim((string) ($_POST['book_detail_new'] ?? ''));
-
-            if ($book <= 0 || $page <= 0 || $line <= 0 || $bookDetailNew === '') {
-                echo json_encode(['success' => false, 'message' => 'กรุณากรอกข้อความที่ถูกต้องให้ครบถ้วน'], JSON_UNESCAPED_UNICODE);
-                break;
-            }
-
-            $conn->beginTransaction();
-
-            // ไม่ตั้ง book_confirm = 1 เสมอแบบ update_logedit.php (endpoint เดิมของ
-            // แอป) ซึ่งจะรีเซ็ตคะแนนยืนยันที่สูงกว่าอยู่แล้วให้เหลือ 1 — ตั้งเป็น 1
-            // แค่ตอนที่ยังเป็น 0 เท่านั้น ไม่ทับคะแนนที่มีอยู่
-            $stmtUpdate = $conn->prepare(
-                "UPDATE log_edit
-                 SET book_detail_new = :detail,
-                     book_confirm = CASE WHEN book_confirm = 0 THEN 1 ELSE book_confirm END
-                 WHERE tripitaka91_book = :b AND tripitaka91_page = :p AND tripitaka91_page_sub = :ps
-                       AND tripitaka91_line = :l AND book_suscess = 0"
-            );
-            $stmtUpdate->bindValue(':detail', $bookDetailNew, PDO::PARAM_STR);
-            $stmtUpdate->bindValue(':b', $book, PDO::PARAM_INT);
-            $stmtUpdate->bindValue(':p', $page, PDO::PARAM_INT);
-            $stmtUpdate->bindValue(':ps', $pageSub, PDO::PARAM_STR);
-            $stmtUpdate->bindValue(':l', $line, PDO::PARAM_INT);
-            $stmtUpdate->execute();
-
-            if ($stmtUpdate->rowCount() <= 0) {
-                $conn->rollBack();
-                echo json_encode(['success' => false, 'message' => 'ไม่พบรายการที่ต้องการอัปเดต'], JSON_UNESCAPED_UNICODE);
-                break;
-            }
-
-            $stmtInsert = $conn->prepare(
-                'INSERT INTO log_edit_confirm (tripitaka91_book, tripitaka91_page, tripitaka91_page_sub, tripitaka91_line, tripitaka91_user, tripitaka91_ip)
-                 VALUES (:b, :p, :ps, :l, :u, :ip)'
-            );
-            $stmtInsert->bindValue(':b', $book, PDO::PARAM_INT);
-            $stmtInsert->bindValue(':p', $page, PDO::PARAM_INT);
-            $stmtInsert->bindValue(':ps', $pageSub, PDO::PARAM_STR);
-            $stmtInsert->bindValue(':l', $line, PDO::PARAM_INT);
-            $stmtInsert->bindValue(':u', $username, PDO::PARAM_STR);
-            $stmtInsert->bindValue(':ip', $_SERVER['REMOTE_ADDR'] ?? '', PDO::PARAM_STR);
-            try {
-                $stmtInsert->execute();
-            } catch (PDOException $e) {
-                // สมาชิกคนนี้เคยยืนยันตำแหน่งนี้ไว้แล้วก่อนหน้า (ชนกับ unique key) —
-                // ข้อความที่เสนอยังถูกบันทึกแล้วตามปกติ จึงปล่อยผ่านไม่ต้อง rollback
-                if ($e->getCode() !== '23000') {
-                    throw $e;
-                }
-            }
-
-            $newBucket = le_recompute_group($conn, $book, $page, $pageSub, $line);
-
-            $conn->commit();
-
-            echo json_encode(['success' => true, 'message' => 'บันทึกข้อความที่เสนอเรียบร้อยแล้ว', 'new_bucket' => $newBucket], JSON_UNESCAPED_UNICODE);
+            $position = le_proposal_position($_POST);
+            $detail = $position ? le_proposal_detail($conn, $position) : null;
+            $result = $detail
+                ? le_submit_proposal($conn, $position, $username, $detail['revision'], (string) ($_POST['book_detail_new'] ?? ''))
+                : editorial_result(false, 'ไม่พบรายการที่รอตรวจ');
+            echo json_encode($result, JSON_UNESCAPED_UNICODE);
             break;
         }
 
@@ -688,6 +789,12 @@ try {
 
             $conn->beginTransaction();
             try {
+                $position = ['book' => $book, 'page' => $page, 'page_sub' => $pageSub, 'line' => $line];
+                if (le_proposal_detail($conn, $position, true)['returned_for_revision'] ?? false) {
+                    $conn->rollBack();
+                    echo json_encode(editorial_result(false, 'รายการนี้ถูกส่งกลับแก้ไขแล้ว'), JSON_UNESCAPED_UNICODE);
+                    break;
+                }
                 $stmtUpdate = $conn->prepare(
                     "UPDATE log_edit SET book_confirm = book_confirm + 1
                      WHERE tripitaka91_book = :b AND tripitaka91_page = :p AND tripitaka91_page_sub = :ps
@@ -817,8 +924,7 @@ try {
         case 'pending_confirm_list': {
             $safeBuckets = ['auto_apply', 'manual_fulltext'];
             $page = isset($_GET['page']) && (int) $_GET['page'] > 0 ? (int) $_GET['page'] : 1;
-            $pendingConfirmLimit = 20; // คำนวณสดต่อแถวเหมือน review_list จึงใช้ page size เดียวกัน ไม่ใช้ร่วมกับ $limit
-            $offset = ($page - 1) * $pendingConfirmLimit;
+            $pendingConfirmLimit = $limit;
             $placeholders = implode(',', array_fill(0, count($safeBuckets), '?'));
 
             $stmtCount = $conn->prepare(
@@ -827,6 +933,11 @@ try {
             );
             $stmtCount->execute($safeBuckets);
             $total = (int) $stmtCount->fetch(PDO::FETCH_ASSOC)['total'];
+            $page = min($page, member_total_pages($total, $pendingConfirmLimit));
+            $offset = ($page - 1) * $pendingConfirmLimit;
+            $order = web_list_order($_GET, [
+                'position' => web_line_order(''), 'confirmations' => 'MAX(book_confirm)',
+            ], 'MAX(book_confirm) ASC, MIN(tripitaka91_dateadd) ASC, book, page, page_sub, line');
 
             // เรียงเอาที่ยืนยันน้อยที่สุด/เก่าสุดขึ้นก่อน เพื่อชวนให้สมาชิกช่วย
             // เคลียร์รายการที่ยังไม่มีใครยืนยันเลยก่อน ไม่ใช่รายการที่ใกล้จะพอ
@@ -837,7 +948,7 @@ try {
                         tripitaka91_line AS line, MAX(bucket) AS cached_bucket, MAX(book_confirm) AS confirm_count
                  FROM log_edit WHERE book_suscess = 0 AND bucket IN ($placeholders)
                  GROUP BY tripitaka91_book, tripitaka91_page, tripitaka91_page_sub, tripitaka91_line
-                 ORDER BY MAX(book_confirm) ASC, MIN(tripitaka91_dateadd) ASC
+                 ORDER BY $order
                  LIMIT $pendingConfirmLimit OFFSET $offset"
             );
             $stmt->execute($safeBuckets);
@@ -854,12 +965,14 @@ try {
                 $currentText = le_fetch_current_text($conn, $book, $pageNum, $pageSub, $line);
                 $classified = le_classify_group($rows, $currentText);
 
+                if ($classified['bucket'] === 'returned_for_revision') continue;
                 // self-heal แคชที่ล้าหลัง เหมือนที่ review_list ทำ (ดูเหตุผลที่นั่น)
                 if ($classified['bucket'] !== (string) $loc['cached_bucket']) {
                     $stmtHeal = $conn->prepare(
                         'UPDATE log_edit SET bucket = :bucket, bucket_computed_at = NOW()
                          WHERE tripitaka91_book = :b AND tripitaka91_page = :p AND tripitaka91_page_sub = :ps
-                               AND tripitaka91_line = :l AND book_suscess = 0'
+                               AND tripitaka91_line = :l AND book_suscess = 0
+                               AND (bucket IS NULL OR bucket <> \'returned_for_revision\')'
                     );
                     $stmtHeal->bindValue(':bucket', $classified['bucket'], PDO::PARAM_STR);
                     $stmtHeal->bindValue(':b', $book, PDO::PARAM_INT);
@@ -870,7 +983,8 @@ try {
                 }
 
                 // bucket เปลี่ยนไปไม่ใช่กลุ่มปลอดภัยอีกแล้ว (เนื้อหาเปลี่ยนไประหว่างนี้) — ข้ามแถวนี้ไป ไม่แสดงเป็นรายการให้ยืนยัน
-                if (!in_array($classified['bucket'], $safeBuckets, true)) {
+                $proposedText = le_confirmation_candidate($classified);
+                if ($proposedText === null) {
                     continue;
                 }
 
@@ -891,10 +1005,6 @@ try {
                 $alreadyConfirmed = (bool) $stmtConfirmed->fetchColumn();
 
                 $d = $classified['detail'];
-                $proposedText = $classified['bucket'] === 'auto_apply'
-                    ? ($d['new_text'] ?? '')
-                    : ($d['book_detail_new'] ?? '');
-
                 $data[] = [
                     'book' => $book,
                     'page' => $pageNum,
@@ -903,6 +1013,7 @@ try {
                     'bucket' => $classified['bucket'],
                     'current_text' => $d['current_text'] ?? $currentText,
                     'proposed_text' => $proposedText,
+                    'revision' => le_confirmation_revision($currentText, $proposedText),
                     'confirm_count' => (int) ($loc['confirm_count'] ?? 0),
                     'reporters' => $reporters,
                     'is_self_reported' => $isSelfReported,
@@ -918,6 +1029,21 @@ try {
                 'total_pages' => member_total_pages($total, $pendingConfirmLimit),
                 'has_more' => $offset + count($locations) < $total,
             ], JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
+        case 'pending_confirm_return': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !member_csrf_check($_POST['csrf_token'] ?? null) || !member_is_admin($conn)) {
+                http_response_code(403);
+                echo json_encode(editorial_result(false, 'กรุณาเข้าสู่ระบบในฐานะผู้ดูแลก่อนส่งกลับแก้ไข'), JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            $position = le_proposal_position($_POST);
+            $revision = $_POST['revision'] ?? null;
+            $result = $position && is_string($revision)
+                ? le_return_proposal($conn, $position, $me['email'] ?? $username, $revision)
+                : editorial_result(false, 'ข้อมูลรายการไม่ครบ');
+            echo json_encode($result, JSON_UNESCAPED_UNICODE);
             break;
         }
 
@@ -965,6 +1091,13 @@ try {
                 // (เช่น ยืนยันซ้ำ) กระทบรายการอื่นที่เลือกมาพร้อมกัน
                 $conn->beginTransaction();
                 try {
+                    $position = ['book' => $book, 'page' => $pageNum, 'page_sub' => $pageSub, 'line' => $line];
+                    $revision = $pos['revision'] ?? null;
+                    if (!is_string($revision) || !le_confirmation_matches(le_proposal_detail($conn, $position, true), $revision)) {
+                        $conn->rollBack();
+                        $results[] = $position + ['success' => false, 'message' => 'รายการเปลี่ยนแล้ว กรุณาโหลดข้อมูลล่าสุด'];
+                        continue;
+                    }
                     // กันยืนยันรายงานของตัวเอง (ผู้แจ้งคนใดคนหนึ่งของตำแหน่งนี้
                     // คือผู้ใช้ปัจจุบัน) — ไม่งั้นคนแจ้งจะยืนยันให้ตัวเองผ่าน
                     // เกณฑ์ได้คนเดียวโดยไม่ต้องรอใครช่วยตรวจสอบจริง (ยิ่งสำคัญ
@@ -1048,5 +1181,10 @@ try {
         $conn->rollBack();
     }
     http_response_code(500);
-    echo json_encode(['success' => false, 'message' => 'เกิดข้อผิดพลาด: ' . $e->getMessage()], JSON_UNESCAPED_UNICODE);
+    if ($action === 'change_password') {
+        error_log('Tripitaka91 member password change failed');
+        echo json_encode(['success' => false, 'message' => 'เปลี่ยนรหัสผ่านไม่สำเร็จ กรุณาลองอีกครั้ง'], JSON_UNESCAPED_UNICODE);
+    } else {
+        echo json_encode(['success' => false, 'message' => 'เกิดข้อผิดพลาด: ' . $e->getMessage()], JSON_UNESCAPED_UNICODE);
+    }
 }

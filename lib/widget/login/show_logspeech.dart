@@ -127,28 +127,6 @@ class _LogSpeechScreenState extends State<LogSpeechScreen> {
     ScaffoldMessenger.of(context).showSnackBar(snackBar);
   }
 
-  void _showConfirmationDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: const Text('ไม่สามารถแก้ไขได้'),
-          content: const Text(
-            'คำนี้มีการยืนยันการอ่านออกเสียงจากสมาชิกแล้ว ไม่สามารถแก้ไขได้',
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () {
-                Navigator.of(context).pop(); // ปิด Dialog
-              },
-              child: const Text('ตกลง'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
   Future<bool?> _showConfirmDialog(BuildContext context) {
     return showDialog<bool>(
       context: context,
@@ -218,22 +196,25 @@ class _LogSpeechScreenState extends State<LogSpeechScreen> {
     LoadingDialog.hide(context);
   }
 
-  void _editRecord(dynamic record) {
-    if (record['words_comfirm'] > 0) {
-      _showConfirmationDialog(context);
-    } else {
-      showDialog(
-        context: context,
-        builder: (BuildContext context) {
-          return EditDialog(
-            incorrectWord: record['words'],
-            correctPronunciation: record['words_speak'],
-          );
-        },
-      ).then((result) {
-        _handleAddData();
-      });
-    }
+  bool _canEdit(dynamic record) =>
+      '${record['speak_suscess']}' == '0' &&
+      '${record['words_comfirm'] ?? 0}' == '0';
+
+  Future<void> _editRecord(dynamic record) async {
+    if (!_canEdit(record)) return;
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => EditDialog(
+        username: widget.username,
+        word: '${record['words']}',
+        reading: '${record['words_speak'] ?? ''}',
+        comments: '${record['comments'] ?? ''}',
+      ),
+    );
+    if (!mounted || saved != true) return;
+    _showSnackbar(context, 'บันทึกคำอ่านแล้ว รอสมาชิกตรวจและยืนยัน');
+    _handleAddData();
   }
 
   Future<void> _deleteRecord(dynamic record) async {
@@ -398,11 +379,12 @@ class _LogSpeechScreenState extends State<LogSpeechScreen> {
                       color: Colors.blue[300]!,
                       onTap: () => _playRecordAudio(record),
                     ),
-                    CircularIconButton(
-                      icon: Icons.edit,
-                      color: Colors.blue[300]!,
-                      onTap: () => _editRecord(record),
-                    ),
+                    if (_canEdit(record))
+                      CircularIconButton(
+                        icon: Icons.edit,
+                        color: Colors.blue[300]!,
+                        onTap: () => _editRecord(record),
+                      ),
                     CircularIconButton(
                       icon: Icons.delete,
                       color: Colors.blue[300]!,
@@ -481,12 +463,13 @@ class _LogSpeechScreenState extends State<LogSpeechScreen> {
             color: Colors.blue[300]!,
             onTap: () => _playRecordAudio(record),
           ),
-          CircularIconButton(
-            icon: Icons.edit,
-            size: 18,
-            color: Colors.blue[300]!,
-            onTap: () => _editRecord(record),
-          ),
+          if (_canEdit(record))
+            CircularIconButton(
+              icon: Icons.edit,
+              size: 18,
+              color: Colors.blue[300]!,
+              onTap: () => _editRecord(record),
+            ),
           CircularIconButton(
             icon: Icons.delete,
             size: 18,
@@ -497,186 +480,157 @@ class _LogSpeechScreenState extends State<LogSpeechScreen> {
       ),
     );
   }
-
 }
 
 class EditDialog extends StatefulWidget {
-  final String incorrectWord;
-  final String correctPronunciation;
-
-  // Constructor ที่รับค่า incorrectWord และ correctPronunciation
   const EditDialog({
     super.key,
-    required this.incorrectWord,
-    required this.correctPronunciation,
+    required this.username,
+    required this.word,
+    required this.reading,
+    required this.comments,
   });
+
+  final String username;
+  final String word;
+  final String reading;
+  final String comments;
 
   @override
   State<EditDialog> createState() => _EditDialogState();
 }
 
 class _EditDialogState extends State<EditDialog> {
-  // ตัวแปรสำหรับเก็บค่า TextField
-  late TextEditingController _incorrectWordController;
-  late TextEditingController _correctPronunciationController;
-  AudioPlayerManager audioPlayerManager = AudioPlayerManager();
+  late final _reading = TextEditingController(text: widget.reading);
+  late final _comments = TextEditingController(
+    text: widget.comments == '-' ? '' : widget.comments,
+  );
+  final _audio = AudioPlayerManager();
+  bool _saving = false;
+  bool _previewing = false;
+  String? _error;
 
   @override
-  void initState() {
-    super.initState();
-    // กำหนดค่าเริ่มต้นให้กับ TextEditingController จากค่าที่รับมาจาก constructor
-    _incorrectWordController = TextEditingController(
-      text: widget.incorrectWord,
-    );
-    _correctPronunciationController = TextEditingController(
-      text: widget.correctPronunciation,
-    );
+  void dispose() {
+    _reading.dispose();
+    _comments.dispose();
+    super.dispose();
   }
 
-  Future<void> _fetchEditSpeakConfirm(String words, String wordSpeak) async {
-    Users? users = await getUsersList();
-    String tmpUser = 'guest';
-    if (users != null) {
-      tmpUser = users.username;
+  Future<void> _save() async {
+    final reading = _reading.text.trim();
+    if (reading.isEmpty) {
+      setState(() => _error = 'กรุณากรอกคำอ่าน');
+      return;
     }
-    final response = await http.post(
-      Uri.parse(tURLeditSpeakConfirm),
-      body: {
-        'token': tSecretAPIKey,
-        'username': tmpUser,
-        'words': words,
-        'words_speak': wordSpeak,
-      },
-    );
 
-    if (response.statusCode == 200) {
-      var json = response.body;
-      var jsonResponse = jsonDecode(json);
-
-      if (jsonResponse['success'] == true) {
-        // ignore: use_build_context_synchronously
-        _showSnackbar(context, 'แก้ไขข้อมูลเรียบร้อยแล้ว');
-      } else {
-        // ignore: use_build_context_synchronously
-        _showSnackbar(context, '${jsonResponse['message']}');
-        // print('HTTP Error: ${response.statusCode}');
-        // print('${jsonResponse['message']}');
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final response = await http.post(
+        Uri.parse(tURLeditSpeakConfirm),
+        body: {
+          'token': tSecretAPIKey,
+          'username': widget.username,
+          'words': widget.word,
+          'words_speak': reading,
+          'comments': _comments.text.trim(),
+          'expected_reading': widget.reading,
+          'expected_comments': widget.comments,
+        },
+      );
+      if (!mounted) return;
+      final result = jsonDecode(utf8.decode(response.bodyBytes));
+      if (response.statusCode == 200 && result['success'] == true) {
+        Navigator.of(context).pop(true);
+        return;
       }
-    } else {
-      // ignore: avoid_print
-      print('HTTP Error: ${response.statusCode}');
+      setState(
+        () => _error = '${result['message'] ?? 'บันทึกคำอ่านไม่สำเร็จ'}',
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'บันทึกคำอ่านไม่สำเร็จ กรุณาลองอีกครั้ง');
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
-  void _showSnackbar(BuildContext context, String info) {
-    final snackBar = SnackBar(
-      content: Text(info),
-      duration: const Duration(seconds: 1),
-    );
-
-    ScaffoldMessenger.of(context).showSnackBar(snackBar);
-  }
-
-  // ฟังก์ชันสำหรับบันทึกข้อมูล
-  void _saveEditData() async {
-    String incorrectWord = _incorrectWordController.text;
-    String correctPronunciation = _correctPronunciationController.text;
-    await _fetchEditSpeakConfirm(incorrectWord, correctPronunciation);
-    // แสดงค่าที่กรอกในฟิลด์ (สามารถทำการบันทึกข้อมูลได้ที่นี่)
-    // print('Incorrect Word: $incorrectWord');
-    // print('Correct Pronunciation: $correctPronunciation');
-
-    // ปิด Dialog เมื่อบันทึกเสร็จ
-    // ignore: use_build_context_synchronously
-    Navigator.of(context).pop(true);
-  }
-
-  // ฟังก์ชันสำหรับยกเลิก
-  void _cancel() {
-    // ปิด Dialog
-    Navigator.of(context).pop();
+  Future<void> _preview() async {
+    final reading = _reading.text.trim();
+    if (reading.isEmpty) {
+      setState(() => _error = 'กรุณากรอกคำอ่านที่จะฟัง');
+      return;
+    }
+    setState(() {
+      _previewing = true;
+      _error = null;
+    });
+    try {
+      final name = 'tmp-${widget.word.hashCode}-${reading.hashCode}';
+      await _audio.playAudio('4', name, reading);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'เล่นเสียงตัวอย่างไม่สำเร็จ');
+    } finally {
+      if (mounted) setState(() => _previewing = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final busy = _saving || _previewing;
     return AlertDialog(
-      title: const Text('แก้ไขข้อมูล'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextFormField(
-            readOnly: true,
-            style: const TextStyle(fontFamily: 'THSarabunNew', fontSize: 24),
-            controller: _incorrectWordController,
-            validator: (value) {
-              if (value!.isEmpty) {
-                return 'โปรดป้อนคำต้นฉบับ';
-              }
-              return null;
-            },
-            decoration: const InputDecoration(
-              hintText: 'คำต้นฉบับ',
-              hintStyle: TextStyle(color: Colors.grey),
+      scrollable: true,
+      title: const Text('แก้คำอ่านที่ฉันแจ้ง'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('คำต้นฉบับ: ${widget.word}'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _reading,
+              enabled: !busy,
+              maxLength: 255,
+              decoration: const InputDecoration(labelText: 'คำอ่านที่เสนอ'),
             ),
-            onChanged: (value) async {},
-          ),
-          TextFormField(
-            style: const TextStyle(
-              fontFamily: 'THSarabunNew',
-              fontSize: 24,
-              color: Colors.red,
+            TextField(
+              controller: _comments,
+              enabled: !busy,
+              maxLines: 2,
+              maxLength: 250,
+              decoration: const InputDecoration(labelText: 'หมายเหตุ'),
             ),
-            controller: _correctPronunciationController,
-            validator: (value) {
-              if (value!.isEmpty) {
-                return 'โปรดป้อนคำอ่าน';
-              }
-              return null;
-            },
-            decoration: const InputDecoration(
-              hintText: 'คำอ่าน',
-              hintStyle: TextStyle(color: Colors.grey),
-            ),
-          ),
-        ],
+            const Text('บันทึกแล้วจะกลับไปที่รายการรอตรวจและยืนยัน'),
+            if (_error != null)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+          ],
+        ),
       ),
       actions: [
-        InkWell(
-          onTap: () async {
-            LoadingDialog.show(context);
-            String txtTitle = _correctPronunciationController.text;
-            String namesave = _incorrectWordController.text.trim().replaceAll(
-              RegExp(r'\s+'),
-              '',
-            );
-
-            String filename = 'tmp-$namesave';
-            await audioPlayerManager.playAudio('4', filename, txtTitle);
-            // ignore: use_build_context_synchronously
-            LoadingDialog.hide(context);
-            // การเล่นเสียง ใช้ AudioPlayerManager
-          },
-          child: Icon(
-            Icons.volume_up,
-            size: 20,
-            color: Colors.blue[300], // Change color as needed
-          ),
+        TextButton.icon(
+          onPressed: busy ? null : _preview,
+          icon: const Icon(Icons.volume_up_outlined),
+          label: Text(_previewing ? 'กำลังเตรียมเสียง...' : 'ลองฟัง'),
         ),
-        // ปุ่ม "ยกเลิก"
         TextButton(
-          onPressed: _cancel,
-          child: const Text(
-            'ยกเลิก',
-            style: TextStyle(fontFamily: 'THSarabunNew', fontSize: 22),
-          ),
+          onPressed: busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('ยกเลิก'),
         ),
-        // ปุ่ม "บันทึก"
-        TextButton(
-          onPressed: _saveEditData,
-          child: const Text(
-            'บันทึก',
-            style: TextStyle(fontFamily: 'THSarabunNew', fontSize: 22),
-          ),
+        FilledButton(
+          onPressed: busy ? null : _save,
+          child: Text(_saving ? 'กำลังบันทึก...' : 'บันทึก'),
         ),
       ],
     );

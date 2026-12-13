@@ -21,7 +21,7 @@ $(function () {
         previousButton.hidden = lastPage === 0 || hasIntroduction;
         previousButton.textContent = firstPage === 1
             ? 'แสดงคำนำ'
-            : 'แสดงหน้า ' + (firstPage - 1);
+            : 'แสดงหน้าที่ ' + (firstPage - 1);
         bottomControls.hidden = lastPage === 0;
         nextButton.hidden = lastPage >= pageLimit;
 

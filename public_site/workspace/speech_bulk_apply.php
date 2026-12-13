@@ -11,6 +11,8 @@
  * (level_access==1) ที่ยืนยันแล้วเท่านั้น ไม่ใช่ตรรกะที่ควรเรียกจากที่อื่น
  */
 
+require_once __DIR__ . '/create_folder.php';
+
 // เพดานความยาวคอลัมน์ book_speak ทั้งสองตาราง (VARCHAR(255), นับเป็นอักขระ
 // ไม่ใช่ไบต์) — ถ้าต่อ ", {คำ:คำอ่าน}" แล้วเกิน ข้ามจุดนั้นแทนที่จะปล่อยให้
 // DB โยน error "Data too long" ซึ่งจะทำให้ transaction ของคำทั้งคำ (ที่อาจมี
@@ -27,7 +29,7 @@ const SPEECH_BOOK_SPEAK_MAX_LEN = 255;
  * book_speak แล้วจะเกิน 255 ตัวอักษร (ตำแหน่งนั้นจะไม่ได้รับคำอ่านนี้ แต่
  * ไม่กระทบตำแหน่งอื่นของคำเดียวกัน)
  */
-function sp_apply_one(PDO $conn, string $wordsearch, string $bookSpeak): array
+function sp_apply_one(PDO $conn, string $wordsearch, string $bookSpeak, ?string $expected = null, ?string $replacement = null): array
 {
     if ($wordsearch === '') {
         return ['ok' => false, 'message' => 'คุณยังไม่ป้อนคำที่ต้องการยืนยัน', 'skipped_too_long' => 0];
@@ -36,11 +38,26 @@ function sp_apply_one(PDO $conn, string $wordsearch, string $bookSpeak): array
     $skippedTooLong = 0;
 
     try {
-        $conn->beginTransaction();
+        $ownsTransaction = !$conn->inTransaction();
+        if ($ownsTransaction) $conn->beginTransaction();
+        $conn->query('SELECT id FROM log_speak_history LIMIT 0');
 
-        $stmtUpdateLog = $conn->prepare('UPDATE log_speak SET speak_suscess = 1 WHERE words = :wordsearch');
+        if ($replacement === null) {
+            $stmtUpdateLog = $conn->prepare("UPDATE log_speak SET speak_suscess = 1 WHERE words = :wordsearch
+                AND speak_suscess = 0 AND BINARY CONCAT('{', words, ':', words_speak, '}') = BINARY :mapping");
+            $stmtUpdateLog->bindValue(':mapping', $bookSpeak, PDO::PARAM_STR);
+        } else {
+            $stmtUpdateLog = $conn->prepare('UPDATE log_speak SET words_speak = :replacement, speak_suscess = 1
+                WHERE words = :wordsearch AND speak_suscess = 0 AND BINARY words_speak = BINARY :expected');
+            $stmtUpdateLog->bindValue(':replacement', $replacement, PDO::PARAM_STR);
+            $stmtUpdateLog->bindValue(':expected', $expected, PDO::PARAM_STR);
+        }
         $stmtUpdateLog->bindParam(':wordsearch', $wordsearch, PDO::PARAM_STR);
         $stmtUpdateLog->execute();
+        if ($stmtUpdateLog->rowCount() !== 1) {
+            if ($ownsTransaction) $conn->rollBack();
+            return ['ok' => false, 'message' => 'คำอ่านเปลี่ยนแล้วหรือนำไปใช้แล้ว กรุณาโหลดใหม่', 'skipped_too_long' => 0];
+        }
 
         $searchTerm = '%' . $wordsearch . '%';
 
@@ -155,10 +172,10 @@ function sp_apply_one(PDO $conn, string $wordsearch, string $bookSpeak): array
             }
         }
 
-        $conn->commit();
+        if ($ownsTransaction) $conn->commit();
         return ['ok' => true, 'message' => 'บันทึกข้อมูลสำเร็จ', 'skipped_too_long' => $skippedTooLong];
-    } catch (Exception $e) {
-        if ($conn->inTransaction()) {
+    } catch (Throwable $e) {
+        if (($ownsTransaction ?? false) && $conn->inTransaction()) {
             $conn->rollBack();
         }
         return ['ok' => false, 'message' => $e->getMessage(), 'skipped_too_long' => $skippedTooLong];

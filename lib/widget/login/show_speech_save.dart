@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:tripitaka91/utils/constants/api_constants.dart';
+import 'package:tripitaka91/utils/launch_url/launch_url.dart';
 import 'package:tripitaka91/utils/constants/colors.dart';
 import 'package:tripitaka91/utils/models/users.dart';
 import 'package:tripitaka91/utils/play_audio/audio_manager.dart';
@@ -11,6 +12,7 @@ import 'package:tripitaka91/utils/theme/theme_helpers.dart';
 import 'package:tripitaka91/widget/auto_text/auto_text.dart';
 import 'package:tripitaka91/widget/common/circular_icon_button.dart';
 import 'package:tripitaka91/widget/login/loading_dialog.dart';
+import 'package:tripitaka91/widget/login/report_sort_control.dart';
 
 class ShowSpeechSave extends StatefulWidget {
   const ShowSpeechSave({super.key});
@@ -24,6 +26,28 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
   bool loadingTitle = false;
   int pageTitle = 1;
   int loadedRecordsTitle = 0;
+  int _loadGeneration = 0;
+  bool _hasMore = true;
+  bool _loadFailed = false;
+  String? _filterError;
+  Map<String, String> _filters = {};
+  String? _sort;
+  bool _ascending = true;
+  static const _filterFields = {
+    'book': (label: 'เล่มที่พบคำ', maxLength: 3, hint: '1–91'),
+    'book_page': (
+      label: 'หน้าที่พบคำ',
+      maxLength: 10,
+      hint: 'เช่น 177 หรือ 177ข',
+    ),
+    'line': (label: 'บรรทัดที่พบคำ', maxLength: 9, hint: ''),
+    'reporter': (label: 'ชื่อผู้แจ้ง', maxLength: 150, hint: ''),
+    'query': (
+      label: 'คำหรือข้อความ',
+      maxLength: 150,
+      hint: 'ค้นคำต้นฉบับ คำอ่าน หรือหมายเหตุ',
+    ),
+  };
   bool _isListView = false;
   late TextTitleReplace textTitleReplace;
   late String opt = '0';
@@ -58,68 +82,87 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
 
   // เปลี่ยนตัวกรอง (ยังไม่ยืนยัน/ยืนยันแล้ว/แก้ไขแล้ว) แล้วโหลดชุดข้อมูลใหม่ตั้งแต่หน้า 1
   // เพราะเปลี่ยนตัวกรองคือเปลี่ยนชุดข้อมูลทั้งหมด
-  void _changeFilter(String newOpt) {
+  void _changeFilter(String newOpt, {Map<String, String>? filters}) {
     setState(() {
+      _loadGeneration++;
       opt = newOpt;
+      if (filters != null) _filters = filters;
       dataTitle = [];
       loadedRecordsTitle = 0;
       pageTitle = 1;
+      loadingTitle = false;
+      _hasMore = true;
+      _loadFailed = false;
+      _filterError = null;
     });
     _fetchDataSpeech();
   }
 
   Future<void> _fetchDataSpeech() async {
+    if (loadingTitle || !_hasMore) return;
+    final generation = _loadGeneration;
+    final page = pageTitle;
+    final mode = opt;
+    final filters = _filters;
     setState(() {
       loadingTitle = true;
+      _loadFailed = false;
     });
 
-    Users? users = await getUsersList();
-    String tmpUser = 'guest';
-    if (users != null) {
-      tmpUser = users.username;
-    }
-
-    final response = await http.post(
-      Uri.parse(tURLshowlogSpeechWithAll),
-      body: {
-        'token': tSecretAPIKey,
-        'username': tmpUser,
-        'page': pageTitle.toString(),
-        'opt': opt,
-      },
-    );
-
-    if (!mounted) return;
-
-    if (response.statusCode == 200) {
-      var json = response.body;
-      var jsonResponse = jsonDecode(json);
-
-      if (jsonResponse['success'] == true) {
-        List<dynamic> newData = jsonResponse['message'];
+    try {
+      final users = await getUsersList();
+      if (!mounted || generation != _loadGeneration) return;
+      final response = await http.post(
+        Uri.parse(tURLshowlogSpeechWithAll),
+        body: {
+          'token': tSecretAPIKey,
+          'username': users?.username ?? 'guest',
+          'page': page.toString(),
+          'opt': mode,
+          'paged': '1',
+          ...filters,
+          if (_sort != null) ...{
+            'sort': _sort!,
+            'direction': _ascending ? 'asc' : 'desc',
+          },
+        },
+      );
+      if (!mounted || generation != _loadGeneration) return;
+      final result = jsonDecode(response.body);
+      if (result['error'] == 'invalid_filters') {
         setState(() {
-          dataTitle.addAll(newData);
-          loadedRecordsTitle = dataTitle.length;
-          pageTitle++;
+          _filterError = result['message'] as String;
+          _hasMore = false;
           loadingTitle = false;
         });
-      } else {
-        // ignore: use_build_context_synchronously
-        _showSnackbar(context, '${jsonResponse['message']}');
-        setState(() {
-          loadingTitle = false;
-        });
+        return;
       }
-    } else {
-      // ignore: avoid_print
-      print('HTTP Error: ${response.statusCode}');
+      final records = result['message'];
+      if (response.statusCode != 200 ||
+          result['success'] != true ||
+          records is! List) {
+        throw const FormatException();
+      }
+      setState(() {
+        dataTitle.addAll(records);
+        loadedRecordsTitle = dataTitle.length;
+        pageTitle++;
+        loadingTitle = false;
+        _hasMore = records.isNotEmpty && result['has_more'] != false;
+      });
+    } catch (_) {
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         loadingTitle = false;
+        _loadFailed = true;
       });
     }
   }
 
-  Future<void> _fetchUpdateInsertDataSpeakConfirm(String words) async {
+  Future<void> _fetchUpdateInsertDataSpeakConfirm(
+    String words,
+    String reading,
+  ) async {
     Users? users = await getUsersList();
     String tmpUser = 'guest';
     if (users != null) {
@@ -127,7 +170,12 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
     }
     final response = await http.post(
       Uri.parse(tURLupdateSpeakConfirm),
-      body: {'token': tSecretAPIKey, 'username': tmpUser, 'words': words},
+      body: {
+        'token': tSecretAPIKey,
+        'username': tmpUser,
+        'words': words,
+        'expected_reading': reading,
+      },
     );
 
     if (response.statusCode == 200) {
@@ -149,31 +197,9 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
   }
 
   Future<void> _fetchSpeakConfirmSuscess(String words, String wordspeak) async {
-    final response = await http.post(
-      Uri.parse(tURLsuscessSpeakConfirm),
-      body: {
-        'token': tSecretAPIKey,
-        'wordsearch': words,
-        'book_speak': '{$words:$wordspeak}',
-      },
+    await openLinkInNewTab(
+      '${tURLmain}console.php?workflow=speech#panel-speech',
     );
-
-    if (response.statusCode == 200) {
-      var json = response.body;
-      var jsonResponse = jsonDecode(json);
-
-      if (jsonResponse['success'] == true) {
-        _changeFilter('2');
-        // ignore: use_build_context_synchronously
-        _showSnackbar(context, 'บันทึกการแก้ไขข้อมูลเรียบร้อยแล้ว');
-      } else {
-        // ignore: use_build_context_synchronously
-        _showSnackbar(context, '${jsonResponse['message']}');
-      }
-    } else {
-      // ignore: avoid_print
-      print('HTTP Error: ${response.statusCode}');
-    }
   }
 
   Future<void> _fetchDataUser(String words) async {
@@ -426,7 +452,10 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
     }
     bool? confirm = await _showConfirmationDialog(context);
     if (confirm == true) {
-      await _fetchUpdateInsertDataSpeakConfirm('${record['words']}');
+      await _fetchUpdateInsertDataSpeakConfirm(
+        '${record['words']}',
+        '${record['words_speak']}',
+      );
     }
   }
 
@@ -460,6 +489,16 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
       color: adaptivePageColor(context),
       child: Column(
         children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => openLinkInNewTab(
+                '${tURLmain}member.php?section=speech#member-speech',
+              ),
+              icon: const Icon(Icons.open_in_new),
+              label: const Text('ตรวจและโต้แย้งคำอ่านบนเว็บ'),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
             child: Row(
@@ -478,24 +517,41 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
               ],
             ),
           ),
+          _buildReportFilters(),
           Expanded(
             child: dataTitle.isEmpty
                 ? Center(
-                    child: Text(
-                      loadingTitle ? 'กำลังโหลด...' : 'ไม่พบข้อมูล',
-                      style: TextStyle(
-                        color: adaptiveTextColor(
-                          context,
-                        ).withValues(alpha: 0.5),
-                      ),
-                    ),
+                    child: _loadFailed
+                        ? TextButton(
+                            onPressed: _fetchDataSpeech,
+                            child: const Text(
+                              'โหลดข้อมูลไม่สำเร็จ ลองอีกครั้ง',
+                            ),
+                          )
+                        : Text(
+                            loadingTitle
+                                ? 'กำลังโหลด...'
+                                : _filterError ?? 'ไม่พบรายการตามตัวกรอง',
+                          ),
                   )
                 : ListView.builder(
                     controller: _scrollControllerTitle,
                     padding: const EdgeInsets.all(12),
-                    itemCount: loadedRecordsTitle + (loadingTitle ? 1 : 0),
+                    itemCount:
+                        loadedRecordsTitle +
+                        (loadingTitle || _loadFailed ? 1 : 0),
                     itemBuilder: (context, index) {
                       if (index >= loadedRecordsTitle) {
+                        if (_loadFailed) {
+                          return Center(
+                            child: TextButton(
+                              onPressed: _fetchDataSpeech,
+                              child: const Text(
+                                'โหลดข้อมูลไม่สำเร็จ ลองอีกครั้ง',
+                              ),
+                            ),
+                          );
+                        }
                         return const Padding(
                           padding: EdgeInsets.symmetric(vertical: 16),
                           child: Center(
@@ -520,6 +576,122 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
         ],
       ),
     );
+  }
+
+  Widget _buildReportFilters() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _showReportFilters,
+                icon: const Icon(Icons.filter_list),
+                label: const Text('กรองรายการคำอ่าน'),
+              ),
+              ReportSortControl(
+                columns: const {
+                  'word': 'คำต้นฉบับ',
+                  'reading': 'คำอ่าน',
+                  'reporter': 'ผู้แจ้ง',
+                  'confirmations': 'จำนวนยืนยัน',
+                  'date': 'วันที่แจ้ง',
+                  'status': 'สถานะ',
+                },
+                sort: _sort,
+                ascending: _ascending,
+                onSort: (sort) {
+                  _sort = sort;
+                  _ascending = sort != 'date';
+                  _changeFilter(opt);
+                },
+                onReverse: () {
+                  _ascending = !_ascending;
+                  _changeFilter(opt);
+                },
+              ),
+              if (_filters.isNotEmpty)
+                TextButton(
+                  onPressed: () => _changeFilter(opt, filters: {}),
+                  child: const Text('ล้างตัวกรอง'),
+                ),
+            ],
+          ),
+          if (_filters.isNotEmpty)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                spacing: 6,
+                children: [
+                  for (final entry in _filters.entries)
+                    Chip(
+                      label: Text(
+                        '${_filterFields[entry.key]!.label} ${entry.value}',
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showReportFilters() async {
+    final form = GlobalKey<FormState>();
+    final draft = <String, String>{};
+    final submitted = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('กรองรายการแจ้งคำอ่าน'),
+        scrollable: true,
+        content: SizedBox(
+          width: 400,
+          child: Form(
+            key: form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final entry in _filterFields.entries)
+                  TextFormField(
+                    initialValue: _filters[entry.key],
+                    maxLength: entry.value.maxLength,
+                    keyboardType: entry.key == 'book' || entry.key == 'line'
+                        ? TextInputType.number
+                        : TextInputType.text,
+                    decoration: InputDecoration(
+                      labelText: entry.value.label,
+                      hintText: entry.value.hint,
+                      counterText: '',
+                    ),
+                    onSaved: (value) {
+                      final text = value?.trim() ?? '';
+                      if (text.isNotEmpty) draft[entry.key] = text;
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('ยกเลิก'),
+          ),
+          FilledButton(
+            onPressed: () {
+              form.currentState!.save();
+              Navigator.pop(dialogContext, draft);
+            },
+            child: const Text('กรองรายการ'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && submitted != null) _changeFilter(opt, filters: submitted);
   }
 
   // แถบปุ่มเลือกตัวกรอง (ยังไม่ยืนยัน/ยืนยันแล้ว/แก้ไขแล้ว) — เดิมมีโค้ดซ้ำกัน
@@ -557,7 +729,8 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
         children: [
           buildButton('0', 'ยังไม่ยืนยัน'),
           buildButton('1', 'ยืนยันแล้ว'),
-          buildButton('2', 'แก้ไขแล้ว'),
+          buildButton('2', 'รายการที่ฉันยืนยัน'),
+          buildButton('3', 'นำไปใช้แล้วของทุกคน'),
         ],
       ),
     );
@@ -637,7 +810,7 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
         ),
       ];
     }
-    // opt == '2'
+    // รายการที่ฉันยืนยันและคำอ่านที่นำไปใช้แล้วของทุกคน
     final Widget primaryTag;
     if (record['speak_suscess'] == 1) {
       primaryTag = _buildTag('ข้อมูลถูกแก้ไขเรียบร้อยแล้ว', TColors.success);

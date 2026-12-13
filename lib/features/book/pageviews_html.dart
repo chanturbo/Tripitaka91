@@ -33,7 +33,10 @@ import 'package:tripitaka91/widget/last_read/save_last.dart';
 import 'package:tripitaka91/widget/dialogs/edit_dhamma_topic_dialog.dart';
 import 'package:tripitaka91/widget/dialogs/online_speech_consent_dialog.dart';
 import 'package:tripitaka91/widget/login/loading_dialog.dart';
+import 'package:tripitaka91/widget/login/login.dart';
 import 'package:tripitaka91/widget/login/login_dialog.dart';
+import 'package:tripitaka91/widget/login/member_tab_show.dart';
+import 'package:tripitaka91/widget/login/show_logedit_save.dart';
 import 'package:tripitaka91/widget/login/show_logedit_save_with_page.dart';
 import 'package:tripitaka91/features/book/pageviews_edit.dart';
 import 'package:tripitaka91/utils/theme/theme_helpers.dart';
@@ -1527,7 +1530,11 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
     );
   }
 
-  void _showAnnotationDialog(BuildContext context, _WordReportInfo info) {
+  Future<void> _showAnnotationDialog(
+    BuildContext context,
+    _WordReportInfo info,
+    CorrectionPosition position,
+  ) async {
     final Color statusColor;
     final String statusLabel;
     switch (info.status) {
@@ -1545,7 +1552,8 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
         break;
     }
 
-    showDialog(
+    final isFixed = info.status == _WordReportStatus.fixed;
+    final openMember = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) {
         final screenSize = MediaQuery.of(context).size;
@@ -1645,6 +1653,13 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
             ),
           ),
           actions: [
+            if (position.line != '0')
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(
+                  isFixed ? 'แจ้งข้อโต้แย้งการแก้ไข' : 'ตรวจและเสนอคำแก้',
+                ),
+              ),
             TextButton(
               onPressed: () {
                 Navigator.pop(context);
@@ -1654,6 +1669,20 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
           ],
         );
       },
+    );
+    if (openMember != true || !context.mounted) return;
+
+    final member = MemberTabShow(
+      indexShow: 4,
+      initialDispute: isFixed ? position : null,
+      initialProposal: isFixed ? null : position,
+    );
+    final signedIn = context.read<UserProvider>().isLoggedIn;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) =>
+            signedIn ? member : LoginPage(memberDestination: member),
+      ),
     );
   }
 
@@ -2891,8 +2920,11 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
               if (log.tripitaka91Line == snapshot.data?[i].bookLines &&
                   log.tripitaka91PageSub == snapshot.data?[i].bookPagesSub) {
                 String nameid = log.firstNameid;
-                lineOld = log.bookDetailOld;
-                lineNew = log.bookDetailNew;
+                if (chkSuscess != 1) {
+                  lineOld = log.bookDetailOld;
+                  lineNew = log.bookDetailNew;
+                  chkSuscess = log.bookSuscess;
+                }
 
                 DateTime dateAdd = log.tripitaka91Dateadd;
                 DateTime targetDate1 = DateTime(2023, 11, 13); // วันที่เริ่มบวช
@@ -2919,7 +2951,6 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                   ),
                 );
                 chkComfirm = log.bookConfirm;
-                chkSuscess = log.bookSuscess;
                 chkLogShow = true;
               }
             }
@@ -2950,8 +2981,15 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
 
             if (reportInfo != null) {
               final info = reportInfo;
+              final row = bookTri91[i];
+              final position = (
+                book: row.bookId.toString(),
+                page: row.bookPages.toString(),
+                pageSub: row.bookPagesSub,
+                line: row.bookLines.toString(),
+              );
               final recognizer = TapGestureRecognizer()
-                ..onTap = () => _showAnnotationDialog(context, info);
+                ..onTap = () => _showAnnotationDialog(context, info, position);
               _lineRecognizers.add(recognizer);
               // สีของ [*] ตามสถานะ: ยังไม่แก้ไข = น้ำเงิน,
               // กำลังดำเนินการแก้ไข = ส้ม, แก้ไขแล้ว = เขียว

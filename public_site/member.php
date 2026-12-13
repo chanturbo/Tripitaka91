@@ -1,6 +1,37 @@
 <?php
 require_once 'workspace/member_session.php';
+
+$speechSectionRequested = ($_GET['section'] ?? '') === 'speech';
+if ($speechSectionRequested && !member_logged_in()) $_SESSION['member_speech_return'] = true;
+
+$disputeTarget = null;
+$position = [];
+foreach (['book', 'page', 'line'] as $part) {
+    $position[$part] = filter_var($_GET['dispute_' . $part] ?? null, FILTER_VALIDATE_INT, [
+        'options' => ['min_range' => 1],
+    ]);
+}
+$pageSub = $_GET['dispute_page_sub'] ?? '';
+if (!in_array(false, $position, true) && is_string($pageSub) && preg_match('/^[ก-ฮ]?$/uD', $pageSub) === 1) {
+    $disputeTarget = $position + ['pageSub' => $pageSub, 'proposal' => ($_GET['proposal'] ?? '') === '1'];
+    if (!member_logged_in()) {
+        $_SESSION['member_dispute_target'] = $disputeTarget;
+    }
+}
 member_require_login();
+if (isset($_SESSION['editorial_return'])) {
+    $editorialReturn = $_SESSION['editorial_return'];
+    unset($_SESSION['editorial_return']);
+    header('Location: ' . $editorialReturn);
+    exit;
+}
+if ($speechSectionRequested || !empty($_SESSION['member_speech_return'])) {
+    unset($_SESSION['member_speech_return']);
+    header('Location: member.php#member-speech');
+    exit;
+}
+$disputeTarget ??= $_SESSION['member_dispute_target'] ?? null;
+unset($_SESSION['member_dispute_target']);
 require_once 'workspace/db_connect.php';
 
 $db = new Database();
@@ -32,70 +63,109 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
     <link rel="shortcut icon" href="favicon.png">
     <link href="tri91_legacy/css/bootstrap.min.css" rel="stylesheet">
     <link href="tri91_legacy/font-awesome/css/font-awesome.min.css" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="/web_assets/css/web-member.css?v=<?= filemtime(__DIR__ . '/web_assets/css/web-member.css') ?>" rel="stylesheet">
 </head>
 <body class="member-page">
 <a class="sr-only sr-only-focusable member-skip" href="#member-main">ข้ามไปยังเนื้อหา</a>
 <header class="member-header">
-    <div class="member-shell member-header-inner">
-        <a class="member-brand" href="/">
-            <span class="member-brand-mark"><i class="fa fa-book" aria-hidden="true"></i></span>
-            Tripitaka91
-        </a>
-        <nav class="member-account-nav" aria-label="เมนูบัญชี">
-            <?php if ($isAdmin): ?>
-                <a href="console.php"><i class="fa fa-shield" aria-hidden="true"></i> เครื่องมือผู้ดูแลระบบ</a>
-            <?php endif; ?>
-            <a href="logout.php"><i class="fa fa-sign-out" aria-hidden="true"></i> ออกจากระบบ</a>
-        </nav>
+    <div class="brand-group">
+        <button id="menu-toggle" aria-controls="member-sidebar" aria-expanded="false" aria-label="เมนูสมาชิก"><i class="fa fa-bars" aria-hidden="true"></i></button>
+        <a class="member-brand" href="/"><i class="fa fa-book" aria-hidden="true"></i> Tripitaka91</a>
     </div>
+    <div class="menu-search">
+        <i class="fa fa-search" aria-hidden="true"></i>
+        <input type="search" id="menu-query" aria-label="ค้นหาเมนูสมาชิก" placeholder="ค้นหาเมนูสมาชิก..." autocomplete="off" aria-controls="menu-results">
+        <kbd>Ctrl K</kbd>
+        <div id="menu-results" hidden></div>
+    </div>
+    <nav class="member-account-nav" aria-label="เมนูบัญชี">
+        <?php if ($isAdmin): ?>
+            <a href="console.php"><i class="fa fa-shield" aria-hidden="true"></i> ผู้ดูแลระบบ</a>
+        <?php endif; ?>
+        <a href="logout.php"><i class="fa fa-sign-out" aria-hidden="true"></i> ออกจากระบบ</a>
+    </nav>
 </header>
-
-<main class="member-shell member-main" id="member-main" tabindex="-1">
-    <div class="member-hero">
-        <div>
-            <h1>หน้าสมาชิก</h1>
-            <p>ติดตามรายการที่คุณแจ้งและช่วยตรวจสอบคำแก้ไขพระไตรปิฎก</p>
+<aside id="member-sidebar">
+    <nav id="member-tabs" aria-label="เมนูสมาชิก">
+        <a href="#member-home"><i class="fa fa-home" aria-hidden="true"></i>ภาพรวม</a>
+        <small>รายการที่แจ้ง</small>
+        <a href="#member-reports"><i class="fa fa-pencil" aria-hidden="true"></i>รายการของฉัน</a>
+        <a href="#member-disputes"><i class="fa fa-undo" aria-hidden="true"></i>ข้อโต้แย้ง</a>
+        <a href="#member-speech"><i class="fa fa-volume-up" aria-hidden="true"></i>คำอ่านผิด</a>
+        <small>ร่วมตรวจทาน</small>
+        <a href="#member-proposal-queue"><i class="fa fa-list-alt" aria-hidden="true"></i>คำแจ้งรอเสนอคำแก้</a>
+        <a href="#member-confirm"><i class="fa fa-check-square-o" aria-hidden="true"></i>รอยืนยัน</a>
+        <a href="#member-applied"><i class="fa fa-check-circle-o" aria-hidden="true"></i>แก้ไขแล้วของทุกคน</a>
+        <a href="#member-review"><i class="fa fa-search" aria-hidden="true"></i>ช่วยตรวจสอบ</a>
+        <small>บัญชี</small>
+        <a href="#member-account"><i class="fa fa-cog" aria-hidden="true"></i>ตั้งค่าบัญชี</a>
+    </nav>
+    <a class="member-profile" href="#member-account">
+        <span class="avatar-circle" aria-hidden="true"><?= htmlspecialchars(mb_substr($memberName, 0, 1, 'UTF-8'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></span>
+        <span><strong><?= htmlspecialchars($memberName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></strong><small><?= $isAdmin ? 'ผู้ดูแลระบบ' : 'สมาชิก Tripitaka91' ?></small></span>
+        <i class="fa fa-angle-right" aria-hidden="true"></i>
+    </a>
+</aside>
+<main id="member-main" tabindex="-1">
+    <section id="member-home" aria-labelledby="home-title">
+        <div class="member-hero">
+            <h1 id="home-title">สวัสดี <?= htmlspecialchars($memberName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></h1>
+            <div>
+                <a href="/"><i class="fa fa-book" aria-hidden="true"></i> อ่านพระไตรปิฎก</a>
+                <a href="#member-confirm"><i class="fa fa-check" aria-hidden="true"></i> ช่วยยืนยันคำ</a>
+            </div>
         </div>
-        <div class="member-profile">
-            <span class="avatar-circle" aria-hidden="true"><?= htmlspecialchars(mb_substr($memberName, 0, 1, 'UTF-8'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></span>
-            <span><small>สวัสดี</small><strong><?= htmlspecialchars($memberName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></strong></span>
+        <div class="member-stats" id="my-summary-cards">
+            <a class="stat-card total" href="#member-reports">
+                <span class="stat-label">รายการที่ฉันแจ้งทั้งหมด <i class="fa fa-flag" aria-hidden="true"></i></span>
+                <strong class="stat-value" id="stat-total">–</strong>
+                <span class="stat-link">ดูรายการ <i class="fa fa-angle-right" aria-hidden="true"></i></span>
+            </a>
+            <a class="stat-card pending" href="#member-reports">
+                <span class="stat-label">รอดำเนินการ <i class="fa fa-clock-o" aria-hidden="true"></i></span>
+                <strong class="stat-value" id="stat-pending">–</strong>
+                <span class="stat-link">ติดตามผล <i class="fa fa-angle-right" aria-hidden="true"></i></span>
+            </a>
+            <a class="stat-card confirmed" href="#member-reports">
+                <span class="stat-label">ยืนยัน/แก้ไขแล้ว <i class="fa fa-check-circle-o" aria-hidden="true"></i></span>
+                <strong class="stat-value" id="stat-confirmed">–</strong>
+                <span class="stat-link">ดูรายละเอียด <i class="fa fa-angle-right" aria-hidden="true"></i></span>
+            </a>
+            <a class="stat-card disputes" href="#member-disputes">
+                <span class="stat-label">ข้อโต้แย้งที่รอตรวจสอบ <i class="fa fa-comments-o" aria-hidden="true"></i></span>
+                <strong class="stat-value" id="stat-disputes">–</strong>
+                <span class="stat-link">ดูข้อโต้แย้ง <i class="fa fa-angle-right" aria-hidden="true"></i></span>
+            </a>
         </div>
-    </div>
-
-    <div class="member-stats" id="my-summary-cards">
-        <div class="stat-card">
-            <span class="stat-icon" aria-hidden="true"><i class="fa fa-flag"></i></span>
-            <span class="stat-label">รายการที่ฉันแจ้งทั้งหมด</span>
-            <strong class="stat-value" id="stat-total">–</strong>
+        <div class="dashboard-heading">
+            <h2>เครื่องมือสมาชิก</h2>
+            <a href="#member-review">ช่วยตรวจสอบรายการ <i class="fa fa-angle-right" aria-hidden="true"></i></a>
         </div>
-        <div class="stat-card pending">
-            <span class="stat-icon" aria-hidden="true"><i class="fa fa-clock-o"></i></span>
-            <span class="stat-label">รอดำเนินการ</span>
-            <strong class="stat-value" id="stat-pending">–</strong>
+        <div class="member-grid">
+            <a href="#member-reports">
+                <svg viewBox="0 0 64 64" aria-hidden="true"><path fill="white" d="M13 13q10-4 19 3 9-7 19-3v35q-10-4-19 3-9-7-19-3z"/><path d="M32 16v35M8 18v35q14-2 24 3 10-5 24-3V18M18 22l8 2m-8 5 8 2m12-7 8-2m-8 9 8-2"/></svg>
+                <strong>รายการของฉัน</strong>
+                <span><small>คำผิดและคำถูก</small><small>ติดตามสถานะ</small></span>
+            </a>
+            <a href="#member-confirm">
+                <svg viewBox="0 0 64 64" aria-hidden="true"><g transform="rotate(-12 32 32)"><rect x="14" y="11" width="35" height="45" rx="5" fill="white"/><rect x="23" y="7" width="17" height="9" rx="3" fill="#f6bca0"/><path d="M22 26h18M22 33h12M22 40h7"/></g><circle cx="46" cy="44" r="12" fill="#f39a70"/><path stroke="white" stroke-width="3" d="m40 44 4 4 8-9"/></svg>
+                <strong>รอยืนยัน</strong>
+                <span><small>ตรวจคำแก้ไข</small><small>ยืนยันหลายรายการ</small></span>
+            </a>
+            <a href="#member-review">
+                <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="27" cy="26" r="18" fill="white"/><path d="M40 39l4 4m-3 3 5-5 11 11-5 5zM18 22h18M18 29h12"/><path stroke="white" stroke-width="3" d="M51 8v10m-5-5h10M12 44v10m-5-5h10"/></svg>
+                <strong>ช่วยตรวจสอบ</strong>
+                <span><small>อ่านบริบท</small><small>เสนอคำแก้ไข</small></span>
+            </a>
+            <a href="#member-speech">
+                <svg viewBox="0 0 64 64" aria-hidden="true"><path fill="white" d="M9 25h10l14-13v40L19 39H9z"/><path d="M19 25v14m21-16q9 9 0 18m6-24q15 15 0 30m6-36q21 21 0 42"/><path stroke="white" d="M9 9v10m-5-5h10"/></svg>
+                <strong>คำอ่านผิด</strong>
+                <span><small>แจ้งคำอ่าน</small><small>ติดตามผล</small></span>
+            </a>
         </div>
-        <div class="stat-card confirmed">
-            <span class="stat-icon" aria-hidden="true"><i class="fa fa-check-circle"></i></span>
-            <span class="stat-label">ยืนยัน/แก้ไขแล้ว</span>
-            <strong class="stat-value" id="stat-confirmed">–</strong>
-        </div>
-        <div class="stat-card disputes">
-            <span class="stat-icon" aria-hidden="true"><i class="fa fa-exclamation-triangle"></i></span>
-            <span class="stat-label">ข้อโต้แย้งที่รอตรวจสอบ</span>
-            <strong class="stat-value" id="stat-disputes">–</strong>
-        </div>
-    </div>
-
-    <p class="system-summary" id="system-summary" role="status">กำลังโหลดภาพรวมระบบ...</p>
-
-    <div class="member-tabs" id="member-tabs" aria-label="รายการในหน้าสมาชิก">
-        <a id="member-reports-tab" href="#member-reports"><i class="fa fa-pencil" aria-hidden="true"></i> รายการของฉัน</a>
-        <a id="member-confirm-tab" href="#member-confirm"><i class="fa fa-check-square-o" aria-hidden="true"></i> รอยืนยัน</a>
-        <a id="member-review-tab" href="#member-review"><i class="fa fa-search" aria-hidden="true"></i> ช่วยตรวจสอบ</a>
-        <a id="member-disputes-tab" href="#member-disputes"><i class="fa fa-undo" aria-hidden="true"></i> ข้อโต้แย้ง</a>
-        <a id="member-speech-tab" href="#member-speech"><i class="fa fa-volume-up" aria-hidden="true"></i> คำอ่านผิด</a>
-    </div>
+        <h2>ภาพรวมทั้งระบบ</h2>
+        <div class="member-grid" id="system-summary" role="status">กำลังโหลดภาพรวมระบบ...</div>
+    </section>
 
     <section class="panel-member" id="member-reports" aria-labelledby="member-reports-title">
         <h2 class="section-title" id="member-reports-title"><span class="icon-chip"><i class="fa fa-pencil" aria-hidden="true"></i></span> รายการคำผิด-คำถูกที่ฉันแจ้ง</h2>
@@ -125,12 +195,61 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
             </table>
         </div>
 
-        <div class="pager-row">
-            <button class="btn btn-default btn-sm" id="my-list-prev">&laquo; ก่อนหน้า</button>
-            <span id="my-list-page-label">หน้า 1 / 1</span>
-            <button class="btn btn-default btn-sm" id="my-list-next">ถัดไป &raquo;</button>
-            <div class="page-numbers" id="my-list-pagenums"></div>
+        <div class="pager-row" id="my-list-pager"></div>
+    </section>
+
+    <section class="panel-member" id="member-applied" aria-labelledby="member-applied-title">
+        <h2 class="section-title tone-review" id="member-applied-title"><span class="icon-chip"><i class="fa fa-check-circle-o" aria-hidden="true"></i></span> รายการแก้ไขแล้วของทุกคน</h2>
+        <form id="applied-list-filter" class="applied-list-filter" aria-label="กรองรายการแก้ไขแล้ว">
+            <label>เล่ม <input name="book" class="form-control" inputmode="numeric" maxlength="3" placeholder="1–91"></label>
+            <label>หน้า <input name="book_page" class="form-control" maxlength="10" placeholder="เช่น 177 หรือ 177ข"></label>
+            <label>บรรทัด <input name="line" class="form-control" inputmode="numeric" maxlength="9"></label>
+            <label>ชื่อผู้แจ้ง <input name="reporter" class="form-control" type="search" maxlength="150"></label>
+            <label>คำหรือข้อความ <input name="query" class="form-control" type="search" maxlength="150" placeholder="ค้นในตัวบทหรือคำแจ้ง"></label>
+            <div class="applied-list-filter-actions">
+                <button type="submit" class="btn btn-primary">กรองรายการ</button>
+                <button type="reset" class="btn btn-default" id="applied-list-reset">ล้างตัวกรอง</button>
+            </div>
+        </form>
+        <div class="table-scroll" role="region" tabindex="0" aria-labelledby="member-applied-title">
+            <table class="table table-striped">
+                <thead><tr><th>เล่ม/หน้า/บรรทัด</th><th>ข้อความก่อนแก้</th><th>ข้อความหลังแก้</th><th>ผู้แจ้ง</th><th>วันที่นำคำแก้ขึ้นใช้</th><th>การดำเนินการ</th></tr></thead>
+                <tbody id="applied-list-body"><tr><td colspan="6" class="text-center">กำลังโหลด...</td></tr></tbody>
+            </table>
         </div>
+        <div class="pager-row" id="applied-list-pager"></div>
+    </section>
+
+    <section class="panel-member" id="member-proposal-queue" aria-labelledby="member-proposal-queue-title">
+        <h2 class="section-title tone-review" id="member-proposal-queue-title" tabindex="-1"><span class="icon-chip"><i class="fa fa-list-alt" aria-hidden="true"></i></span> คำแจ้งรอเสนอคำแก้</h2>
+        <form id="proposal-queue-filter" class="applied-list-filter" aria-label="กรองคำแจ้งรอเสนอคำแก้">
+            <label>เล่ม <input name="book" class="form-control" inputmode="numeric" maxlength="3" placeholder="1–91"></label>
+            <label>หน้า <input name="book_page" class="form-control" maxlength="10" placeholder="เช่น 177 หรือ 177ข"></label>
+            <label>บรรทัด <input name="line" class="form-control" inputmode="numeric" maxlength="9"></label>
+            <label>ชื่อผู้แจ้ง <input name="reporter" class="form-control" type="search" maxlength="150"></label>
+            <label>คำหรือหมายเหตุ <input name="query" class="form-control" type="search" maxlength="150"></label>
+            <div class="applied-list-filter-actions">
+                <button type="submit" class="btn btn-primary">กรองรายการ</button>
+                <button type="reset" class="btn btn-default">ล้างตัวกรอง</button>
+            </div>
+        </form>
+        <p id="proposal-queue-feedback" class="text-success" role="status" hidden></p>
+        <div class="table-scroll" role="region" tabindex="0" aria-labelledby="member-proposal-queue-title">
+            <table class="table table-striped">
+                <thead id="proposal-queue-head">
+                    <tr>
+                        <th scope="col"><button type="button" class="proposal-queue-sort" data-sort="position">เล่ม/หน้า/บรรทัด <span aria-hidden="true">↕</span></button></th>
+                        <th scope="col"><button type="button" class="proposal-queue-sort" data-sort="incorrect">คำที่แจ้งว่าผิด <span aria-hidden="true">↕</span></button></th>
+                        <th scope="col"><button type="button" class="proposal-queue-sort" data-sort="correct">คำที่เสนอว่าถูก <span aria-hidden="true">↕</span></button></th>
+                        <th scope="col"><button type="button" class="proposal-queue-sort" data-sort="reporters">ผู้แจ้ง <span aria-hidden="true">↕</span></button></th>
+                        <th scope="col" aria-sort="descending"><button type="button" class="proposal-queue-sort" data-sort="reported_at">คำแจ้งล่าสุด <span aria-hidden="true">↓</span></button></th>
+                        <th scope="col"><button type="button" class="proposal-queue-sort" data-sort="has_proposal">ข้อเสนอเต็มบรรทัด <span aria-hidden="true">↕</span></button></th>
+                    </tr>
+                </thead>
+                <tbody id="proposal-queue-body"></tbody>
+            </table>
+        </div>
+        <div class="pager-row" id="proposal-queue-pager"></div>
     </section>
 
     <section class="panel-member" id="member-confirm" aria-labelledby="member-confirm-title">
@@ -150,6 +269,7 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
             </button>
         </div>
 
+        <p id="pending-confirm-feedback" role="status" aria-live="polite" hidden></p>
         <div class="table-scroll" role="region" tabindex="0" aria-labelledby="member-confirm-title">
             <table class="table table-striped">
                 <thead>
@@ -168,16 +288,12 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
             </table>
         </div>
 
-        <div class="pager-row">
-            <button class="btn btn-default btn-sm" id="pending-confirm-prev">&laquo; ก่อนหน้า</button>
-            <span id="pending-confirm-page-label">หน้า 1 / 1</span>
-            <button class="btn btn-default btn-sm" id="pending-confirm-next">ถัดไป &raquo;</button>
-            <div class="page-numbers" id="pending-confirm-pagenums"></div>
-        </div>
+        <div class="pager-row" id="pending-confirm-pager"></div>
     </section>
 
     <section class="panel-member" id="member-review" aria-labelledby="member-review-title">
         <h2 class="section-title tone-review" id="member-review-title"><span class="icon-chip"><i class="fa fa-search" aria-hidden="true"></i></span> ช่วยตรวจสอบรายการที่ต้องใช้คนตัดสิน</h2>
+
         <p class="section-description">
             ระบบลองจับคู่คำผิด-คำถูกที่มีผู้แจ้งไว้กับเนื้อหาปัจจุบันโดยอัตโนมัติไม่ได้
             รายการด้านล่างนี้ต้องให้สมาชิกช่วยพิจารณา
@@ -207,12 +323,7 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
             </table>
         </div>
 
-        <div class="pager-row">
-            <button class="btn btn-default btn-sm" id="review-list-prev">&laquo; ก่อนหน้า</button>
-            <span id="review-list-page-label">หน้า 1 / 1</span>
-            <button class="btn btn-default btn-sm" id="review-list-next">ถัดไป &raquo;</button>
-            <div class="page-numbers" id="review-list-pagenums"></div>
-        </div>
+        <div class="pager-row" id="review-list-pager"></div>
     </section>
 
     <section class="panel-member" id="member-disputes" aria-labelledby="member-disputes-title">
@@ -232,12 +343,7 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                 </tbody>
             </table>
         </div>
-        <div class="pager-row">
-            <button class="btn btn-default btn-sm" id="my-disputes-prev">&laquo; ก่อนหน้า</button>
-            <span id="my-disputes-page-label">หน้า 1 / 1</span>
-            <button class="btn btn-default btn-sm" id="my-disputes-next">ถัดไป &raquo;</button>
-            <div class="page-numbers" id="my-disputes-pagenums"></div>
-        </div>
+        <div class="pager-row" id="my-disputes-pager"></div>
     </section>
 
     <section class="panel-member" id="member-speech" aria-labelledby="member-speech-title">
@@ -247,6 +353,44 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                 <i class="fa fa-plus" aria-hidden="true"></i> แจ้งคำอ่านผิด
             </button>
         </div>
+
+        <section id="speech-community" class="well" data-csrf="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+            <h3>ตรวจคำอ่านของทุกคน</h3>
+            <form id="speech-community-filter" class="applied-list-filter" aria-label="กรองรายการแจ้งคำอ่าน">
+                <label>สถานะ
+                    <select name="status" id="speech-community-state" class="form-control">
+                        <option value="pending">รอตรวจและยืนยัน</option><option value="applied">นำไปใช้แล้ว</option><option value="all">ทุกสถานะ</option>
+                    </select>
+                </label>
+                <label>เล่มที่พบคำ <input name="book" class="form-control" inputmode="numeric" maxlength="3" placeholder="1–91"></label>
+                <label>หน้าที่พบคำ <input name="book_page" class="form-control" maxlength="10" placeholder="เช่น 177 หรือ 177ข"></label>
+                <label>บรรทัดที่พบคำ <input name="line" class="form-control" inputmode="numeric" maxlength="9"></label>
+                <label>ชื่อผู้แจ้ง <input name="reporter" class="form-control" type="search" maxlength="150"></label>
+                <label>คำหรือข้อความ <input name="query" class="form-control" type="search" maxlength="150" placeholder="ค้นคำต้นฉบับ คำอ่าน หรือหมายเหตุ"></label>
+                <div class="applied-list-filter-actions">
+                    <button class="btn btn-primary" type="submit">กรองรายการ</button>
+                    <button class="btn btn-default" type="reset">ล้างตัวกรอง</button>
+                </div>
+            </form>
+            <p id="speech-community-status" role="status" aria-live="polite"></p>
+            <audio id="speech-community-audio" controls hidden></audio>
+            <div class="table-scroll"><table class="table table-striped">
+                <thead><tr><th>คำต้นฉบับ</th><th>คำอ่าน</th><th>ผู้แจ้ง</th><th>หมายเหตุ</th><th>การตรวจ</th></tr></thead>
+                <tbody id="speech-community-rows"></tbody>
+            </table></div>
+            <div class="pager-row" id="speech-community-pager"></div>
+            <dialog id="speech-community-dispute" aria-labelledby="speech-community-dispute-title">
+                <form id="speech-community-dispute-form">
+                    <h3 id="speech-community-dispute-title">แจ้งข้อโต้แย้งคำอ่าน</h3>
+                    <p id="speech-community-dispute-word"></p>
+                    <label for="speech-community-reason">เหตุผล</label>
+                    <textarea id="speech-community-reason" class="form-control" rows="4" required maxlength="2000"></textarea>
+                    <p id="speech-community-dispute-status" role="status"></p>
+                    <button type="button" class="btn btn-default" id="speech-community-cancel">ยกเลิก</button>
+                    <button type="submit" class="btn btn-primary" id="speech-community-submit">ส่งข้อโต้แย้ง</button>
+                </form>
+            </dialog>
+        </section>
 
         <div class="member-stats speech-stats">
             <div class="stat-card">
@@ -267,11 +411,12 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
         </div>
 
         <p class="system-summary" id="speech-system-summary" role="status">กำลังโหลดภาพรวมระบบ...</p>
+        <p id="speech-feedback" role="status" aria-live="polite"></p>
 
         <ul class="nav nav-tabs" id="speech-status-tabs">
             <li class="active" data-status="all"><a href="#">ทั้งหมด</a></li>
-            <li data-status="pending"><a href="#">รอดำเนินการ</a></li>
-            <li data-status="confirmed"><a href="#">ยืนยันแล้ว</a></li>
+            <li data-status="pending"><a href="#">รอตรวจและยืนยัน</a></li>
+            <li data-status="confirmed"><a href="#">นำไปใช้แล้ว</a></li>
         </ul>
 
         <div class="table-scroll" role="region" tabindex="0" aria-labelledby="member-speech-title">
@@ -282,36 +427,108 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                         <th>คำอ่านที่แจ้ง</th>
                         <th>หมายเหตุ</th>
                         <th>จำนวนยืนยัน</th>
-                        <th>วันที่แจ้ง</th>
+                        <th>วันที่แจ้ง/แก้ไข</th>
                         <th>สถานะ</th>
+                        <th>การดำเนินการ</th>
                     </tr>
                 </thead>
                 <tbody id="speech-list-body">
-                    <tr><td colspan="6" class="text-center">กำลังโหลด...</td></tr>
+                    <tr><td colspan="7" class="text-center">กำลังโหลด...</td></tr>
                 </tbody>
             </table>
         </div>
 
-        <div class="pager-row">
-            <button class="btn btn-default btn-sm" id="speech-list-prev">&laquo; ก่อนหน้า</button>
-            <span id="speech-list-page-label">หน้า 1 / 1</span>
-            <button class="btn btn-default btn-sm" id="speech-list-next">ถัดไป &raquo;</button>
-            <div class="page-numbers" id="speech-list-pagenums"></div>
-        </div>
+        <div class="pager-row" id="speech-list-pager"></div>
     </section>
 
-    <section class="panel-member panel-danger-zone" aria-labelledby="member-account-title">
-        <h2 class="section-title tone-danger" id="member-account-title"><span class="icon-chip"><i class="fa fa-user-times" aria-hidden="true"></i></span> บัญชีผู้ใช้งาน</h2>
-        <p class="section-description">
-            การลบบัญชีจะลบข้อมูลส่วนตัวของคุณออกจากระบบอย่างถาวรและไม่สามารถกู้คืนได้
-            ส่วนคำผิด-คำถูก/คำอ่านผิดที่คุณเคยแจ้งไว้จะยังแสดงอยู่เพื่อประโยชน์ของระบบ
-            แต่จะเปลี่ยนชื่อผู้แจ้งเป็น "บัญชีที่ถูกลบ" แทนชื่อของคุณ
-        </p>
-        <button class="btn btn-outline-danger" id="delete-account-btn">
-            <i class="fa fa-user-times"></i> ลบบัญชีผู้ใช้งาน
-        </button>
+    <section class="panel-member" id="member-account" aria-labelledby="member-account-title">
+        <h2 class="section-title" id="member-account-title"><span class="icon-chip"><i class="fa fa-cog" aria-hidden="true"></i></span> ตั้งค่าบัญชี</h2>
+
+        <?php if (!$needsPasswordToDelete): ?>
+            <p>หากเข้าสู่ระบบด้วย Google อย่างเดียว จัดการรหัสผ่านได้ที่ <a href="https://myaccount.google.com/security" target="_blank" rel="noopener noreferrer">บัญชี Google</a></p>
+            <details>
+                <summary>เปลี่ยนรหัสผ่าน Tripitaka91 ที่ใช้อยู่</summary>
+        <?php else: ?>
+            <h3>เปลี่ยนรหัสผ่าน Tripitaka91</h3>
+        <?php endif; ?>
+            <form id="change-password-form" class="member-password-form" method="post" action="workspace/member_api.php">
+                <input type="hidden" name="action" value="change_password">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+                <div class="form-group">
+                    <label for="change-password-current">รหัสผ่านเดิม</label>
+                    <input id="change-password-current" name="current_password" type="password" class="form-control" autocomplete="current-password" required>
+                </div>
+                <div class="form-group">
+                    <label for="change-password-new">รหัสผ่านใหม่</label>
+                    <input id="change-password-new" name="new_password" type="password" class="form-control" autocomplete="new-password" minlength="6" maxlength="72" aria-describedby="change-password-help" required>
+                    <p class="help-block" id="change-password-help">อย่างน้อย 6 ตัวอักษร และไม่เกิน 72 ไบต์</p>
+                </div>
+                <div class="form-group">
+                    <label for="change-password-confirm">ยืนยันรหัสผ่านใหม่</label>
+                    <input id="change-password-confirm" name="confirm_password" type="password" class="form-control" autocomplete="new-password" required>
+                </div>
+                <button type="submit" class="btn btn-primary">บันทึกรหัสผ่านใหม่</button>
+                <p id="change-password-status" role="status" class="help-block"></p>
+            </form>
+        <?php if (!$needsPasswordToDelete): ?>
+            </details>
+        <?php endif; ?>
+
+        <section class="member-account-delete" aria-labelledby="member-delete-title">
+            <h3 id="member-delete-title">ลบบัญชีผู้ใช้งาน</h3>
+            <p class="section-description">
+                การลบบัญชีจะลบข้อมูลส่วนตัวของคุณออกจากระบบอย่างถาวรและไม่สามารถกู้คืนได้
+                ส่วนคำผิด-คำถูก/คำอ่านผิดที่คุณเคยแจ้งไว้จะยังแสดงอยู่เพื่อประโยชน์ของระบบ
+                แต่จะเปลี่ยนชื่อผู้แจ้งเป็น "บัญชีที่ถูกลบ" แทนชื่อของคุณ
+            </p>
+            <button type="button" class="btn btn-outline-danger" id="delete-account-btn">
+                <i class="fa fa-user-times"></i> ลบบัญชีผู้ใช้งาน
+            </button>
+        </section>
     </section>
 </main>
+
+<div class="modal fade" id="lineProposalModal" tabindex="-1" role="dialog" aria-labelledby="line-proposal-modal-title">
+    <div class="modal-dialog modal-lg" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-label="ปิด">&times;</button>
+                <h2 class="modal-title" id="line-proposal-modal-title">ตรวจและเสนอคำแก้</h2>
+            </div>
+            <div class="modal-body">
+                <p id="line-proposal-position"></p>
+                <p id="line-proposal-status" role="status" aria-live="polite"></p>
+                <form id="line-proposal-form" hidden>
+                    <div class="form-group">
+                        <strong>คำแจ้งของสมาชิก</strong>
+                        <ul id="line-proposal-reports"></ul>
+                        <div class="pager-row" id="line-proposal-reports-pager"></div>
+                        <ul id="line-proposal-existing"></ul>
+                        <div class="pager-row" id="line-proposal-existing-pager"></div>
+                    </div>
+                    <div class="row">
+                        <div class="col-sm-6 form-group">
+                            <label for="line-proposal-current">ข้อความปัจจุบัน</label>
+                            <textarea id="line-proposal-current" class="form-control" rows="4" readonly></textarea>
+                        </div>
+                        <div class="col-sm-6 form-group">
+                            <label for="line-proposal-text">ข้อความที่เสนอแก้เต็มบรรทัด</label>
+                            <textarea id="line-proposal-text" class="form-control" rows="4" maxlength="150" required aria-describedby="line-proposal-help"></textarea>
+                        </div>
+                    </div>
+                    <p id="line-proposal-help" class="help-block">ส่งไว้รอตรวจยืนยัน หากเปลี่ยนคำเสนอเดิม ระบบจะเริ่มนับการยืนยันใหม่จากผู้เสนอครั้งนี้</p>
+                </form>
+                <div class="line-proposal-actions">
+                    <button type="submit" form="line-proposal-form" class="btn btn-primary" id="line-proposal-submit">ส่งข้อเสนอ</button>
+                    <button type="button" class="btn btn-default" id="line-proposal-reload">โหลดข้อมูลล่าสุด</button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">ปิด</button>
+            </div>
+        </div>
+    </div>
+</div>
 
 <!-- Modal: แจ้งคำอ่านผิด (speech report) -->
 <div class="modal fade" id="speechModal" tabindex="-1" role="dialog" aria-labelledby="speech-modal-title">
@@ -328,12 +545,13 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                 </div>
                 <div class="form-group">
                     <label for="speech-words-speak">คำอ่านที่ถูกต้อง</label>
-                    <input type="text" class="form-control" id="speech-words-speak" placeholder="เช่น สัง-คะ-ราด">
+                    <input type="text" class="form-control" id="speech-words-speak" maxlength="255" placeholder="เช่น สัง-คะ-ราด">
                 </div>
                 <div class="form-group">
                     <label for="speech-comments">หมายเหตุ (ถ้ามี)</label>
-                    <textarea class="form-control" id="speech-comments" rows="2"></textarea>
+                    <textarea class="form-control" id="speech-comments" rows="2" maxlength="250"></textarea>
                 </div>
+                <p class="help-block">คำอ่านที่บันทึกจะรอให้สมาชิกตรวจและยืนยัน</p>
                 <div class="alert alert-danger" id="speech-error" style="display:none;"></div>
             </div>
             <div class="modal-footer">
@@ -424,17 +642,19 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
 
 <script src="tri91_legacy/js/jquery.js"></script>
 <script src="tri91_legacy/js/bootstrap.min.js"></script>
+<script src="/web_assets/js/web-list-pager.js?v=<?= filemtime(__DIR__ . '/web_assets/js/web-list-pager.js') ?>"></script>
 <script src="/web_assets/js/web-member-tabs.js?v=<?= filemtime(__DIR__ . '/web_assets/js/web-member-tabs.js') ?>" defer></script>
+<script src="/web_assets/js/editorial-member.js?v=<?= filemtime(__DIR__ . '/web_assets/js/editorial-member.js') ?>" defer></script>
 <script>
 (function () {
     'use strict';
 
     var CSRF_TOKEN = <?php echo json_encode($csrfToken); ?>;
+    var canReturnProposal = <?= json_encode($isAdmin) ?>;
+    var initialDispute = <?= json_encode($disputeTarget, JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
     var currentStatus = 'all';
     var myListPage = 1;
-    var myListHasMore = false;
     var myDisputesPage = 1;
-    var myDisputesHasMore = false;
 
     function esc(s) {
         return String(s === null || s === undefined ? '' : s)
@@ -443,51 +663,6 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;')
             .replace(/'/g, '&#39;');
-    }
-
-    // แสดงปุ่มตัวเลขหน้าให้กดข้ามไปหน้าไหนก็ได้โดยตรง (ไม่ใช่แค่ก่อนหน้า/ถัดไป)
-    // ใช้ร่วมกันทั้ง 4 รายการที่แบ่งหน้าในหน้านี้ — ถ้าหน้าทั้งหมดมีไม่เกิน 7
-    // หน้า แสดงครบทุกหมายเลข ถ้าเกินนั้นแสดงแบบย่อ (หน้าแรก, หน้าสุดท้าย, และ
-    // หน้ารอบๆ หน้าปัจจุบัน คั่นด้วย "...") กันแถวปุ่มยาวเกินไปเวลามีหลักร้อย/พันหน้า
-    function renderPageNumbers(containerId, currentPage, totalPages, onGoToPage) {
-        var container = document.getElementById(containerId);
-        if (!container) return;
-
-        if (totalPages <= 1) {
-            container.innerHTML = '';
-            return;
-        }
-
-        var pages = [];
-        if (totalPages <= 7) {
-            for (var i = 1; i <= totalPages; i++) { pages.push(i); }
-        } else {
-            pages.push(1);
-            var start = Math.max(2, currentPage - 1);
-            var end = Math.min(totalPages - 1, currentPage + 1);
-            if (start > 2) { pages.push('...'); }
-            for (var j = start; j <= end; j++) { pages.push(j); }
-            if (end < totalPages - 1) { pages.push('...'); }
-            pages.push(totalPages);
-        }
-
-        var html = '';
-        pages.forEach(function (p) {
-            if (p === '...') {
-                html += '<span class="ellipsis">&hellip;</span>';
-            } else {
-                html += '<button type="button"' + (p === currentPage ? ' class="active"' : '') +
-                    ' data-page="' + p + '">' + p + '</button>';
-            }
-        });
-        container.innerHTML = html;
-
-        container.querySelectorAll('button[data-page]').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                var page = parseInt(btn.getAttribute('data-page'), 10);
-                if (page !== currentPage) { onGoToPage(page); }
-            });
-        });
     }
 
     function statusBadge(bookSuscess) {
@@ -508,6 +683,191 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
         return '<a href="' + url + '" target="_blank">เล่ม ' + esc(book) + ' / หน้า ' + esc(page) + ' / บรรทัด ' + esc(line) + '</a>';
     }
 
+    function reportPage(row) {
+        return String(row.tripitaka91_page) + (row.tripitaka91_page_sub || '');
+    }
+
+    function disputeButton(row) {
+        return '<button type="button" class="btn btn-xs btn-outline-danger btn-dispute" ' +
+            'data-book="' + esc(row.tripitaka91_book) + '" ' +
+            'data-page="' + esc(row.tripitaka91_page) + '" ' +
+            'data-page-sub="' + esc(row.tripitaka91_page_sub) + '" ' +
+            'data-line="' + esc(row.tripitaka91_line) + '"><i class="fa fa-undo" aria-hidden="true"></i> แจ้งคืนการแก้ไข</button>';
+    }
+
+    var appliedListPage = 1;
+    var appliedLoaded = false;
+    var appliedRequest = 0;
+    var appliedFilters = new URLSearchParams();
+
+    async function loadAppliedList(page) {
+        var request = ++appliedRequest;
+        var tbody = document.getElementById('applied-list-body');
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center">กำลังโหลด...</td></tr>';
+
+        try {
+            var params = new URLSearchParams(appliedFilters);
+            params.set('action', 'applied_list');
+            params.set('page', page);
+            Object.entries(window.tri91ListPager.sortParams('applied-list-body')).forEach(function ([key, value]) {
+                params.set(key, value);
+            });
+            var response = await fetch('workspace/member_api.php?' + params);
+            var result = await response.json();
+            if (request !== appliedRequest) return;
+            if (result.error === 'invalid_filters') {
+                appliedLoaded = true;
+                document.getElementById('applied-list-pager').replaceChildren();
+                tbody.innerHTML = '<tr><td colspan="6" class="text-center text-danger">' + esc(result.message) + '</td></tr>';
+                return;
+            }
+            if (!response.ok || !result.success) throw new Error();
+            appliedListPage = result.page;
+            appliedLoaded = true;
+            window.tri91ListPager.render('applied-list-pager', result, loadAppliedList);
+            tbody.innerHTML = result.data.map(function (row) {
+                return '<tr><td>' + bookLink(row.tripitaka91_book, reportPage(row), row.tripitaka91_line) + '</td>' +
+                    '<td>' + esc(row.detail_old ?? 'ไม่มีประวัติข้อความก่อนแก้') + '</td>' +
+                    '<td>' + (row.applied_at ? '' : '<small>ตัวบทปัจจุบัน</small><br>') + esc(row.detail_new ?? '–') + '</td>' +
+                    '<td>' + esc(row.users ?? '–') + '</td>' +
+                    '<td>' + esc(row.applied_at ?? 'ไม่มีบันทึกวันที่') + '</td>' +
+                    '<td>' + disputeButton(row) + '</td></tr>';
+            }).join('') || '<tr><td colspan="6" class="text-center">ไม่พบรายการตามตัวกรอง</td></tr>';
+        } catch (error) {
+            if (request !== appliedRequest) return;
+            appliedLoaded = false;
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-danger">โหลดข้อมูลไม่สำเร็จ <button type="button" class="btn btn-default btn-xs" id="applied-list-retry">ลองอีกครั้ง</button></td></tr>';
+            document.getElementById('applied-list-retry').onclick = function () { loadAppliedList(page); };
+        }
+    }
+
+    document.getElementById('member-main').addEventListener('panelchange', function (event) {
+        if (event.detail.id === 'member-applied' && !appliedLoaded) loadAppliedList(appliedListPage);
+    });
+    var appliedFilterForm = document.getElementById('applied-list-filter');
+    appliedFilterForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        appliedFilters = new URLSearchParams();
+        new FormData(appliedFilterForm).forEach(function (value, name) {
+            if (value.trim()) appliedFilters.set(name, value.trim());
+        });
+        appliedListPage = 1;
+        loadAppliedList(1);
+    });
+    appliedFilterForm.addEventListener('reset', function () {
+        appliedFilters = new URLSearchParams();
+        appliedListPage = 1;
+        loadAppliedList(1);
+    });
+
+    var proposalQueuePage = 1;
+    var proposalQueueFilters = new URLSearchParams();
+    var proposalQueueForm = document.getElementById('proposal-queue-filter');
+    var proposalQueueSort = 'reported_at';
+    var proposalQueueDirection = 'desc';
+
+    async function loadProposalQueue(page = 1) {
+        var isCurrent = window.tri91ListPager.begin('proposal-queue-pager');
+        var tbody = document.getElementById('proposal-queue-body');
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center">กำลังโหลด...</td></tr>';
+        try {
+            var params = new URLSearchParams(proposalQueueFilters);
+            params.set('action', 'proposal_queue');
+            params.set('page', page);
+            params.set('sort', proposalQueueSort);
+            params.set('direction', proposalQueueDirection);
+            var response = await fetch('workspace/member_api.php?' + params);
+            var result = await response.json();
+            if (!isCurrent()) return;
+            if (!response.ok || !result.success) {
+                throw new Error(result.error === 'invalid_filters' ? result.message : '');
+            }
+            proposalQueuePage = result.page;
+            window.tri91ListPager.render('proposal-queue-pager', result, loadProposalQueue);
+            tbody.innerHTML = result.data.map(function (row) {
+                var position = new URLSearchParams({
+                    dispute_book: row.book,
+                    dispute_page: row.book_page,
+                    dispute_page_sub: row.page_sub ?? '',
+                    dispute_line: row.line,
+                    proposal: '1'
+                });
+                var entry = 'member.php?' + position + '#member-proposal-queue';
+                return '<tr><td>' + bookLink(row.book, String(row.book_page) + (row.page_sub ?? ''), row.line) + '</td>' +
+                    '<td>' + esc(row.incorrect ?? '–') + '</td>' +
+                    '<td>' + esc(row.correct ?? '–') + '</td>' +
+                    '<td>' + esc(row.reporters ?? '–') + '</td>' +
+                    '<td>' + esc(row.reported_at ?? '–') + '</td>' +
+                    '<td><small>' + (Number(row.returned_for_revision) ? 'ส่งกลับแก้ไข' : (Number(row.has_proposal) ? 'มีข้อเสนอแล้ว' : 'ยังไม่ได้ระบุ')) + '</small><br>' +
+                    '<a class="btn btn-xs btn-default btn-queue-proposal" aria-haspopup="dialog" href="' + esc(entry) + '">ตรวจและเสนอคำแก้</a></td></tr>';
+            }).join('') || '<tr><td colspan="6" class="text-center">ไม่พบรายการตามตัวกรอง</td></tr>';
+        } catch (error) {
+            if (!isCurrent()) return;
+            document.getElementById('proposal-queue-pager').replaceChildren();
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-danger">' + esc(error.message || 'โหลดข้อมูลไม่สำเร็จ') + '</td></tr>';
+        }
+    }
+
+    var proposalQueueHead = document.getElementById('proposal-queue-head');
+    proposalQueueHead.addEventListener('click', function (event) {
+        var button = event.target.closest('button[data-sort]');
+        if (!button) return;
+        var sort = button.dataset.sort;
+        proposalQueueDirection = sort === proposalQueueSort
+            ? (proposalQueueDirection === 'asc' ? 'desc' : 'asc')
+            : (sort === 'reported_at' ? 'desc' : 'asc');
+        proposalQueueSort = sort;
+        proposalQueueHead.querySelectorAll('button[data-sort]').forEach(function (header) {
+            var column = header.closest('th');
+            var active = header.dataset.sort === proposalQueueSort;
+            if (active) column.setAttribute('aria-sort', proposalQueueDirection === 'asc' ? 'ascending' : 'descending');
+            else column.removeAttribute('aria-sort');
+            header.querySelector('span').textContent = active ? (proposalQueueDirection === 'asc' ? '↑' : '↓') : '↕';
+        });
+        loadProposalQueue(1);
+    });
+
+    proposalQueueForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        proposalQueueFilters = new URLSearchParams(new FormData(proposalQueueForm));
+        loadProposalQueue();
+    });
+    proposalQueueForm.addEventListener('reset', function () {
+        proposalQueueFilters = new URLSearchParams();
+        loadProposalQueue();
+    });
+    document.getElementById('member-main').addEventListener('panelchange', function (event) {
+        if (event.detail.id === 'member-proposal-queue') loadProposalQueue(proposalQueuePage);
+    });
+
+    var lineProposalModal = window.jQuery('#lineProposalModal');
+    var proposalTrigger;
+    var proposalSaving = false;
+
+    document.getElementById('proposal-queue-body').addEventListener('click', function (event) {
+        var link = event.target.closest('.btn-queue-proposal');
+        if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        var position = new URL(link.href).searchParams;
+        openLineProposal({
+            book: position.get('dispute_book'),
+            page: position.get('dispute_page'),
+            pageSub: position.get('dispute_page_sub'),
+            line: position.get('dispute_line')
+        }, link);
+    });
+
+    lineProposalModal.on('hide.bs.modal', function (event) {
+        if (proposalSaving) event.preventDefault();
+    });
+    lineProposalModal.on('hidden.bs.modal', function () {
+        window.tri91ListPager.begin('line-proposal-editor');
+        var focusTarget = proposalTrigger && proposalTrigger.isConnected
+            ? proposalTrigger
+            : document.getElementById('member-proposal-queue-title');
+        focusTarget.focus({preventScroll: true});
+    });
+
     function loadSummary() {
         fetch('workspace/member_api.php?action=my_summary').then(function (r) { return r.json(); }).then(function (res) {
             if (!res.success) return;
@@ -519,21 +879,35 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
 
         fetch('workspace/member_api.php?action=system_summary').then(function (r) { return r.json(); }).then(function (res) {
             if (!res.success) return;
-            document.getElementById('system-summary').textContent =
-                'ภาพรวมทั้งระบบ: แจ้งแล้วทั้งหมด ' + res.data.total.toLocaleString('th-TH') +
-                ' รายการ, ยืนยัน/แก้ไขแล้ว ' + res.data.confirmed.toLocaleString('th-TH') +
-                ' รายการ, รอดำเนินการ ' + res.data.pending.toLocaleString('th-TH') +
-                ' รายการ, ข้อโต้แย้งรอตรวจสอบ ' + res.data.pending_disputes.toLocaleString('th-TH') + ' รายการ';
+            var summary = document.getElementById('system-summary');
+            summary.textContent = '';
+            var labels = {
+                total: 'แจ้งแล้วทั้งหมด',
+                pending: 'รอดำเนินการ',
+                confirmed: 'ยืนยัน/แก้ไขแล้ว',
+                pending_disputes: 'ข้อโต้แย้งรอตรวจสอบ'
+            };
+            Object.keys(labels).forEach(function (key) {
+                var item = document.createElement('div');
+                item.textContent = labels[key];
+                var value = document.createElement('strong');
+                value.textContent = Number(res.data[key]).toLocaleString('th-TH');
+                item.appendChild(value);
+                summary.appendChild(item);
+            });
         });
     }
 
     function loadMyList() {
+        var isCurrent = window.tri91ListPager.begin('my-list-pager');
         var tbody = document.getElementById('my-list-body');
         tbody.innerHTML = '<tr><td colspan="7" class="text-center">กำลังโหลด...</td></tr>';
 
-        fetch('workspace/member_api.php?action=my_list&status=' + encodeURIComponent(currentStatus) + '&page=' + myListPage)
+        fetch('workspace/member_api.php?action=my_list&status=' + encodeURIComponent(currentStatus) + '&page=' + myListPage
+            + window.tri91ListPager.sortQuery('my-list-body'))
             .then(function (r) { return r.json(); })
             .then(function (res) {
+                if (!isCurrent()) return;
                 if (!res.success) {
                     tbody.innerHTML = '<tr><td colspan="7" class="text-center text-danger">โหลดข้อมูลไม่สำเร็จ</td></tr>';
                     return;
@@ -541,14 +915,8 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                 // หน้าที่ขอไว้อาจเกินช่วงไปแล้ว (เช่น กดแจ้งข้อโต้แย้งจนรายการ
                 // ในสถานะที่กรองอยู่หมดไปจากหน้าสุดท้าย) — ดึงหน้าสุดท้ายที่ยัง
                 // มีจริงแทน ไม่ปล่อยให้ค้างที่หน้าว่างเปล่าพร้อมป้าย "หน้า 3 / 2"
-                if (res.page > res.total_pages) {
-                    myListPage = res.total_pages;
-                    loadMyList();
-                    return;
-                }
-                myListHasMore = res.has_more;
-                document.getElementById('my-list-page-label').textContent = 'หน้า ' + res.page + ' / ' + res.total_pages;
-                renderPageNumbers('my-list-pagenums', res.page, res.total_pages, function (page) {
+                myListPage = res.page;
+                window.tri91ListPager.render('my-list-pager', res, function (page) {
                     myListPage = page;
                     loadMyList();
                 });
@@ -561,7 +929,7 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                 var html = '';
                 res.data.forEach(function (row) {
                     html += '<tr>';
-                    html += '<td>' + bookLink(row.tripitaka91_book, row.tripitaka91_page, row.tripitaka91_line) + '</td>';
+                    html += '<td>' + bookLink(row.tripitaka91_book, reportPage(row), row.tripitaka91_line) + '</td>';
                     html += '<td class="word-wrong">' + esc(row.tripitaka91_wordincorrect) + '</td>';
                     html += '<td class="word-correct">' + esc(row.tripitaka91_wordcorrect) + '</td>';
                     html += '<td>' + esc(row.tripitaka91_wordcorrectcomment) + '</td>';
@@ -569,10 +937,7 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                     html += '<td>' + statusBadge(row.book_suscess) + '</td>';
                     html += '<td>';
                     if (row.book_suscess == 1) {
-                        html += '<button class="btn btn-xs btn-outline-danger btn-dispute" ' +
-                            'data-book="' + esc(row.tripitaka91_book) + '" ' +
-                            'data-page="' + esc(row.tripitaka91_page) + '" ' +
-                            'data-line="' + esc(row.tripitaka91_line) + '"><i class="fa fa-undo"></i> แจ้งคืนการแก้ไข</button>';
+                        html += disputeButton(row);
                     }
                     html += '</td>';
                     html += '</tr>';
@@ -582,24 +947,21 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
     }
 
     function loadMyDisputes() {
+        var isCurrent = window.tri91ListPager.begin('my-disputes-pager');
         var tbody = document.getElementById('my-disputes-body');
         tbody.innerHTML = '<tr><td colspan="4" class="text-center">กำลังโหลด...</td></tr>';
 
-        fetch('workspace/member_api.php?action=my_disputes&page=' + myDisputesPage)
+        fetch('workspace/member_api.php?action=my_disputes&page=' + myDisputesPage
+            + window.tri91ListPager.sortQuery('my-disputes-body'))
             .then(function (r) { return r.json(); })
             .then(function (res) {
+                if (!isCurrent()) return;
                 if (!res.success) {
                     tbody.innerHTML = '<tr><td colspan="4" class="text-center text-danger">โหลดข้อมูลไม่สำเร็จ</td></tr>';
                     return;
                 }
-                if (res.page > res.total_pages) {
-                    myDisputesPage = res.total_pages;
-                    loadMyDisputes();
-                    return;
-                }
-                myDisputesHasMore = res.has_more;
-                document.getElementById('my-disputes-page-label').textContent = 'หน้า ' + res.page + ' / ' + res.total_pages;
-                renderPageNumbers('my-disputes-pagenums', res.page, res.total_pages, function (page) {
+                myDisputesPage = res.page;
+                window.tri91ListPager.render('my-disputes-pager', res, function (page) {
                     myDisputesPage = page;
                     loadMyDisputes();
                 });
@@ -612,7 +974,7 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                 var html = '';
                 res.data.forEach(function (row) {
                     html += '<tr>';
-                    html += '<td>' + bookLink(row.tripitaka91_book, row.tripitaka91_page, row.tripitaka91_line) + '</td>';
+                    html += '<td>' + bookLink(row.tripitaka91_book, reportPage(row), row.tripitaka91_line) + '</td>';
                     html += '<td>' + esc(row.tripitaka91_comment) + '</td>';
                     html += '<td>' + esc(row.tripitaka91_dateadd) + '</td>';
                     html += '<td>' + disputeStatusBadge(row.status) + '</td>';
@@ -635,32 +997,119 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
         loadMyList();
     });
 
-    document.getElementById('my-list-prev').addEventListener('click', function () {
-        if (myListPage > 1) { myListPage--; loadMyList(); }
-    });
-    document.getElementById('my-list-next').addEventListener('click', function () {
-        if (myListHasMore) { myListPage++; loadMyList(); }
-    });
-    document.getElementById('my-disputes-prev').addEventListener('click', function () {
-        if (myDisputesPage > 1) { myDisputesPage--; loadMyDisputes(); }
-    });
-    document.getElementById('my-disputes-next').addEventListener('click', function () {
-        if (myDisputesHasMore) { myDisputesPage++; loadMyDisputes(); }
-    });
 
-    document.getElementById('my-list-body').addEventListener('click', function (e) {
-        var btn = e.target.closest('.btn-dispute');
-        if (!btn) return;
-        document.getElementById('dispute-book').textContent = btn.getAttribute('data-book');
-        document.getElementById('dispute-page').textContent = btn.getAttribute('data-page');
-        document.getElementById('dispute-line').textContent = btn.getAttribute('data-line');
+    function openDisputeForm(position) {
+        document.getElementById('dispute-book').textContent = position.book;
+        document.getElementById('dispute-page').textContent = String(position.page) + position.pageSub;
+        document.getElementById('dispute-line').textContent = position.line;
         document.getElementById('dispute-comment').value = '';
         document.getElementById('dispute-error').style.display = 'none';
-        document.getElementById('dispute-submit').setAttribute('data-book', btn.getAttribute('data-book'));
-        document.getElementById('dispute-submit').setAttribute('data-page', btn.getAttribute('data-page'));
-        document.getElementById('dispute-submit').setAttribute('data-line', btn.getAttribute('data-line'));
+        Object.assign(document.getElementById('dispute-submit').dataset, position);
         window.jQuery('#disputeModal').modal('show');
+    }
+
+    document.getElementById('member-main').addEventListener('click', function (e) {
+        var btn = e.target.closest('.btn-dispute');
+        if (btn) openDisputeForm(btn.dataset);
     });
+
+    if (initialDispute) {
+        history.replaceState(null, '', initialDispute.proposal ? 'member.php#member-proposal-queue' : 'member.php#member-applied');
+        document.addEventListener('DOMContentLoaded', function () {
+            if (initialDispute.proposal) openLineProposal(initialDispute);
+            else openDisputeForm(initialDispute);
+        });
+    }
+
+    function openLineProposal(position, trigger = null) {
+        var isCurrent = window.tri91ListPager.begin('line-proposal-editor');
+        var form = document.getElementById('line-proposal-form');
+        var status = document.getElementById('line-proposal-status');
+        var reload = document.getElementById('line-proposal-reload');
+        var submit = document.getElementById('line-proposal-submit');
+        var feedback = document.getElementById('proposal-queue-feedback');
+        var fields = new URLSearchParams({book: position.book, page: position.page, page_sub: position.pageSub, line: position.line});
+        var revision;
+        proposalTrigger = trigger;
+        feedback.hidden = true;
+        submit.disabled = false;
+        document.getElementById('line-proposal-position').textContent = 'เล่ม ' + position.book + ' หน้า ' + position.page + position.pageSub + ' บรรทัด ' + position.line;
+
+        function renderItems(id, values) {
+            var list = document.getElementById(id);
+            window.tri91ListPager.local(id + '-pager', values, function (rows) {
+                list.replaceChildren();
+                rows.forEach(function (value) {
+                    var item = document.createElement('li');
+                    item.textContent = value;
+                    list.appendChild(item);
+                });
+            });
+        }
+
+        async function load() {
+            reload.disabled = true;
+            status.textContent = 'กำลังโหลดข้อมูลบรรทัด...';
+            form.hidden = true;
+            try {
+                var response = await fetch('workspace/member_api.php?action=proposal_detail&' + fields);
+                var result = await response.json();
+                if (!isCurrent()) return;
+                if (!result.success) throw new Error(result.message);
+                var detail = result.data;
+                revision = detail.revision;
+                document.getElementById('line-proposal-current').value = detail.current_text;
+                document.getElementById('line-proposal-text').value = detail.proposals.length === 1 ? detail.proposals[0] : detail.current_text;
+                renderItems('line-proposal-reports', detail.reports.map(function (report) {
+                    return report.tripitaka91_user + ' — ' + (report.tripitaka91_wordincorrect || '–') + ' → ' + (report.tripitaka91_wordcorrect || '–') +
+                        (report.tripitaka91_wordcorrectcomment ? ' · ' + report.tripitaka91_wordcorrectcomment : '');
+                }));
+                renderItems('line-proposal-existing', detail.proposals.map(function (text) { return 'ข้อเสนอเดิม: ' + text; }));
+                status.textContent = detail.returned_for_revision ? 'รายการนี้ถูกส่งกลับมาเพื่อเสนอคำแก้ใหม่' : '';
+                form.hidden = false;
+            } catch (error) {
+                if (isCurrent()) status.textContent = error.message || 'โหลดข้อมูลไม่สำเร็จ';
+            } finally {
+                if (isCurrent()) reload.disabled = false;
+            }
+        }
+
+        reload.onclick = load;
+        form.onsubmit = async function (event) {
+            event.preventDefault();
+            if (submit.disabled) return;
+            var body = new URLSearchParams(fields);
+            body.set('action', 'proposal_submit');
+            body.set('csrf_token', CSRF_TOKEN);
+            body.set('revision', revision);
+            body.set('proposal', document.getElementById('line-proposal-text').value);
+            reload.disabled = submit.disabled = true;
+            proposalSaving = true;
+            try {
+                var response = await fetch('workspace/member_api.php', {method: 'POST', body: body});
+                var result = await response.json();
+                if (!isCurrent()) return;
+                status.textContent = result.message || 'ส่งข้อเสนอไม่สำเร็จ';
+                if (result.success) {
+                    form.hidden = true;
+                    feedback.textContent = status.textContent;
+                    feedback.hidden = false;
+                    proposalSaving = false;
+                    lineProposalModal.modal('hide');
+                    loadProposalQueue(proposalQueuePage);
+                    loadReviewList();
+                    loadPendingConfirmList();
+                }
+            } catch (error) {
+                if (isCurrent()) status.textContent = 'ส่งข้อเสนอไม่สำเร็จ กรุณาลองอีกครั้ง';
+            } finally {
+                proposalSaving = false;
+                if (isCurrent()) reload.disabled = submit.disabled = false;
+            }
+        };
+        load();
+        lineProposalModal.modal('show');
+    }
 
     document.getElementById('dispute-submit').addEventListener('click', function () {
         var btn = this;
@@ -678,9 +1127,11 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
         body.set('csrf_token', CSRF_TOKEN);
         body.set('book', btn.getAttribute('data-book'));
         body.set('page', btn.getAttribute('data-page'));
+        body.set('page_sub', btn.dataset.pageSub);
         body.set('line', btn.getAttribute('data-line'));
         body.set('comment', comment);
 
+        btn.disabled = true;
         fetch('workspace/member_api.php', { method: 'POST', body: body })
             .then(function (r) { return r.json(); })
             .then(function (res) {
@@ -693,6 +1144,13 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                 loadMyList();
                 loadMyDisputes();
                 loadSummary();
+            })
+            .catch(function () {
+                errorBox.textContent = 'ส่งข้อโต้แย้งไม่สำเร็จ กรุณาลองอีกครั้ง';
+                errorBox.style.display = 'block';
+            })
+            .finally(function () {
+                btn.disabled = false;
             });
     });
 
@@ -711,26 +1169,24 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
     }
 
     function loadPendingConfirmList() {
+        var isCurrent = window.tri91ListPager.begin('pending-confirm-pager');
         var tbody = document.getElementById('pending-confirm-body');
         tbody.innerHTML = '<tr><td colspan="6" class="text-center">กำลังโหลด...</td></tr>';
         pendingConfirmSelected = {};
         updatePendingConfirmToolbar();
         document.getElementById('pending-confirm-select-all').checked = false;
 
-        fetch('workspace/member_api.php?action=pending_confirm_list&page=' + pendingConfirmPage)
+        fetch('workspace/member_api.php?action=pending_confirm_list&page=' + pendingConfirmPage
+            + window.tri91ListPager.sortQuery('pending-confirm-body'))
             .then(function (r) { return r.json(); })
             .then(function (res) {
+                if (!isCurrent()) return;
                 if (!res.success) {
                     tbody.innerHTML = '<tr><td colspan="6" class="text-center text-danger">โหลดข้อมูลไม่สำเร็จ</td></tr>';
                     return;
                 }
-                if (res.page > res.total_pages) {
-                    pendingConfirmPage = res.total_pages;
-                    loadPendingConfirmList();
-                    return;
-                }
-                document.getElementById('pending-confirm-page-label').textContent = 'หน้า ' + res.page + ' / ' + res.total_pages;
-                renderPageNumbers('pending-confirm-pagenums', res.page, res.total_pages, function (page) {
+                pendingConfirmPage = res.page;
+                window.tri91ListPager.render('pending-confirm-pager', res, function (page) {
                     pendingConfirmPage = page;
                     loadPendingConfirmList();
                 });
@@ -750,22 +1206,25 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                         html += '<input type="checkbox" class="pending-confirm-row-check" data-key="' + esc(key) + '">';
                     }
                     html += '</td>';
-                    html += '<td>' + bookLink(row.book, row.page, row.line) + '</td>';
+                    html += '<td>' + bookLink(row.book, String(row.page) + row.page_sub, row.line) + '</td>';
                     html += '<td class="word-wrong">' + esc(row.current_text) + '</td>';
                     html += '<td class="word-correct">' + esc(row.proposed_text) + '</td>';
                     html += '<td>' + esc(row.confirm_count) + '</td>';
-                    html += '<td>';
+                    html += '<td><div class="pending-confirm-actions">';
+                    var positionData = ' data-book="' + esc(row.book) + '" data-page="' + esc(row.page) + '"' +
+                        ' data-pagesub="' + esc(row.page_sub) + '" data-line="' + esc(row.line) + '" data-revision="' + esc(row.revision) + '"';
                     if (row.is_self_reported) {
                         html += '<span class="confirm-note">คุณเป็นผู้แจ้งรายการนี้เอง</span>';
                     } else if (row.already_confirmed) {
                         html += '<span class="status-badge status-confirmed">ยืนยันแล้ว</span>';
                     } else {
-                        html += '<button class="btn btn-xs btn-primary btn-pending-confirm-one" data-key="' + esc(key) + '"' +
-                            ' data-book="' + esc(row.book) + '" data-page="' + esc(row.page) + '"' +
-                            ' data-pagesub="' + esc(row.page_sub) + '" data-line="' + esc(row.line) + '">' +
+                        html += '<button type="button" class="btn btn-xs btn-primary btn-pending-confirm-one"' + positionData + '>' +
                             '<i class="fa fa-check"></i> ยืนยัน</button>';
                     }
-                    html += '</td></tr>';
+                    if (canReturnProposal) {
+                        html += '<button type="button" class="btn btn-xs btn-default btn-pending-confirm-return"' + positionData + '>ส่งกลับแก้ไข</button>';
+                    }
+                    html += '</div></td></tr>';
                 });
                 tbody.innerHTML = html;
 
@@ -786,14 +1245,6 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
             });
     }
 
-    document.getElementById('pending-confirm-prev').addEventListener('click', function () {
-        if (pendingConfirmPage > 1) { pendingConfirmPage--; loadPendingConfirmList(); }
-    });
-    document.getElementById('pending-confirm-next').addEventListener('click', function () {
-        pendingConfirmPage++;
-        loadPendingConfirmList();
-    });
-
     document.getElementById('pending-confirm-select-all').addEventListener('change', function () {
         var checked = this.checked;
         document.querySelectorAll('.pending-confirm-row-check').forEach(function (cb) {
@@ -807,27 +1258,50 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
         body.set('action', 'pending_confirm_submit');
         body.set('csrf_token', CSRF_TOKEN);
         body.set('positions', JSON.stringify(positions.map(function (p) {
-            return { book: p.book, page: p.page, page_sub: p.page_sub, line: p.line };
+            return { book: p.book, page: p.page, page_sub: p.page_sub, line: p.line, revision: p.revision };
         })));
 
         return fetch('workspace/member_api.php', { method: 'POST', body: body }).then(function (r) { return r.json(); });
     }
 
-    document.getElementById('pending-confirm-body').addEventListener('click', function (e) {
-        var btn = e.target.closest('.btn-pending-confirm-one');
+    document.getElementById('pending-confirm-body').addEventListener('click', async function (e) {
+        var btn = e.target.closest('.btn-pending-confirm-one, .btn-pending-confirm-return');
         if (!btn) return;
-        submitPendingConfirm([{
-            book: btn.getAttribute('data-book'),
-            page: btn.getAttribute('data-page'),
-            page_sub: btn.getAttribute('data-pagesub'),
-            line: btn.getAttribute('data-line'),
-        }]).then(function (res) {
-            if (res.results && res.results[0] && !res.results[0].success) {
-                window.alert(res.results[0].message || 'เกิดข้อผิดพลาด');
+        var returning = btn.classList.contains('btn-pending-confirm-return');
+        if (returning && !window.confirm('ส่งรายการกลับไปเสนอคำแก้ใหม่และเริ่มนับการยืนยันใหม่หรือไม่')) return;
+        var position = {
+            book: btn.dataset.book, page: btn.dataset.page, page_sub: btn.dataset.pagesub,
+            line: btn.dataset.line, revision: btn.dataset.revision,
+        };
+        var feedback = document.getElementById('pending-confirm-feedback');
+        feedback.hidden = true;
+        btn.disabled = true;
+        try {
+            var result;
+            if (returning) {
+                var body = new URLSearchParams(position);
+                body.set('action', 'pending_confirm_return');
+                body.set('csrf_token', CSRF_TOKEN);
+                var response = await fetch('workspace/member_api.php', {method: 'POST', body: body});
+                result = await response.json();
+            } else {
+                var res = await submitPendingConfirm([position]);
+                result = res.results?.[0] ?? res;
             }
+            if (!result.success) throw new Error(result.message || 'บันทึกไม่สำเร็จ');
+            feedback.className = 'text-success';
+            feedback.textContent = result.message;
+            feedback.hidden = false;
             loadPendingConfirmList();
-            loadSummary();
-        });
+            if (returning) loadProposalQueue(proposalQueuePage);
+            else loadSummary();
+        } catch (error) {
+            feedback.className = 'text-danger';
+            feedback.textContent = error.message || 'บันทึกไม่สำเร็จ';
+            feedback.hidden = false;
+        } finally {
+            btn.disabled = false;
+        }
     });
 
     document.getElementById('pending-confirm-bulk-btn').addEventListener('click', function () {
@@ -847,7 +1321,6 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
     // ===== ช่วยตรวจสอบรายการที่ต้องใช้คนตัดสิน (log_edit bucket review) =====
     var reviewBucket = '';
     var reviewPage = 1;
-    var reviewHasMore = false;
 
     function bucketLabel(bucket) {
         switch (bucket) {
@@ -928,27 +1401,24 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
     }
 
     function loadReviewList() {
+        var isCurrent = window.tri91ListPager.begin('review-list-pager');
         var tbody = document.getElementById('review-list-body');
         tbody.innerHTML = '<tr><td colspan="4" class="text-center">กำลังโหลด...</td></tr>';
 
-        var qs = 'action=review_list&page=' + reviewPage + (reviewBucket ? '&bucket=' + encodeURIComponent(reviewBucket) : '');
+        var qs = 'action=review_list&page=' + reviewPage + (reviewBucket ? '&bucket=' + encodeURIComponent(reviewBucket) : '')
+            + window.tri91ListPager.sortQuery('review-list-body');
         fetch('workspace/member_api.php?' + qs)
             .then(function (r) { return r.json(); })
             .then(function (res) {
+                if (!isCurrent()) return;
                 if (!res.success) {
                     tbody.innerHTML = '<tr><td colspan="4" class="text-center text-danger">โหลดข้อมูลไม่สำเร็จ</td></tr>';
                     return;
                 }
                 // รายการนี้เปลี่ยนแปลงบ่อยจากการกระทำของสมาชิกเอง (เสนอ/ยืนยัน/
                 // แจ้งไม่ตรง) ทำให้หน้าที่เคยอยู่อาจเกินช่วงไปทันทีหลังกดปุ่ม
-                if (res.page > res.total_pages) {
-                    reviewPage = res.total_pages;
-                    loadReviewList();
-                    return;
-                }
-                reviewHasMore = res.has_more;
-                document.getElementById('review-list-page-label').textContent = 'หน้า ' + res.page + ' / ' + res.total_pages;
-                renderPageNumbers('review-list-pagenums', res.page, res.total_pages, function (page) {
+                reviewPage = res.page;
+                window.tri91ListPager.render('review-list-pager', res, function (page) {
                     reviewPage = page;
                     loadReviewList();
                 });
@@ -984,12 +1454,6 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
         loadReviewList();
     });
 
-    document.getElementById('review-list-prev').addEventListener('click', function () {
-        if (reviewPage > 1) { reviewPage--; loadReviewList(); }
-    });
-    document.getElementById('review-list-next').addEventListener('click', function () {
-        if (reviewHasMore) { reviewPage++; loadReviewList(); }
-    });
 
     function openProposeModal(book, page, pagesub, line, prefillText) {
         document.getElementById('review-propose-book').textContent = book;
@@ -1091,12 +1555,13 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
     // ===== แจ้งการอ่านออกเสียง (log_speak) =====
     var speechStatus = 'all';
     var speechListPage = 1;
-    var speechListHasMore = false;
+    var speechRows = [];
+    var speechEditing = null;
 
-    function speechStatusBadge(speakSuscess) {
+    function speechStatusBadge(speakSuscess, confirmations) {
         return speakSuscess == 1
-            ? '<span class="status-badge status-confirmed">ยืนยันแล้ว</span>'
-            : '<span class="status-badge status-pending">รอดำเนินการ</span>';
+            ? '<span class="status-badge status-confirmed">นำไปใช้แล้ว</span>'
+            : '<span class="status-badge status-pending">' + (confirmations > 0 ? 'กำลังตรวจยืนยัน' : 'รอตรวจ') + '</span>';
     }
 
     function loadSpeechSummary() {
@@ -1117,42 +1582,46 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
     }
 
     function loadSpeechList() {
+        var isCurrent = window.tri91ListPager.begin('speech-list-pager');
         var tbody = document.getElementById('speech-list-body');
-        tbody.innerHTML = '<tr><td colspan="6" class="text-center">กำลังโหลด...</td></tr>';
+        speechRows = [];
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center">กำลังโหลด...</td></tr>';
 
-        fetch('workspace/member_api.php?action=speech_my_list&status=' + encodeURIComponent(speechStatus) + '&page=' + speechListPage)
+        fetch('workspace/member_api.php?action=speech_my_list&status=' + encodeURIComponent(speechStatus) + '&page=' + speechListPage
+            + window.tri91ListPager.sortQuery('speech-list-body'))
             .then(function (r) { return r.json(); })
             .then(function (res) {
+                if (!isCurrent()) return;
                 if (!res.success) {
-                    tbody.innerHTML = '<tr><td colspan="6" class="text-center text-danger">โหลดข้อมูลไม่สำเร็จ</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="7" class="text-center text-danger">โหลดข้อมูลไม่สำเร็จ</td></tr>';
                     return;
                 }
-                if (res.page > res.total_pages) {
-                    speechListPage = res.total_pages;
-                    loadSpeechList();
-                    return;
-                }
-                speechListHasMore = res.has_more;
-                document.getElementById('speech-list-page-label').textContent = 'หน้า ' + res.page + ' / ' + res.total_pages;
-                renderPageNumbers('speech-list-pagenums', res.page, res.total_pages, function (page) {
+                speechListPage = res.page;
+                window.tri91ListPager.render('speech-list-pager', res, function (page) {
                     speechListPage = page;
                     loadSpeechList();
                 });
 
                 if (res.data.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="6" class="text-center">ไม่พบรายการ</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="7" class="text-center">ไม่พบรายการ</td></tr>';
                     return;
                 }
 
                 var html = '';
-                res.data.forEach(function (row) {
+                speechRows = res.data;
+                speechRows.forEach(function (row, index) {
                     html += '<tr>';
                     html += '<td>' + esc(row.words) + '</td>';
                     html += '<td>' + esc(row.words_speak) + '</td>';
                     html += '<td>' + esc(row.comments) + '</td>';
                     html += '<td>' + esc(row.words_comfirm) + '</td>';
                     html += '<td>' + esc(row.words_dataaddedit) + '</td>';
-                    html += '<td>' + speechStatusBadge(row.speak_suscess) + '</td>';
+                    html += '<td>' + speechStatusBadge(row.speak_suscess, row.words_comfirm) + '</td>';
+                    html += '<td>';
+                    if (Number(row.speak_suscess) === 0 && Number(row.words_comfirm) === 0) {
+                        html += '<button type="button" class="btn btn-default btn-xs" data-speech-edit="' + index + '">แก้คำอ่าน</button>';
+                    }
+                    html += '</td>';
                     html += '</tr>';
                 });
                 tbody.innerHTML = html;
@@ -1172,19 +1641,26 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
         loadSpeechList();
     });
 
-    document.getElementById('speech-list-prev').addEventListener('click', function () {
-        if (speechListPage > 1) { speechListPage--; loadSpeechList(); }
-    });
-    document.getElementById('speech-list-next').addEventListener('click', function () {
-        if (speechListHasMore) { speechListPage++; loadSpeechList(); }
-    });
 
-    document.getElementById('speech-add-btn').addEventListener('click', function () {
-        document.getElementById('speech-words').value = '';
-        document.getElementById('speech-words-speak').value = '';
-        document.getElementById('speech-comments').value = '';
+    function openSpeechForm(row) {
+        speechEditing = row || null;
+        document.getElementById('speech-feedback').textContent = '';
+        var word = document.getElementById('speech-words');
+        document.getElementById('speech-modal-title').textContent = row ? 'แก้คำอ่านที่ฉันแจ้ง' : 'แจ้งคำอ่านผิด';
+        word.value = row ? row.words : '';
+        word.readOnly = Boolean(row);
+        document.getElementById('speech-words-speak').value = row ? row.words_speak : '';
+        document.getElementById('speech-comments').value = row && row.comments !== '-' ? row.comments || '' : '';
         document.getElementById('speech-error').style.display = 'none';
         window.jQuery('#speechModal').modal('show');
+    }
+
+    document.getElementById('speech-add-btn').addEventListener('click', function () {
+        openSpeechForm(null);
+    });
+    document.getElementById('speech-list-body').addEventListener('click', function (event) {
+        var button = event.target.closest('[data-speech-edit]');
+        if (button) openSpeechForm(speechRows[Number(button.dataset.speechEdit)]);
     });
 
     document.getElementById('speech-submit').addEventListener('click', function () {
@@ -1200,12 +1676,18 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
         }
 
         var body = new URLSearchParams();
-        body.set('action', 'submit_speech');
+        body.set('action', speechEditing ? 'edit_speech' : 'submit_speech');
         body.set('csrf_token', CSRF_TOKEN);
-        body.set('words', words);
+        body.set('words', speechEditing ? speechEditing.words : words);
         body.set('words_speak', wordsSpeak);
         body.set('comments', comments);
+        if (speechEditing) {
+            body.set('expected_reading', speechEditing.words_speak || '');
+            body.set('expected_comments', speechEditing.comments || '');
+        }
 
+        this.disabled = true;
+        var submit = this;
         fetch('workspace/member_api.php', { method: 'POST', body: body })
             .then(function (r) { return r.json(); })
             .then(function (res) {
@@ -1215,9 +1697,50 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                     return;
                 }
                 window.jQuery('#speechModal').modal('hide');
+                document.getElementById('speech-feedback').textContent = res.message || 'บันทึกคำอ่านแล้ว';
                 loadSpeechList();
                 loadSpeechSummary();
+            })
+            .catch(function () {
+                errorBox.textContent = 'บันทึกคำอ่านไม่สำเร็จ กรุณาลองอีกครั้ง';
+                errorBox.style.display = 'block';
+            })
+            .finally(function () {
+                submit.disabled = false;
             });
+    });
+
+    var changePasswordForm = document.getElementById('change-password-form');
+    changePasswordForm.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        var submit = changePasswordForm.querySelector('button[type="submit"]');
+        if (submit.disabled) return;
+        var status = document.getElementById('change-password-status');
+        var values = new FormData(changePasswordForm);
+        status.classList.remove('text-danger', 'text-success');
+
+        if (values.get('new_password') !== values.get('confirm_password')) {
+            status.textContent = 'รหัสผ่านใหม่และการยืนยันไม่ตรงกัน';
+            status.classList.add('text-danger');
+            document.getElementById('change-password-confirm').focus();
+            return;
+        }
+
+        submit.disabled = true;
+        status.textContent = 'กำลังบันทึก...';
+        try {
+            var response = await fetch(changePasswordForm.action, {method: 'POST', body: new URLSearchParams(values)});
+            var result = await response.json();
+            if (!response.ok || !result.success) throw new Error(response.status >= 500 ? '' : result.message);
+            changePasswordForm.reset();
+            status.textContent = result.message;
+            status.classList.add('text-success');
+        } catch (error) {
+            status.textContent = error.message || 'เปลี่ยนรหัสผ่านไม่สำเร็จ กรุณาลองอีกครั้ง';
+            status.classList.add('text-danger');
+        } finally {
+            submit.disabled = false;
+        }
     });
 
     // ===== ลบบัญชีผู้ใช้งาน =====
@@ -1257,6 +1780,31 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                 window.location.href = 'login.php';
             });
     });
+
+    var sortTable = window.tri91ListPager.bindSort;
+    sortTable('my-list-body', ['position', 'incorrect', 'correct', 'note', 'date', 'status'], function () {
+        myListPage = 1;
+        loadMyList();
+    }, {sort: 'date', direction: 'desc'});
+    sortTable('applied-list-body', ['position', 'before', 'after', 'reporter', 'date'], function () {
+        loadAppliedList(1);
+    }, {sort: 'position', direction: 'asc'});
+    sortTable('pending-confirm-body', [null, 'position', null, null, 'confirmations'], function () {
+        pendingConfirmPage = 1;
+        loadPendingConfirmList();
+    }, {sort: 'confirmations', direction: 'asc'});
+    sortTable('review-list-body', ['position', 'status'], function () {
+        reviewPage = 1;
+        loadReviewList();
+    }, {sort: 'status', direction: 'asc'});
+    sortTable('my-disputes-body', ['position', 'note', 'date', 'status'], function () {
+        myDisputesPage = 1;
+        loadMyDisputes();
+    }, {sort: 'date', direction: 'desc'});
+    sortTable('speech-list-body', ['word', 'reading', 'note', 'confirmations', 'date', 'status'], function () {
+        speechListPage = 1;
+        loadSpeechList();
+    }, {sort: 'date', direction: 'desc'});
 
     loadSummary();
     loadMyList();

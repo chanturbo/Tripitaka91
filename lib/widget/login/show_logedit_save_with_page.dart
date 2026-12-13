@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:substring_highlight/substring_highlight.dart';
 import 'package:tripitaka91/utils/constants/api_constants.dart';
+import 'package:tripitaka91/utils/launch_url/launch_url.dart';
 import 'package:tripitaka91/utils/models/users.dart';
 import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
 import 'package:tripitaka91/utils/text_title_replace/text_title_replace.dart';
@@ -164,7 +165,7 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
   }
 
   Future<void> _fetchUpdateInsertDataCorrectConfirm(String bookid,
-      String bookpage, String bookline, String pagesub) async {
+      String bookpage, String bookline, String pagesub, String proposal) async {
     Users? users = await getUsersList();
     String tmpUser = 'guest';
     if (users != null) {
@@ -179,6 +180,7 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
         'bookpage': bookpage,
         'pagesub': pagesub,
         'bookline': bookline,
+        'expected_proposal': proposal,
       },
     );
 
@@ -265,36 +267,13 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
 
   Future<void> _fetchConfirmSuscess(
       String bookid, String bookpage, String bookline, String pagesub) async {
-    final response = await http.post(
-      Uri.parse(tURLsuscessCorrectConfirm),
-      body: {
-        'token': tSecretAPIKey,
-        'bookid': bookid,
-        'bookpage': bookpage,
-        'pagesub': pagesub,
-        'bookline': bookline,
+    await openLinkInNewTab(Uri.parse('${tURLmain}console.php').replace(
+      queryParameters: {
+        'workflow': 'editorial', 'book': bookid, 'page': bookpage,
+        'page_sub': pagesub, 'line': bookline,
       },
-    );
-
-    if (response.statusCode == 200) {
-      var json = response.body;
-      var jsonResponse = jsonDecode(json);
-
-      if (jsonResponse['success'] == true) {
-        opt = '2';
-        _handleAddData();
-        // ignore: use_build_context_synchronously
-        _showSnackbar(context, 'บันทึกการแก้ไขข้อมูลเรียบร้อยแล้ว');
-      } else {
-        // ignore: use_build_context_synchronously
-        _showSnackbar(context, '${jsonResponse['message']}');
-        // print('HTTP Error: ${response.statusCode}');
-        // print('${jsonResponse['message']}');
-      }
-    } else {
-      // ignore: avoid_print
-      print('HTTP Error: ${response.statusCode}');
-    }
+      fragment: 'panel-editorial',
+    ).toString());
   }
 
   void _showDialogUser(BuildContext context, String title, String bookid,
@@ -881,7 +860,8 @@ class _ShowCorrectSaveWithPageState extends State<ShowCorrectSaveWithPage> {
                                                     '${dataTitle[index]['tripitaka91_book']}',
                                                     '${dataTitle[index]['tripitaka91_page']}',
                                                     '${dataTitle[index]['tripitaka91_line']}',
-                                                    '${dataTitle[index]['tripitaka91_page_sub'] ?? ''}');
+                                                    '${dataTitle[index]['tripitaka91_page_sub'] ?? ''}',
+                                                    '${dataTitle[index]['detail_new']}');
                                               }
                                             },
                                             child: Align(

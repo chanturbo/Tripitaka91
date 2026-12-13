@@ -1,189 +1,212 @@
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:tripitaka91/utils/constants/api_constants.dart';
 import 'package:provider/provider.dart';
-import 'package:tripitaka91/utils/models/users.dart';
+import 'package:tripitaka91/utils/constants/api_constants.dart';
+import 'package:tripitaka91/utils/launch_url/launch_url.dart';
 import 'package:tripitaka91/utils/providers/user_provider.dart';
-import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
 
 class ChangePasswordDialog extends StatefulWidget {
-  const ChangePasswordDialog({super.key});
+  const ChangePasswordDialog({
+    super.key,
+    required this.username,
+    required this.signedInWithGoogle,
+  });
+
+  final String username;
+  final bool signedInWithGoogle;
 
   @override
   State<ChangePasswordDialog> createState() => _ChangePasswordDialogState();
 }
 
 class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
-  final TextEditingController _oldPasswordController = TextEditingController();
-  final TextEditingController _newPasswordController = TextEditingController();
-  final TextEditingController _confirmPasswordController =
-      TextEditingController();
+  final _currentPassword = TextEditingController();
+  final _newPassword = TextEditingController();
+  final _confirmation = TextEditingController();
   final _formKey = GlobalKey<FormState>();
+  late bool _showPasswordForm = !widget.signedInWithGoogle;
+  bool _busy = false;
+  String? _error;
 
-  String? _validatePassword(String? value) {
-    if (value == null || value.isEmpty) {
-      return 'กรุณาป้อนรหัสผ่านให้ครบถ้วน.';
-    }
-    return null;
+  @override
+  void dispose() {
+    _currentPassword.dispose();
+    _newPassword.dispose();
+    _confirmation.dispose();
+    super.dispose();
   }
 
-  String? _validateConfirmPassword(String? value) {
-    if (value == null || value.isEmpty) {
-      return 'กรุณายืนยันรหัสใหม่.';
+  Future<void> _openGoogleAccount() async {
+    try {
+      await openLinkInNewTab('https://myaccount.google.com/security');
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = 'เปิดหน้าบัญชี Google ไม่สำเร็จ กรุณาลองอีกครั้ง',
+        );
+      }
     }
-    if (value != _newPasswordController.text) {
-      return 'รหัสผ่านใหม่ไม่ตรงกัน.';
-    }
-    return null;
   }
 
   Future<void> _changePassword() async {
-    // Validate password fields
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
-    Users? users = await getUsersList();
-    String tmpUser = 'guest';
-    if (users != null) {
-      tmpUser = users.username;
-    }
-
-    const String url = tURLuserChangePass;
-    final response = await http.post(Uri.parse(url), body: {
-      'token': tSecretAPIKey,
-      'email': tmpUser,
-      'old_password': _oldPasswordController.text,
-      'new_password': _newPasswordController.text,
+    if (_busy || !_formKey.currentState!.validate()) return;
+    final provider = context.read<UserProvider>();
+    setState(() {
+      _busy = true;
+      _error = null;
     });
 
-    final responseData = json.decode(response.body);
-    if (response.statusCode == 200) {
-      // Handle success
-      var json = response.body;
-      var jsonResponse = jsonDecode(json);
-
-      if (jsonResponse['success'] == true) {
-        // เก็บ password hash ใหม่ที่เซิร์ฟเวอร์ส่งกลับมา ให้ค่าที่แอปใช้ยืนยันตัวตน
-        // (แก้ไขโปรไฟล์, เปิดหน้าสมาชิกบนเว็บ) ยังใช้ได้โดยไม่ต้องล็อกอินใหม่
-        final newHash = jsonResponse['password_hash'];
-        if (users != null && newHash is String && newHash.isNotEmpty) {
-          users.password = newHash;
-          // ignore: use_build_context_synchronously
-          context.read<UserProvider>().setUser(users);
-        }
-        // ถ้าสำเร็จ คืนค่าจำนวนรายการที่ได้จาก API
-        // ignore: use_build_context_synchronously
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('เปลี่ยนรหัสผ่านสำเร็จ')));
-        // ignore: use_build_context_synchronously
-        Navigator.of(context).pop(true);
-
-        // showDialog(
-        //   context: context,
-        //   builder: (BuildContext context) {
-        //     return AlertDialog(
-        //       title: const Text('เปลี่ยนรหัสผ่านสำเร็จ'),
-        //       content: Text(jsonResponse['message']),
-        //       actions: [
-        //         TextButton(
-        //           onPressed: () {
-        //             Navigator.of(context).pop();
-        //           },
-        //           child: const Text('OK'),
-        //         ),
-        //       ],
-        //     );
-        //   },
-        // );
-      } else {
-        // ถ้าไม่สำเร็จ คืนค่าว่าง
-        if (!mounted) return;
-        showDialog(
-          context: context,
-          builder: (BuildContext context) {
-            return AlertDialog(
-              title: const Text('เปลี่ยนรหัสผ่านไม่สำเร็จ'),
-              content: Text(jsonResponse['message']),
-              actions: [
-                TextButton(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                  },
-                  child: const Text('OK'),
-                ),
-              ],
-            );
-          },
-        );
-      }
-    } else {
-      // Handle error
-      if (!mounted) return;
-      showDialog(
-        context: context,
-        builder: (BuildContext context) {
-          return AlertDialog(
-            title: const Text('Error'),
-            content: Text(responseData['message']),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  Navigator.of(context).pop();
-                },
-                child: const Text('OK'),
-              ),
-            ],
-          );
+    try {
+      final response = await http.post(
+        Uri.parse(tURLuserChangePass),
+        body: {
+          'token': tSecretAPIKey,
+          'username': widget.username,
+          'email': widget.username,
+          'old_password': _currentPassword.text,
+          'new_password': _newPassword.text,
+          'confirm_password': _confirmation.text,
         },
       );
+      final result = jsonDecode(response.body);
+      if (response.statusCode != 200 || result['success'] != true) {
+        if (mounted) {
+          setState(() {
+            _error = result['message'] as String? ?? 'เปลี่ยนรหัสผ่านไม่สำเร็จ';
+          });
+        }
+        return;
+      }
+      final user = provider.user;
+      final newHash = result['password_hash'];
+      if (!widget.signedInWithGoogle &&
+          user != null &&
+          user.username == widget.username &&
+          newHash is String &&
+          newHash.isNotEmpty) {
+        user.password = newHash;
+        provider.setUser(user);
+      }
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'เปลี่ยนรหัสผ่านไม่สำเร็จ กรุณาลองอีกครั้ง');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('เปลี่ยนรหัสผ่าน'),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextFormField(
-              controller: _oldPasswordController,
-              decoration: const InputDecoration(labelText: 'รหัสเดิม'),
-              obscureText: true,
-              validator: _validatePassword,
+      title: const Text('เปลี่ยนรหัสผ่าน Tripitaka91'),
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (widget.signedInWithGoogle) ...[
+            const Text(
+              'หากเข้าสู่ระบบด้วย Google อย่างเดียว ให้จัดการรหัสผ่านจากบัญชี Google',
             ),
-            TextFormField(
-              controller: _newPasswordController,
-              decoration: const InputDecoration(labelText: 'รหัสใหม่'),
-              obscureText: true,
-              validator: _validatePassword,
+            TextButton(
+              onPressed: _busy ? null : _openGoogleAccount,
+              child: const Text('เปิดบัญชี Google'),
             ),
-            TextFormField(
-              controller: _confirmPasswordController,
-              decoration: const InputDecoration(labelText: 'ยืนยันรหัสใหม่'),
-              obscureText: true,
-              validator: _validateConfirmPassword,
-            ),
+            if (!_showPasswordForm)
+              TextButton(
+                onPressed: () => setState(() {
+                  _showPasswordForm = true;
+                  _error = null;
+                }),
+                child: const Text('เปลี่ยนรหัสผ่าน Tripitaka91 ที่ใช้อยู่'),
+              ),
           ],
-        ),
+          if (_showPasswordForm)
+            AutofillGroup(
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: _currentPassword,
+                      enabled: !_busy,
+                      decoration: const InputDecoration(
+                        labelText: 'รหัสผ่านเดิม',
+                      ),
+                      obscureText: true,
+                      autofillHints: const [AutofillHints.password],
+                      validator: (value) => value == null || value.isEmpty
+                          ? 'กรุณากรอกรหัสผ่านเดิม'
+                          : null,
+                    ),
+                    TextFormField(
+                      controller: _newPassword,
+                      enabled: !_busy,
+                      decoration: const InputDecoration(
+                        labelText: 'รหัสผ่านใหม่',
+                        helperText: 'อย่างน้อย 6 ตัวอักษร และไม่เกิน 72 ไบต์',
+                      ),
+                      obscureText: true,
+                      autofillHints: const [AutofillHints.newPassword],
+                      validator: (value) {
+                        if (value == null ||
+                            value.trim().isEmpty ||
+                            value.runes.length < 6) {
+                          return 'กรุณาตั้งรหัสผ่านใหม่อย่างน้อย 6 ตัวอักษร';
+                        }
+                        if (utf8.encode(value).length > 72) {
+                          return 'รหัสผ่านใหม่ต้องไม่เกิน 72 ไบต์';
+                        }
+                        if (value == _currentPassword.text) {
+                          return 'ตั้งรหัสผ่านใหม่ให้ต่างจากรหัสผ่านเดิม';
+                        }
+                        return null;
+                      },
+                    ),
+                    TextFormField(
+                      controller: _confirmation,
+                      enabled: !_busy,
+                      decoration: const InputDecoration(
+                        labelText: 'ยืนยันรหัสผ่านใหม่',
+                      ),
+                      obscureText: true,
+                      autofillHints: const [AutofillHints.newPassword],
+                      validator: (value) => value != _newPassword.text
+                          ? 'รหัสผ่านใหม่และการยืนยันไม่ตรงกัน'
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (_error case final error?)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            ),
+        ],
       ),
       actions: [
         TextButton(
-          onPressed: () {
-            Navigator.of(context).pop();
-          },
-          child: const Text('Cancel'),
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: Text(_showPasswordForm ? 'ยกเลิก' : 'ปิด'),
         ),
-        TextButton(
-          onPressed: () {
-            _changePassword();
-          },
-          child: const Text('เปลี่ยนรหัสผ่าน'),
-        ),
+        if (_showPasswordForm)
+          FilledButton(
+            onPressed: _busy ? null : _changePassword,
+            child: Text(_busy ? 'กำลังบันทึก…' : 'บันทึกรหัสผ่านใหม่'),
+          ),
       ],
     );
   }

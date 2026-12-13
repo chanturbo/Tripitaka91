@@ -96,3 +96,6 @@ workspace/sounds/
 workspace/db_connect.php
 workspace/db_correction.php
 workspace/websiteconfig.php
+
+# log_speak LLM review output (regenerable, ~27 MB)
+tools/log_speak_review/output/

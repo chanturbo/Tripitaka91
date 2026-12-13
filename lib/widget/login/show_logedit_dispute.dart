@@ -1,10 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:provider/provider.dart';
 import 'package:tripitaka91/utils/constants/api_constants.dart';
+import 'package:tripitaka91/utils/launch_url/launch_url.dart';
 import 'package:tripitaka91/utils/constants/colors.dart';
-import 'package:tripitaka91/utils/providers/user_provider.dart';
 import 'package:tripitaka91/utils/theme/theme_helpers.dart';
 
 // หน้าจอสำหรับแอดมิน (levelAccess=='1') ตรวจสอบข้อโต้แย้งเรื่องการแก้ไขคำผิด
@@ -65,15 +64,6 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
     _fetchDataDispute();
   }
 
-  void _handleAddData() {
-    setState(() {
-      dataDispute = [];
-      loadedRecords = 0;
-      page = 1;
-      _hasMore = true;
-    });
-    _fetchDataDispute();
-  }
 
   Future<void> _fetchDataDispute() async {
     if (loading || !_hasMore) return;
@@ -120,13 +110,6 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
     }
   }
 
-  void _showSnackbar(BuildContext context, String info) {
-    final snackBar = SnackBar(
-      content: Text(info),
-      duration: const Duration(seconds: 1),
-    );
-    ScaffoldMessenger.of(context).showSnackBar(snackBar);
-  }
 
   Future<bool?> _showConfirmationDialog(BuildContext context, String title) {
     return showDialog<bool>(
@@ -157,34 +140,7 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
     String pagesub,
     String action,
   ) async {
-    final username = context.read<UserProvider>().user?.username ?? 'guest';
-    final response = await http.post(
-      Uri.parse(tURLresolveLogEditDispute),
-      body: {
-        'token': tSecretAPIKey,
-        'username': username,
-        'bookid': bookid,
-        'bookpage': bookpage,
-        'pagesub': pagesub,
-        'bookline': bookline,
-        'action': action,
-      },
-    );
-
-    if (!mounted) return;
-
-    if (response.statusCode == 200) {
-      var jsonResponse = jsonDecode(response.body);
-      if (jsonResponse['success'] == true) {
-        _handleAddData();
-        _showSnackbar(context, '${jsonResponse['message']}');
-      } else {
-        _showSnackbar(context, '${jsonResponse['message']}');
-      }
-    } else {
-      // ignore: avoid_print
-      print('HTTP Error: ${response.statusCode}');
-    }
+    await openLinkInNewTab('${tURLmain}console.php?workflow=disputes#panel-dispute');
   }
 
   Widget _buildFilterToggle(BuildContext context) {

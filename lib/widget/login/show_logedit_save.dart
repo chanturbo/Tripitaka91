@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:substring_highlight/substring_highlight.dart';
 import 'package:tripitaka91/utils/constants/api_constants.dart';
+import 'package:tripitaka91/utils/launch_url/launch_url.dart';
 import 'package:tripitaka91/utils/constants/colors.dart';
 import 'package:tripitaka91/utils/models/users.dart';
 import 'package:tripitaka91/utils/providers/user_provider.dart';
@@ -11,20 +12,43 @@ import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
 import 'package:tripitaka91/utils/theme/theme_helpers.dart';
 import 'package:tripitaka91/widget/auto_text/auto_text.dart';
 import 'package:tripitaka91/widget/auto_text/text_span.dart';
+import 'package:tripitaka91/widget/login/correction_proposal_queue.dart';
 import 'package:tripitaka91/widget/login/loading_dialog.dart';
+import 'package:tripitaka91/widget/login/report_sort_control.dart';
+import 'package:tripitaka91/widget/login/correction_proposal_editor.dart';
+
+export 'correction_proposal_editor.dart' show CorrectionPosition;
 
 class ShowCorrectSave extends StatefulWidget {
-  const ShowCorrectSave({super.key});
+  const ShowCorrectSave({super.key, this.initialDispute, this.initialProposal});
+
+  final CorrectionPosition? initialDispute;
+  final CorrectionPosition? initialProposal;
 
   @override
   State<ShowCorrectSave> createState() => _ShowCorrectSaveState();
 }
 
 class _ShowCorrectSaveState extends State<ShowCorrectSave> {
+  late CorrectionPosition? _activeProposal = widget.initialProposal;
   List<dynamic> dataTitle = [];
   bool loadingTitle = false;
   int pageTitle = 1;
   int loadedRecordsTitle = 0;
+  int _loadGeneration = 0;
+  bool _hasMore = true;
+  bool _loadFailed = false;
+  String? _appliedFilterError;
+  Map<String, String> _appliedFilters = {};
+  String? _appliedSort;
+  bool _appliedAscending = true;
+  static const _appliedFilterFields = {
+    'book': (label: 'เล่ม', maxLength: 3),
+    'book_page': (label: 'หน้า', maxLength: 10),
+    'line': (label: 'บรรทัด', maxLength: 9),
+    'reporter': (label: 'ชื่อผู้แจ้ง', maxLength: 150),
+    'query': (label: 'คำหรือข้อความ', maxLength: 150),
+  };
   bool _isListView = false;
   late String opt = '0';
   List<dynamic> dataUser = [];
@@ -34,7 +58,21 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
   @override
   void initState() {
     super.initState();
-    _fetchDataCorrect();
+    final position = widget.initialDispute;
+    if (position != null) {
+      opt = '3';
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _showDisputeDialog(
+          context,
+          position.book,
+          position.page,
+          position.line,
+          position.pageSub,
+        );
+      });
+    }
+    if (_activeProposal == null) _fetchDataCorrect();
     _scrollControllerTitle.addListener(_scrollListener);
   }
 
@@ -46,7 +84,9 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
   }
 
   void _scrollListener() {
-    if (_scrollControllerTitle.offset >=
+    if (opt != '4' &&
+        _scrollControllerTitle.hasClients &&
+        _scrollControllerTitle.offset >=
             _scrollControllerTitle.position.maxScrollExtent &&
         !loadingTitle) {
       _fetchDataCorrect();
@@ -54,33 +94,40 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
   }
 
   // เปลี่ยนตัวกรอง (ยังไม่ยืนยัน/ยืนยันแล้ว/แก้ไขแล้ว) แล้วโหลดชุดข้อมูลใหม่ตั้งแต่หน้า 1
-  void _changeFilter(String newOpt) {
+  void _changeFilter(String newOpt, {Map<String, String>? appliedFilters}) {
     setState(() {
+      _loadGeneration++;
       opt = newOpt;
+      if (appliedFilters != null) _appliedFilters = appliedFilters;
       dataTitle = [];
       loadedRecordsTitle = 0;
       pageTitle = 1;
+      loadingTitle = false;
+      _hasMore = true;
+      _loadFailed = false;
+      _appliedFilterError = null;
     });
-    _fetchDataCorrect();
+    if (newOpt != '4') _fetchDataCorrect();
   }
 
   // รีเฟรชชุดข้อมูลปัจจุบันใหม่ตั้งแต่หน้า 1 (ใช้หลังเพิ่ม/ยืนยัน/แก้ไขข้อมูล)
   void _handleAddData() {
-    setState(() {
-      dataTitle = [];
-      loadedRecordsTitle = 0;
-      pageTitle = 1;
-    });
-    _fetchDataCorrect();
+    _changeFilter(opt);
   }
 
   Future<void> _fetchDataCorrect() async {
-    if (!loadingTitle) {
-      setState(() {
-        loadingTitle = true;
-      });
+    if (loadingTitle || !_hasMore) return;
+    final generation = _loadGeneration;
+    final filter = opt;
+    final page = pageTitle;
+    setState(() {
+      loadingTitle = true;
+      _loadFailed = false;
+    });
 
+    try {
       Users? users = await getUsersList();
+      if (!mounted || generation != _loadGeneration) return;
       String tmpUser = 'guest';
       if (users != null) {
         tmpUser = users.username;
@@ -90,39 +137,52 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
         body: {
           'token': tSecretAPIKey,
           'username': tmpUser,
-          'page': pageTitle.toString(),
-          'opt': opt,
+          'page': page.toString(),
+          'opt': filter,
+          if (filter == '3') ..._appliedFilters,
+          if (filter == '3' && _appliedSort != null) ...{
+            'sort': _appliedSort!,
+            'direction': _appliedAscending ? 'asc' : 'desc',
+          },
         },
       );
 
-      if (!mounted) return;
-
-      if (response.statusCode == 200) {
-        var json = response.body;
-        var jsonResponse = jsonDecode(json);
-
-        if (jsonResponse['success'] == true) {
-          List<dynamic> newData = jsonResponse['message'];
-          setState(() {
-            dataTitle.addAll(newData);
-            loadedRecordsTitle = dataTitle.length;
-            pageTitle++;
-            loadingTitle = false;
-          });
-        } else {
-          // ignore: use_build_context_synchronously
-          _showSnackbar(context, '${jsonResponse['message']}');
-          setState(() {
-            loadingTitle = false;
-          });
-        }
-      } else {
-        // ignore: avoid_print
-        print('HTTP Error: ${response.statusCode}');
+      if (!mounted || generation != _loadGeneration) return;
+      final result = jsonDecode(response.body);
+      if (filter == '3' && result['error'] == 'invalid_filters') {
         setState(() {
           loadingTitle = false;
+          _hasMore = false;
+          _appliedFilterError = result['message'] as String;
         });
+        return;
       }
+      if (response.statusCode != 200) throw const FormatException();
+      final records = result['message'];
+      if (result['success'] != true || records is! List) {
+        if (filter == '3') throw const FormatException();
+        _showSnackbar(context, '$records');
+        setState(() => loadingTitle = false);
+        return;
+      }
+      if (filter == '3' && result['has_more'] is! bool) {
+        throw const FormatException();
+      }
+
+      setState(() {
+        dataTitle.addAll(records);
+        loadedRecordsTitle = dataTitle.length;
+        pageTitle++;
+        loadingTitle = false;
+        _hasMore = result['has_more'] != false && records.isNotEmpty;
+      });
+    } catch (_) {
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        loadingTitle = false;
+        _loadFailed = true;
+      });
+      if (dataTitle.isNotEmpty) _showSnackbar(context, 'โหลดข้อมูลไม่สำเร็จ');
     }
   }
 
@@ -184,6 +244,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     String bookpage,
     String bookline,
     String pagesub,
+    String proposal,
   ) async {
     Users? users = await getUsersList();
     String tmpUser = 'guest';
@@ -199,6 +260,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
         'bookpage': bookpage,
         'pagesub': pagesub,
         'bookline': bookline,
+        'expected_proposal': proposal,
       },
     );
 
@@ -449,36 +511,20 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     String bookline,
     String pagesub,
   ) async {
-    final username = context.read<UserProvider>().user?.username ?? 'guest';
-    final response = await http.post(
-      Uri.parse(tURLsuscessCorrectConfirm),
-      body: {
-        'token': tSecretAPIKey,
-        'username': username,
-        'bookid': bookid,
-        'bookpage': bookpage,
-        'pagesub': pagesub,
-        'bookline': bookline,
-      },
+    await openLinkInNewTab(
+      Uri.parse('${tURLmain}console.php')
+          .replace(
+            queryParameters: {
+              'workflow': 'editorial',
+              'book': bookid,
+              'page': bookpage,
+              'page_sub': pagesub,
+              'line': bookline,
+            },
+            fragment: 'panel-editorial',
+          )
+          .toString(),
     );
-
-    if (response.statusCode == 200) {
-      var json = response.body;
-      var jsonResponse = jsonDecode(json);
-
-      if (jsonResponse['success'] == true) {
-        opt = '2';
-        _handleAddData();
-        // ignore: use_build_context_synchronously
-        _showSnackbar(context, 'บันทึกการแก้ไขข้อมูลเรียบร้อยแล้ว');
-      } else {
-        // ignore: use_build_context_synchronously
-        _showSnackbar(context, '${jsonResponse['message']}');
-      }
-    } else {
-      // ignore: avoid_print
-      print('HTTP Error: ${response.statusCode}');
-    }
   }
 
   // แจ้งว่าการแก้ไขที่ถูกนำไปใช้แล้ว (booksuscess==1) ไม่ถูกต้อง
@@ -540,13 +586,23 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
             'แจ้งว่าการแก้ไขนี้ไม่ถูกต้อง',
             style: TextStyle(fontFamily: 'THSarabunNew', fontSize: 24),
           ),
-          content: TextFormField(
-            style: const TextStyle(fontFamily: 'THSarabunNew', fontSize: 26),
-            controller: commentController,
-            maxLines: 3,
-            decoration: const InputDecoration(
-              hintText: 'ระบุเหตุผลที่คิดว่าการแก้ไขนี้ไม่ถูกต้อง',
-            ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('เล่ม $bookid หน้า $bookpage$pagesub บรรทัด $bookline'),
+              TextFormField(
+                style: const TextStyle(
+                  fontFamily: 'THSarabunNew',
+                  fontSize: 26,
+                ),
+                controller: commentController,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  hintText: 'ระบุเหตุผลที่คิดว่าการแก้ไขนี้ไม่ถูกต้อง',
+                ),
+              ),
+            ],
           ),
           actions: <Widget>[
             TextButton(
@@ -714,6 +770,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     String bookpage,
     String bookline,
     String pagesub,
+    String proposal,
   ) async {
     Users? users = await getUsersList();
     if (!context.mounted) return;
@@ -728,6 +785,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
         bookpage,
         bookline,
         pagesub,
+        proposal,
       );
     }
   }
@@ -826,8 +884,14 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
         _buildTag(
           'ยืนยันข้อมูล',
           TColors.buttonPrimary,
-          onTap: () =>
-              _confirmInsertTap(context, bookid, bookpage, bookline, pagesub),
+          onTap: () => _confirmInsertTap(
+            context,
+            bookid,
+            bookpage,
+            bookline,
+            pagesub,
+            '${record['detail_new']}',
+          ),
         ),
         _buildTag(
           'สมาชิกยืนยันแล้ว ${record['bookconfirm']} ท่าน',
@@ -858,7 +922,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
         ),
       ];
     }
-    // opt == '2'
+    // รายการที่ฉันยืนยันและรายการแก้ไขแล้วของทุกคน
     final Widget primaryTag;
     if (record['booksuscess'] == 1) {
       primaryTag = _buildTag('ข้อมูลถูกแก้ไขเรียบร้อยแล้ว', TColors.success);
@@ -932,7 +996,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'เล่ม ${record['tripitaka91_book']} หน้า ${record['tripitaka91_page']} บรรทัด ${record['tripitaka91_line']}',
+                  'เล่ม ${record['tripitaka91_book']} หน้า ${record['tripitaka91_page']}${record['tripitaka91_page_sub'] ?? ''} บรรทัด ${record['tripitaka91_line']}',
                   style: TextStyle(
                     fontFamily: 'THSarabunNew',
                     fontSize: 18,
@@ -1006,7 +1070,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
                       ),
                       txtSpanHighlight(
                         ('${record['wordincorrect']}').split(','),
-                        '${record['detail_old']}',
+                        '${record['detail_old'] ?? 'ไม่มีประวัติข้อความก่อนแก้'}',
                       ),
                     ],
                   ),
@@ -1017,7 +1081,9 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
                     text: TextSpan(
                       children: [
                         TextSpan(
-                          text: 'ข้อความที่แก้ไข: ',
+                          text: opt == '3' && record['applied_at'] == null
+                              ? 'ตัวบทปัจจุบัน: '
+                              : 'ข้อความที่แก้ไข: ',
                           style: TextStyle(
                             fontFamily: 'THSarabunNew',
                             fontSize: 18,
@@ -1035,6 +1101,15 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
                     ),
                   ),
                 ],
+                if (opt == '3')
+                  Text(
+                    'วันที่นำคำแก้ขึ้นใช้ ${record['applied_at'] ?? 'ไม่มีบันทึกวันที่'}',
+                    style: TextStyle(
+                      fontFamily: 'THSarabunNew',
+                      fontSize: 18,
+                      color: adaptiveTextColor(context).withValues(alpha: 0.6),
+                    ),
+                  ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -1235,6 +1310,16 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
 
   @override
   Widget build(BuildContext context) {
+    final proposal = _activeProposal;
+    if (proposal != null) {
+      return CorrectionProposalEditor(
+        position: proposal,
+        onClose: () {
+          setState(() => _activeProposal = null);
+          _fetchDataCorrect();
+        },
+      );
+    }
     return Container(
       color: adaptivePageColor(context),
       child: Column(
@@ -1244,30 +1329,49 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
             child: Row(
               children: [
                 Expanded(child: _buildFilterToggle(context)),
-                const SizedBox(width: 8),
-                IconButton(
-                  icon: Icon(
-                    _isListView ? Icons.view_agenda_outlined : Icons.view_list,
+                if (opt != '4') ...[
+                  const SizedBox(width: 8),
+                  IconButton(
+                    icon: Icon(
+                      _isListView
+                          ? Icons.view_agenda_outlined
+                          : Icons.view_list,
+                    ),
+                    tooltip: _isListView ? 'แสดงแบบการ์ด' : 'แสดงแบบลิสต์',
+                    onPressed: () {
+                      setState(() => _isListView = !_isListView);
+                    },
                   ),
-                  tooltip: _isListView ? 'แสดงแบบการ์ด' : 'แสดงแบบลิสต์',
-                  onPressed: () {
-                    setState(() => _isListView = !_isListView);
-                  },
-                ),
+                ],
               ],
             ),
           ),
+          if (opt == '3') _buildAppliedFilters(),
           Expanded(
-            child: dataTitle.isEmpty
+            child: opt == '4'
+                ? const CorrectionProposalQueue()
+                : dataTitle.isEmpty
                 ? Center(
-                    child: Text(
-                      loadingTitle ? 'กำลังโหลด...' : 'ไม่พบข้อมูล',
-                      style: TextStyle(
-                        color: adaptiveTextColor(
-                          context,
-                        ).withValues(alpha: 0.5),
-                      ),
-                    ),
+                    child: _loadFailed
+                        ? TextButton(
+                            onPressed: _fetchDataCorrect,
+                            child: const Text(
+                              'โหลดข้อมูลไม่สำเร็จ ลองอีกครั้ง',
+                            ),
+                          )
+                        : Text(
+                            loadingTitle
+                                ? 'กำลังโหลด...'
+                                : _appliedFilterError ??
+                                      (opt == '3' && _appliedFilters.isNotEmpty
+                                          ? 'ไม่พบรายการตามตัวกรอง'
+                                          : 'ไม่พบข้อมูล'),
+                            style: TextStyle(
+                              color: adaptiveTextColor(
+                                context,
+                              ).withValues(alpha: 0.5),
+                            ),
+                          ),
                   )
                 : ListView.builder(
                     controller: _scrollControllerTitle,
@@ -1298,6 +1402,120 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
         ],
       ),
     );
+  }
+
+  Widget _buildAppliedFilters() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          OutlinedButton.icon(
+            onPressed: _showAppliedFilters,
+            icon: const Icon(Icons.filter_list),
+            label: const Text('กรองรายการ'),
+          ),
+          ReportSortControl(
+            columns: const {
+              'position': 'เล่ม/หน้า/บรรทัด',
+              'before': 'ข้อความก่อนแก้',
+              'after': 'ข้อความหลังแก้',
+              'reporter': 'ผู้แจ้ง',
+              'date': 'วันที่นำคำแก้ขึ้นใช้',
+            },
+            sort: _appliedSort,
+            ascending: _appliedAscending,
+            onSort: (sort) {
+              _appliedSort = sort;
+              _appliedAscending = sort != 'date';
+              _changeFilter('3');
+            },
+            onReverse: () {
+              _appliedAscending = !_appliedAscending;
+              _changeFilter('3');
+            },
+          ),
+          for (final entry in _appliedFilters.entries)
+            Chip(
+              label: Text(
+                '${_appliedFilterFields[entry.key]!.label} ${entry.value}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          if (_appliedFilters.isNotEmpty)
+            TextButton(
+              onPressed: () => _changeFilter('3', appliedFilters: {}),
+              child: const Text('ล้างตัวกรอง'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showAppliedFilters() async {
+    final form = GlobalKey<FormState>();
+    final filters = <String, String>{};
+    final submitted = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('กรองรายการแก้ไขแล้ว'),
+        scrollable: true,
+        content: SizedBox(
+          width: 400,
+          child: Form(
+            key: form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final entry in _appliedFilterFields.entries)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: TextFormField(
+                      initialValue: _appliedFilters[entry.key],
+                      maxLength: entry.value.maxLength,
+                      keyboardType: entry.key == 'book' || entry.key == 'line'
+                          ? TextInputType.number
+                          : TextInputType.text,
+                      decoration: InputDecoration(
+                        labelText: entry.value.label,
+                        hintText: switch (entry.key) {
+                          'book_page' => 'เช่น 177 หรือ 177ข',
+                          'query' => 'ค้นในตัวบทหรือคำแจ้ง',
+                          _ => null,
+                        },
+                        counterText: '',
+                      ),
+                      onSaved: (value) {
+                        final text = value?.trim() ?? '';
+                        if (text.isNotEmpty) filters[entry.key] = text;
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('ยกเลิก'),
+          ),
+          FilledButton(
+            onPressed: () {
+              form.currentState!.save();
+              Navigator.pop(dialogContext, filters);
+            },
+            child: const Text('กรองรายการ'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && submitted != null) {
+      _changeFilter('3', appliedFilters: submitted);
+    }
   }
 
   // แถบปุ่มเลือกตัวกรอง (ยังไม่ยืนยัน/ยืนยันแล้ว/แก้ไขแล้ว)
@@ -1331,9 +1549,11 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
+          buildButton('4', 'คำแจ้งรอเสนอคำแก้'),
           buildButton('0', 'ยังไม่ยืนยัน'),
           buildButton('1', 'ยืนยันแล้ว'),
-          buildButton('2', 'แก้ไขแล้ว'),
+          buildButton('2', 'การแก้ไขที่ฉันยืนยัน'),
+          buildButton('3', 'แก้ไขแล้วของทุกคน'),
         ],
       ),
     );

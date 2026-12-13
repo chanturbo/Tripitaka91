@@ -9,10 +9,14 @@ import 'package:tripitaka91/widget/login/show_speech_save.dart';
 
 class MemberTabShow extends StatelessWidget {
   final int indexShow;
+  final CorrectionPosition? initialDispute;
+  final CorrectionPosition? initialProposal;
 
   const MemberTabShow({
     super.key,
     required this.indexShow,
+    this.initialDispute,
+    this.initialProposal,
   });
 
   @override
@@ -20,12 +24,16 @@ class MemberTabShow extends StatelessWidget {
     return Scaffold(
       body: MyTabMemberPage(
         indexShow: indexShow,
-        pages: const [
-          MyPageMemberTabDetail(indexLocal: 0),
-          MyPageMemberTabDetail(indexLocal: 1),
-          MyPageMemberTabDetail(indexLocal: 2),
-          MyPageMemberTabDetail(indexLocal: 3),
-          MyPageMemberTabDetail(indexLocal: 4),
+        pages: [
+          const MyPageMemberTabDetail(indexLocal: 0),
+          const MyPageMemberTabDetail(indexLocal: 1),
+          const MyPageMemberTabDetail(indexLocal: 2),
+          const MyPageMemberTabDetail(indexLocal: 3),
+          MyPageMemberTabDetail(
+            indexLocal: 4,
+            initialDispute: initialDispute,
+            initialProposal: initialProposal,
+          ),
         ],
       ),
     );
@@ -74,10 +82,14 @@ class MyTabMemberPage extends StatelessWidget {
 
 class MyPageMemberTabDetail extends StatefulWidget {
   final int indexLocal;
+  final CorrectionPosition? initialDispute;
+  final CorrectionPosition? initialProposal;
 
   const MyPageMemberTabDetail({
     super.key,
     required this.indexLocal,
+    this.initialDispute,
+    this.initialProposal,
   });
 
   @override
@@ -103,7 +115,10 @@ class _MyPageMemberTabDetailState extends State<MyPageMemberTabDetail>
                     ? const ShowSpeechSave()
                     : widget.indexLocal == 3
                         ? const ShowCorrect()
-                        : const ShowCorrectSave(),
+                        : ShowCorrectSave(
+                            initialDispute: widget.initialDispute,
+                            initialProposal: widget.initialProposal,
+                          ),
           );
   }
 }

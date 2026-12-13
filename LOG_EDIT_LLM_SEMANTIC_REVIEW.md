@@ -1,10 +1,463 @@
 # LLM-judge semantic review for the "safe" log_edit buckets
 
-Status: **design only, not built yet**. Companion to `LOG_EDIT_BULK_REVIEW.md`
-(the bulk auto-apply tooling this sits on top of) and
-`LOG_EDIT_MEMBER_REVIEW_FEATURE.md` (the member-review queue this can feed
-into). Written 2026-12-07 at the user's request, after they committed to
-this approach despite the time cost ("ถึงจะนานแต่ก็ลดเวลาการตรวจได้เยอะ").
+Status: **End-to-end proven for real against local** (submit → collect →
+`--verdicts-file` gate → apply), **not yet run against production.**
+Companion to `LOG_EDIT_BULK_REVIEW.md` (the bulk auto-apply tooling this
+sits on top of) and `LOG_EDIT_MEMBER_REVIEW_FEATURE.md` (the member-review
+queue this can feed into). Written 2026-12-07 at the user's request, after
+they committed to this approach despite the time cost ("ถึงจะนานแต่ก็ลดเวลา
+การตรวจได้เยอะ").
+
+## Progress log
+
+**2026-12-07** — Design written (this document). Confirmed Message Batches
+API facts via the `claude-api` skill (limits, turnaround, cost, model
+choice) before committing anything to this file.
+
+**2026-12-09 to 2026-12-12** — Finalized tool name/shape
+(`tools/log_edit_bulk_review/llm_review.py`, 4 subcommands), added the
+rate-limit/interrupted-run resilience design, added `tripitaka91_dictbt`
+(ฉบับประมวลศัพท์) as a second dictionary-hint source alongside
+`tripitaka91_dict`, and the `log_edit_llm_verdict` DB table / `console.php`
+tab design for surfacing results on the web admin side.
+
+**2026-12-12** — Built `llm_review.py` for real:
+
+- Added two small **additive** fields to `bulk_apply_safe.py`'s
+  `classify_group()`/`eligibility()` (`"pairs"`: the actual `(wrong_word,
+  correct_word)` tuple(s) behind an `auto_apply` result) — needed so the
+  judge prompt can show the exact word pair, not just a diff of two lines.
+  Purely additive: existing keys/behavior (`apply_safe()`, the dry-run
+  report) are unchanged, verified by re-reading the diff.
+- Installed `anthropic` (2.20.0) into the local Python environment;
+  confirmed the Batches API import paths used in the design doc
+  (`anthropic.types.message_create_params.MessageCreateParamsNonStreaming`,
+  `anthropic.types.messages.batch_create_params.Request`) still match this
+  SDK version.
+- Wrote `llm_review.py` (`submit`/`status`/`collect`/`report`) per the
+  finalized design: reuses `classify_all`/`fetch_chunk_data`/`eligibility`
+  from `bulk_apply_safe.py` rather than duplicating logic, encodes
+  `{bucket}:{book}:{page}:{page_sub}:{line}` as `custom_id` (so the bucket
+  survives the round trip without a side table), looks up both dictionary
+  tables for the hint, and persists state incrementally
+  (`output/llm_batches.json`, `output/llm_verdicts.jsonl`) so any
+  interruption is safe to resume from.
+- **Verified end-to-end against `--target local`** with a deliberately
+  invalid `ANTHROPIC_API_KEY`: DB connect, `classify_all` reuse, candidate
+  collection (8 candidates: 7 `auto_apply` + 1 `manual_fulltext`),
+  dictionary-hint lookups against both `tripitaka91_dict` and
+  `tripitaka91_dictbt`, and request construction all completed cleanly: the
+  run only failed at the real network call, with a clean `401
+  invalid x-api-key` from Anthropic's server — i.e. it got all the way to
+  the actual API boundary with no client-side bug, no cost incurred (a 401
+  is rejected before billing), and no partial state written (confirmed
+  `output/llm_batches.json` does not exist after the failed run — nothing
+  is persisted until a batch is actually, successfully created).
+- **Checked current production state** (read-only dry run,
+  `bulk_apply_safe.py --target production`, no writes): **45,854 safe
+  candidates** (45,362 `auto_apply` + 492 `manual_fulltext`) as of
+  2026-12-12, against the same production target already configured in
+  `tri91_config/secrets.php` (host/port/user/database all confirmed to
+  match — **no host migration has happened yet**, despite the earlier
+  "about to migrate" context; this is still the original production DB).
+- **Confirmed the user's "cleared the previously-edited data" was the
+  50-location Python canary from 2026-12-05, reverted cleanly**: queried
+  `log_edit_history` directly — all 50 `source='bulk_auto_apply'` rows now
+  carry `reverted_at = 2026-12-10 02:50:03`, `reverted_by = 'bulk_rollback'`
+  in a single clean batch, and `log_edit.book_suscess` is back to `0` for
+  every row (87,265 total). Not a chaotic reset — a clean, trackable revert
+  of exactly the earlier test batch. The jump in safe-candidate count since
+  the last production dry-run (45,430 → 45,854) is explained by these 50
+  locations returning to the candidate pool plus new reports arriving
+  over the intervening days, not by anything suspicious.
+- **Found an existing `openai_api_key` already present in
+  `tri91_config/secrets.php`** (gitignored, not printed here) while
+  checking where an Anthropic key could live following the same pattern —
+  directly relevant to the user's earlier question about using another AI
+  provider for the LLM-judge step. Surfaced to the user as a decision point
+  (use Claude only, pending a new Anthropic key; switch to the
+  already-available OpenAI key now; or run both in parallel) rather than
+  assumed.
+
+**2026-12-12, continued** — User provided an Anthropic API key, added to
+`tri91_config/secrets.php` as `'anthropic_api_key'`. Added
+`tri91_secrets.anthropic_api_key()` (env var first, then that file, same
+precedence pattern as `production_db_config()`) and wired `llm_review.py`'s
+three client-construction sites through it instead of a bare
+`anthropic.Anthropic()`. Verified the key authenticates via a **free**
+`client.models.retrieve()` metadata call (no tokens billed) before spending
+anything.
+
+**Found and fixed a real bug on the first real submission attempt**:
+`client.messages.batches.create()` rejected the original `custom_id`
+scheme (`"{bucket}:{book}:{page}:{page_sub}:{line}"`) with `400 ...
+custom_id: String should match pattern '^[a-zA-Z0-9_-]{1,64}$'`. Worse than
+just the colons: `book_pages_sub` can contain **Thai letters** (the
+lettered-sub-page feature), which would never fit that pattern at all, even
+with a different separator. **Fix**: `custom_id` is now an opaque
+`uuid.uuid4().hex`; the real `(bucket, key)` mapping lives in each batch's
+`"items"` list inside `llm_batches.json` and is looked up there at collect
+time, rather than encoded into the ID string itself. This is exactly the
+kind of thing only a real API call surfaces — the structural dry-run with a
+bad key the day before couldn't have caught it, since it fails before
+request validation.
+
+**First real end-to-end run, against `--target local` (8 candidates, a
+fraction of a cent)** — `submit` → `status` (polled in the background every
+10s) → `collect` → `report`:
+
+```
+Bucket x verdict:
+  auto_apply: suspicious 7
+  manual_fulltext: ok 1
+```
+
+Reading `output/llm_verdicts.jsonl` directly (not the terminal, which
+mangles Thai text under this environment's console codepage — a known,
+harmless display-only issue from earlier in this project): the LLM
+correctly flagged **all 7** `auto_apply` candidates as suspicious, with
+reasons like *"the proposed replacement is a multi-sentence block of new
+text, not a single-word typo fix, and changes the line's meaning"* —
+**and these are exactly the same 7 locations already known from
+`LOG_EDIT_BULK_REVIEW.md` as the VARCHAR(150)-overflow edge cases** (word
+substitutions that happened to produce an over-length line). The mechanical
+classifier and the LLM semantic review converged on the same "don't
+auto-apply this" verdict for the same 7 locations, via two completely
+independent methods (a column-length check vs. a meaning judgment) — real
+evidence the LLM layer catches what it's meant to catch. (It also means: if
+one of these bad "corrections" had produced a *shorter* line, under 150
+chars, the VARCHAR check would never have caught it and the old pipeline
+would have silently applied it. The LLM layer is exactly the gate needed
+for that case.)
+
+**Built and verified `--verdicts-file`** (build order step 4) in
+`bulk_apply_safe.py`: new `load_verdicts_file()`, `apply_safe()` now takes
+an optional `verdicts` dict and applies the closed-scope principle (missing
+from the file → skipped as `"not yet LLM-reviewed"`; present but not `"ok"`
+→ skipped as `"LLM flagged: <verdict>"`; both are reported, never silent).
+Ran `bulk_apply_safe.py --target local --apply --yes --verdicts-file
+output/llm_verdicts.jsonl` for real: applied exactly the 1 `manual_fulltext`
+location verdicted `"ok"`, skipped all 7 `suspicious` ones with the correct
+reason, and a direct `log_edit_history` query confirmed the one write
+matches the LLM-approved content exactly.
+
+**Still not built**: the `log_edit_llm_verdict` DB table / `console.php`
+surfacing (build order step 6) — not needed for the CLI-only flow proven
+above.
+
+**2026-12-12, production run** — User gave explicit go-ahead
+("เริ่ม submit --target production เลย"). Ran `submit --target production`
+for real: **45,847 requests submitted** across 10 batches (5,000/batch,
+last one 847) — automatically skipped 7 of the 8 locations already
+verdicted from the earlier local test (the 8th wasn't a current production
+candidate, e.g. already resolved there independently — expected, since
+local is a static copy, not a live mirror). Polled status every 60s via a
+background task; **all 10 batches ended within a few minutes, 0 errored**.
+Ran `collect` (45,847 new verdicts) then `report`:
+
+```
+Bucket x verdict:
+  auto_apply:       ok 38963   suspicious 4952   uncertain 1447
+  manual_fulltext:  ok   444   suspicious   32   uncertain   17
+```
+
+**6,448 of 45,855 (14.1%) flagged** suspicious/uncertain — i.e. the
+mechanical classifier's "safe" bucket was wrong (or at least not
+provably right) for roughly 1 in 7 locations. Spot-checked fresh samples
+(not the 8 already-seen local-test ones) by reading the JSONL file directly
+(not the terminal, which mangles Thai text under this environment's console
+codepage): the reasoning holds up well, and includes real, specific finds —
+e.g. flagging a reporter's "correction" of `ปจฺจูสสมย` → `ปัจจุสมัย` as
+*introducing* an error (the original spelling was the correct one), and a
+case where the reported-wrong word itself was closer to correct than the
+proposed fix (`ขันภก` → `ขันธกวรรค` is wrong; the real fix is `ขันธกวรรค`
+with a `ธ`, something no purely mechanical check could ever catch). This is
+exactly the class of error the whole system exists to catch.
+
+**One parsing issue found, already handled safely**: 579 of the 1,464
+`uncertain` verdicts (≈1.3% of all 45,855) are tagged `"could not parse LLM
+response as JSON"` rather than a genuine linguistic judgment — a minority
+of responses didn't come back as clean single-line JSON. The existing
+fail-closed fallback (`collect`'s `except (json.JSONDecodeError,
+AttributeError)` branch) already treats these as `uncertain`, i.e. **never
+auto-applied, same as a genuine "not sure"** — correct, safe behavior, just
+worth knowing the number includes some parsing noise, not only genuine
+model uncertainty. A future improvement (structured outputs / stricter
+prompting) could reduce this, but isn't a blocker.
+
+**Not yet done**: the actual `--apply --verdicts-file ...` write against
+production (would apply ~39,407 `ok`-verdicted locations) — this is the one
+remaining step that actually changes live scripture text, and needs its own
+explicit go-ahead separate from the review step above.
+
+### 2026-12-12: production apply, LLM-gated — done
+
+User gave explicit go-ahead ("เริ่ม submit --target production เลย" then
+"ดำเนินการตามคำแนะนำของคุณเลย" for the apply step). Ran `bulk_apply_safe.py
+--target production --apply --yes --verdicts-file output/llm_verdicts.jsonl`
+in two stages, per this project's standard canary-then-full discipline:
+
+1. **Canary, `--limit 100`**: 100/100 `auto_apply` locations applied in
+   6.2s, 0 skipped within the limited batch. Verified via
+   `log_edit_history` (100 new `source='bulk_auto_apply'` rows) and
+   `log_edit.book_suscess=1` count.
+2. **Full run, no limit**: 45,754 remaining candidates, ran unattended in
+   the background for 2404.9s (~40 min):
+   ```
+   Applied: {'auto_apply': 38863, 'manual_fulltext': 443}
+   Skipped: 6448  (skip reasons: {'LLM flagged:*': 6448})
+   ```
+   Exit code 0, 0 errors. The skip count (6,448) exactly matches the full
+   backlog's `suspicious`/`uncertain` total from the `report` step above —
+   confirming the closed-scope gate filtered correctly before any write was
+   attempted, with zero additional write-time skips (no "no longer
+   eligible" or "text exceeds column limit" cases arose during the ~40
+   minute run).
+
+**Combined total: 39,406 corrections applied to production**
+(100 canary + 38,863 + 443 = 39,406 auto_apply + manual_fulltext, vs.
+39,407 `ok`-verdicted candidates from the report step — the 1-location gap
+is an artifact of the local-test verdicts mixed into the same
+`llm_verdicts.jsonl` file, not a missed correction).
+
+Post-run verification against production:
+- `log_edit_history` rows with `source='bulk_auto_apply'` applied
+  2026-12-12: **39,406** — matches exactly.
+- `log_edit.book_suscess=1` total: 63,389.
+- `log_edit.book_suscess=0` remaining (the backlog not yet resolved by this
+  run — includes everything the LLM flagged, plus every non-safe bucket
+  like `conflict`/`no_match`/`ambiguous_occurrence`, which this tool never
+  touches): 23,876.
+
+This closes out the originally-requested production LLM-review-gated bulk
+apply cycle. **Still deferred, not started**: deploying the PHP admin
+console bulk-apply tool (`log_edit_bulk_apply.php`/`admin_api.php`/
+`console.php`) to the live server. Any further production write
+(re-running LLM review on newly arrived reports, applying any remaining
+non-flagged locations, revisiting the 7 VARCHAR(150) over-length cases)
+needs its own fresh go-ahead.
+
+### 2026-12-12: build-order step 6 -- `log_edit_llm_verdict` table + console.php tab
+
+User asked to continue with the originally-deferred step: a read-only view
+of the LLM verdicts inside the PHP admin console, per the Surfacing results
+section above. Built exactly as designed, no scope changes:
+
+- **`tools/log_edit_llm_verdict_migration/migration.sql`**: new table
+  `log_edit_llm_verdict` (PK `book_id, book_pages, book_pages_sub,
+  book_lines`, `verdict` ENUM, `reason` VARCHAR(255), `reviewed_at`
+  DATETIME). Ran against both `local` and `production` -- confirmed via
+  `DESCRIBE`.
+- **`llm_review.py`**: added `upsert_verdicts_to_db()`, called from
+  `cmd_collect` right after `append_verdicts()` for each batch (using the
+  batch's own recorded `target`, chunked 500/batch, `INSERT ... ON
+  DUPLICATE KEY UPDATE`, `reason` truncated to 255 chars for this column
+  only -- the JSONL file keeps the full, untruncated reason). A DB-upsert
+  failure is caught and printed as a warning, not fatal -- it must never
+  block the JSONL-based `collected` bookkeeping that the resumability
+  design depends on.
+- **Backfill (one-off, not part of the script)**: the 8 local + 45,847
+  production verdicts already collected before this upsert code existed
+  were backfilled from `output/llm_batches.json` (which already recorded
+  `target` per batch) cross-referenced with `output/llm_verdicts.jsonl`.
+  Confirmed row counts after backfill, by verdict:
+  - local: 8 total (`ok` 1, `suspicious` 7) -- matches exactly.
+  - production: 45,847 total (`ok` 39,406, `suspicious` 4,977, `uncertain`
+    1,464) -- matches the `report` cross-tab exactly. (`ok` count,
+    39,406, is also exactly the number of corrections already applied to
+    production per the 2026-12-12 apply entry above -- expected, since
+    every `ok`-verdicted candidate from that review pass was applied.)
+- **`public_site/workspace/log_edit_llm_review.php`** (new):
+  `le_llm_review_summary()` -- joins `log_edit_llm_verdict` against a
+  derived table of `log_edit`'s cached `bucket` column
+  (`book_suscess = 0` only; a verdicted location with no matching bucket
+  row means it's already been resolved/applied since the review ran --
+  surfaced as `__resolved__`, not an error). Returns the bucket x verdict
+  cross-tab plus a capped sample of `suspicious`/`uncertain` rows. No
+  write/apply function in this file at all -- the closed-scope principle
+  stays enforced in exactly one place (`bulk_apply_safe.py
+  --verdicts-file`), this is purely a reporting view on top of it.
+- **`admin_api.php`**: `require_once 'log_edit_llm_review.php'` + new
+  action `llm_review_summary` (GET, same admin-session gate every other
+  action in this file already uses, no CSRF needed since it's read-only).
+- **`console.php`**: new tab "ผลตรวจสอบ AI" (`panel-llm-review`), registered
+  in `panelLoaders` so it loads automatically on first open (unlike the
+  bulk-apply tab's dry-run, this is a cheap read against an already-small
+  table, not a full backlog scan) -- renders the cross-tab table and the
+  flagged-sample table, no apply button.
+
+**Verified against the local Docker DB** (PHP 8.2.35 inside the
+`craft_tripitaka91_web` container, reaching the DB container directly by
+its Docker network name): `php -l` clean on all three touched/new PHP
+files, and `le_llm_review_summary()` called directly against the real
+local DB returned the correct cross-tab (`auto_apply: suspicious 7`,
+`__resolved__: ok 1` -- matching the known local test data exactly) and all
+7 flagged samples with intact Thai reason text.
+
+**Not yet done**: deploying any of this (`log_edit_llm_review.php` /
+`admin_api.php` / `console.php` changes, or the migration itself beyond
+the two DBs already migrated above) to the live web server -- same
+not-yet-deployed status as the rest of the PHP admin console per
+`LOG_EDIT_BULK_REVIEW.md`.
+
+### 2026-12-12: retried the 579 "could not parse LLM response as JSON" rows
+
+User asked what that reason string meant (answer: `cmd_collect`'s
+fail-closed fallback when the judge's reply wasn't the expected single-line
+JSON -- a formatting failure of the model's own output, not a judgment
+about the correction, always downgraded to `uncertain` so nothing gets
+auto-applied on a parse failure), then asked to tighten the prompt and
+retry just those 579 rows (all in `production`; `local`'s 8 rows had none of
+this reason).
+
+- **`JUDGE_SYSTEM_PROMPT`**: added an explicit "no code fences, no preamble,
+  no explanation before/after the JSON, no newlines inside it, answer with
+  `{"verdict":"uncertain",...}` instead of prose if unsure" block plus a
+  worked example, directly above the schema.
+- **`parse_verdict_text()`** (new): `cmd_collect`'s parse step now tries a
+  strict parse first, then strips a ```` ``` ```` / ```` ```json ```` fence
+  and retries, then falls back to extracting the first `{...}` substring --
+  covers a stray sentence wrapped around otherwise-valid JSON. Still raises
+  (caught as `uncertain` / `"could not parse LLM response as JSON"`, same
+  fail-closed behavior as before) if none of those parse.
+- **`submit --retry-reason TEXT`** (new flag): re-queues candidates that are
+  *already* verdicted with that exact `reason` string, on top of the normal
+  not-yet-reviewed set -- lets a prompt fix be retried narrowly without
+  resubmitting the whole backlog. Found and fixed a bug while building this:
+  `already_in_flight` was computed from every batch's `items`, including
+  already-`collected` ones, which silently zeroed out the retry set the
+  first time this flag was used (`already_in_flight` must only count batches
+  still awaiting `collect`). Fixed by filtering on `not b["collected"]`.
+- **Unrelated blocker hit and worked around**: `bulk_apply_safe.py`'s
+  `fetch_chunk_data()` selects `le.bucket` from `log_edit`, but production's
+  `log_edit` table currently has neither `bucket` nor `bucket_computed_at`
+  (confirmed via `information_schema.columns`; `local`'s Docker DB has both)
+  -- those columns belong to the not-yet-deployed-to-production dispute
+  feature (`LOG_EDIT_DISPUTE_FEATURE.md`), so nothing could have set
+  `bucket = 'returned_for_revision'` on production through any real
+  workflow yet anyway. Rather than `ALTER TABLE` production (out of scope,
+  and the user had already said to just report after the backfill, not do
+  more deploys), added `_log_edit_has_bucket_column()` -- detects the
+  column live per-connection and selects `NULL AS bucket` when it's absent,
+  so the `returned_for_revision` check just sees "no flag" on targets
+  missing the column instead of erroring. This also means a fresh
+  `classify_all()`/`submit` run against production today only sees 6,448
+  candidates (6,399 `auto_apply` + 49 `manual_fulltext`), not 45,855 --
+  expected, since the 39,406 `ok`-verdicted ones were already applied in
+  the production-apply pass above, leaving only the still-pending
+  `suspicious`/`uncertain` set (6,441 per the Excel export, +7 reclassified
+  since).
+- **Result**: submitted exactly the 579 retry candidates in one batch,
+  collected after it ended. Of the 579: **305 now `ok`, 171 `suspicious`,
+  103 `uncertain`** (only 78 of those 103 still carry the literal
+  `"could not parse LLM response as JSON"` reason -- down from all 579).
+  Production's `log_edit_llm_verdict` totals after this retry: `ok` 39,711
+  (+305), `suspicious` 5,148 (+171), `uncertain` 988 (was 1,464; net -476 =
+  -579 removed + 103 re-added as genuinely uncertain). Total row count
+  unchanged (45,847) -- this was a reclassification of existing rows, not
+  new candidates.
+- **Not done**: a further retry of the remaining 78 still-unparseable rows
+  (would need a different fix, since the prompt tightening already applied
+  evidently isn't enough for all of them).
+- **Follow-up, same day**: user asked to add the missing `bucket` /
+  `bucket_computed_at` columns to production for real, rather than just
+  working around their absence in Python. Ran the exact `ALTER TABLE`
+  from `tools/log_edit_review_migration/migration.sql` (part 1 only --
+  not the `log_edit_invalid_flag` table from that same migration, which
+  belongs to the still-undeployed member-review feature and wasn't asked
+  for) against production: `ADD COLUMN bucket VARCHAR(30) DEFAULT NULL`,
+  `ADD COLUMN bucket_computed_at TIMESTAMP NULL DEFAULT NULL`, `ADD INDEX
+  idx_log_edit_bucket (book_suscess, bucket)`. Confirmed via `SHOW CREATE
+  TABLE` -- production's `log_edit` now matches `local`'s exactly. Both
+  new columns are `NULL` for all 87,265 existing rows (nothing has
+  computed them yet -- `log_edit_classifier.php`'s `le_recompute_all()`,
+  which populates `bucket`, is still not deployed to the live web server),
+  which is a safe starting state: `_log_edit_has_bucket_column()` will now
+  just read real (all-NULL-for-now) values instead of synthesizing `NULL
+  AS bucket`, with identical effect either way until that PHP is deployed
+  and actually populates the column.
+
+### 2026-12-13: exported flagged rows again, then found a likely LLM false-positive class (PUA-ฐ)
+
+Two follow-ups from the Excel export (now `log_edit_llm_flagged_production_
+2026-12-13.xlsx`, regenerated after the retry above -- current totals
+`suspicious` 5,148 + `uncertain` 988 = 6,136, all matched live):
+
+1. User asked how many of those 6,136 involve a reported "correct word"
+   containing ฐ. Answer: **635** locations (`suspicious` 569 + `uncertain`
+   66; 665 individual report rows, since a few locations have duplicate
+   reports). Exported separately on request? No -- user instead asked to
+   mechanically (pre-LLM) re-check just those 635.
+2. Ran `classify_group()` (same logic as `le_classify_group()` in
+   `log_edit_classifier.php`) directly on those 635 locations' live data.
+   Result: **634 -> `auto_apply`, 1 -> `manual_fulltext`, zero in any risky
+   bucket** -- i.e. the mechanical/pre-LLM pipeline considers **100% of
+   these 635 "safe"**, directly contradicting the LLM's suspicious/
+   uncertain verdict on all of them. Root-caused the split:
+   - **605 of 634 `auto_apply` pairs**: the location's current text still
+     has the legacy private-use-area codepoint (`U+F700`, one of
+     `PUA_FOR_THO`) standing in for ฐ, and the report is simply "replace
+     this PUA codepoint with real ฐ" -- a pure encoding fix, not a Pali
+     spelling question at all. The LLM judge has no knowledge of this
+     known PUA bug, so when it sees the proposed ฐ-containing word in
+     isolation it frequently judges the *spelling* as nonstandard or
+     "not found in either dictionary" and flags `suspicious`/`uncertain` --
+     a **likely false-positive class** caused by missing context, not a
+     real defect in the correction.
+   - **29 of 634 `auto_apply` pairs**: the *reported-wrong* word already
+     had a literal ฐ (not a PUA artifact) -- these are genuine
+     ฏฐ/ฎฐ/ฐก-type Pali spelling disputes (e.g. `อฏัฐภัต -> อฏัฐกภัต`,
+     `วาเสฏฐ -> วาเสฏฐะ`, `มิจฉาทิฏฐิก -> มิจฉาทิฏฐิ`). The LLM's
+     `suspicious` call on these looks far more credible -- no PUA
+     involvement, just a real linguistic judgment call.
+   - **1 `manual_fulltext`**: this single location has two separate
+     reports -- one is the PUA-ฐ word fix, the other is an unrelated full-
+     line rewrite (`สาโกเก -> สาโลเก`, a ก/ล consonant question).
+     `classify_group()` prioritizes the full-text report, so the LLM's
+     `uncertain` verdict here is actually about the ก/ล question, not ฐ.
+   Not yet done: re-prompting the LLM with explicit PUA-ฐ context and
+   re-reviewing just the 605 (or exporting the two sub-groups to separate
+   Excel files) -- offered to the user, no decision yet.
+
+### 2026-12-13: applied the pure-PUA subset to production
+
+User asked to actually write the `auto_apply` ones to the DB. Confirmed
+scope via `AskUserQuestion` -- only the subset that is unambiguously a PUA
+encoding fix (every surviving `pairs` entry at the location has `U+F700`
+in the reported-wrong word and literal ฐ in the reported-correct word), not
+the 29 with a literal ฐ already in the wrong word (those stay flagged --
+the LLM's suspicion on them looks credible, a real spelling question, not
+an encoding artifact). Re-deriving this fresh from live data (never trust
+the earlier snapshot) gave **592** locations, not 605 -- that number was a
+looser per-pair count; requiring *all* surviving pairs at a location to be
+pure-PUA excludes 36 mixed locations and 6 where the surviving match
+turned out not to involve ฐ at all.
+
+- Hit a blocker reusing `apply_safe()` as-is: it unconditionally does
+  `INSERT IGNORE INTO log_edit_audio_review` after every `log_edit_history`
+  insert, but **that table existed on neither `local` nor `production`** --
+  not a local/production drift this time, just a never-deployed dependency.
+  Traced it to `tools/editorial_workflow_migration/migration.sql`, which
+  also creates `log_speak_history`/`log_speak_dispute` (unrelated
+  pronunciation-review tables) and two triggers -- out of scope for this
+  task; the user explicitly pointed out those don't belong to a text-
+  correction fix. Created **only** `log_edit_audio_review` (the one table
+  `apply_safe.py` actually needs) on both `local` and `production`, matching
+  that migration file's exact DDL, nothing else from it.
+- Applied the 592 keys directly via `apply_safe()`, bypassing the
+  `--verdicts-file` gate on purpose for this manually-audited subset
+  (`applied_by='pua_tho_override_2026-12-13'`, so the override is
+  identifiable in `log_edit_history` separately from the normal LLM-gated
+  `bulk_auto_apply` runs). Result: **592 applied, 0 skipped**. Verified: 592
+  `log_edit_history` rows + 592 `log_edit_audio_review` queue rows under
+  that `applied_by` tag; spot-checked several `book_detail_before`/
+  `book_detail_after` pairs -- the `U+F700` PUA codepoint is gone, replaced
+  with real ฐ, rest of the line untouched.
+- No change needed to `log_edit_llm_verdict` -- those 592 rows keep their
+  historical `suspicious`/`uncertain` verdict there as a record; since
+  `book_suscess=1` now, `le_llm_review_summary()`'s cross-tab (which joins
+  against unresolved `log_edit` rows) will surface them as `__resolved__`,
+  exactly as designed for a verdicted location that's since been resolved.
 
 ## Why this exists
 
@@ -277,6 +730,44 @@ giving both the CLI and the PHP console one shared source of truth — not
 required for the current one-time production cleanup, but a natural next
 step if LLM review becomes a recurring part of the pipeline.)
 
+## Policy: what to do about over-length corrections (VARCHAR(150))
+
+`tripitaka91_91book_line.book_detail` / `log_edit_history.book_detail_before`/
+`book_detail_after` are all `VARCHAR(150)` (`LOG_EDIT_BULK_REVIEW.md`).
+`apply_safe()` already refuses to write anything over that limit rather than
+truncate scripture text — these accumulate as a skip reason instead.
+**Widening the column is not, by itself, the fix** for the known cases: the
+real production run (2026-12-12, local) showed all 7 over-length locations
+got an LLM verdict of `suspicious` — e.g. a reporter's "correction" was
+actually an unrelated passage from a different Vinaya rule pasted in, or
+came with a stray HTML footnote tag attached. These are **wrong reports**,
+not legitimate-but-long corrections; widening the column would let genuinely
+bad content (duplicated passages, stray markup) get written into the
+scripture text, not fix anything.
+
+The length-skip message now includes the LLM verdict for exactly this
+reason (`"... needs manual handling (LLM verdict: suspicious)"` etc.), so a
+human triaging the skip list can tell the two real cases apart without
+cross-referencing `llm_verdicts.jsonl` by hand:
+
+- **Verdict `suspicious`/`uncertain`/`not LLM-reviewed`** (the only case
+  seen so far, 7/7): the report itself is bad. Route to the existing
+  member-review panel's invalid-report flagging
+  (`LOG_EDIT_MEMBER_REVIEW_FEATURE.md`'s `review_flag_invalid`), not a
+  schema change. No column width would make a pasted-in unrelated passage
+  the right thing to write.
+- **Verdict `ok`** (not seen yet, but the case a schema change would
+  actually be for): a genuinely long, semantically sound correction that
+  only fails on raw length. Handle as a one-off through the normal
+  single-location admin correction flow (`confirm_correct.php`) first —
+  it's one row, not a reason to touch a schema used across ~1.28M rows. If
+  this pattern recurs often enough to matter, *then* revisit widening the
+  column, which needs: (1) checking app/UI code for anything assuming a
+  150-char max, and (2) rebuilding/re-exporting the bundled offline SQLite
+  asset (`assets/db/tripitaka91.zip`) — a schema change to the production
+  MySQL column alone does not reach the separate bundled database file the
+  app actually reads offline.
+
 ## Rough cost/time estimate
 
 For the ~45,440-candidate production backlog, one request per location,
@@ -390,7 +881,8 @@ Build order:
 4. Add the `--verdicts-file` flag to `bulk_apply_safe.py` per the Output
    integration section above.
 5. Only then: run against the production backlog.
-6. `log_edit_llm_verdict` migration + the new `console.php` tab / `admin_api.php`
-   action, per the Surfacing results section above — after step 5, since it's
-   a read-only convenience view on top of data step 5 already produces, not
-   a blocker for the actual production cleanup.
+6. **Done (2026-12-12)**: `log_edit_llm_verdict` migration + the new
+   `console.php` tab / `admin_api.php` action, per the Surfacing results
+   section above and the 2026-12-12 progress log entry. Migrated + verified
+   on both `local` and `production` DBs; PHP changes verified locally, not
+   yet deployed to the live web server (see that entry).

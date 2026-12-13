@@ -22,7 +22,12 @@ require_once 'db_connect.php';
 require_once 'create_folder.php';
 require_once 'log_edit_classifier.php';
 require_once 'log_edit_bulk_apply.php';
+require_once 'log_edit_llm_review.php';
 require_once 'speech_bulk_apply.php';
+require_once 'log_speak_llm_review.php';
+require_once 'editorial_workflow.php';
+require_once 'speech_report_list.php';
+require_once 'web_list_page.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -46,9 +51,11 @@ if (!member_is_admin($conn)) {
 
 $me = member_current();
 $adminUsername = $me['username'];
+editorial_set_actor($conn, $adminUsername);
 $adminEmail = $me['email'] ?? $adminUsername;
 $action = isset($_REQUEST['action']) ? (string) $_REQUEST['action'] : '';
-$limit = 50;
+$limit = WEB_LIST_PAGE_SIZE;
+$listPage = max(1, (int) ($_GET['page'] ?? 1));
 
 function admin_log_activity(PDO $conn, string $actorEmail, string $activity): void
 {
@@ -66,9 +73,6 @@ try {
         case 'users_list': {
             $filter = isset($_GET['filter']) ? (string) $_GET['filter'] : 'ชื่อทั้งหมด';
             $searchText = isset($_GET['search']) ? (string) $_GET['search'] : '';
-            $page = isset($_GET['page']) && (int) $_GET['page'] > 0 ? (int) $_GET['page'] : 1;
-            $offset = ($page - 1) * $limit;
-
             $conditions = [];
             if ($filter === 'Admin') {
                 $conditions[] = 'level_access = 1';
@@ -78,24 +82,18 @@ try {
                 $conditions[] = 'active = 0';
             }
             if ($searchText !== '') {
-                $conditions[] = '(username LIKE :searchText OR firstName LIKE :searchText)';
+                $conditions[] = '(username LIKE :searchUsername OR firstName LIKE :searchName)';
             }
 
-            $sql = 'SELECT username, firstName, lastName, email, active, level_access, permission_voice, reg_date FROM users';
-            if (!empty($conditions)) {
-                $sql .= ' WHERE ' . implode(' AND ', $conditions);
-            }
-            $sql .= ' ORDER BY active, reg_date DESC LIMIT :limit OFFSET :offset';
-
-            $stmt = $conn->prepare($sql);
-            if ($searchText !== '') {
-                $stmt->bindValue(':searchText', '%' . $searchText . '%', PDO::PARAM_STR);
-            }
-            $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
-            $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
-            $stmt->execute();
-
-            echo json_encode(['success' => true, 'data' => $stmt->fetchAll(PDO::FETCH_ASSOC)], JSON_UNESCAPED_UNICODE);
+            $where = $conditions ? ' WHERE ' . implode(' AND ', $conditions) : '';
+            $sql = 'SELECT username, firstName, lastName, email, active, level_access, permission_voice, reg_date FROM users' . $where;
+            $params = $searchText === '' ? [] : ['searchUsername' => "%$searchText%", 'searchName' => "%$searchText%"];
+            $order = web_list_order($_GET, [
+                'username' => 'username', 'name' => ['firstName', 'lastName'], 'email' => 'email',
+                'status' => 'active', 'permissions' => ['level_access', 'permission_voice'],
+            ], 'active, reg_date DESC, username');
+            $result = web_list_page($conn, $sql, $order, $params, $listPage);
+            echo json_encode(['success' => true] + $result, JSON_UNESCAPED_UNICODE);
             break;
         }
 
@@ -190,27 +188,10 @@ try {
 
         case 'speech_admin_list': {
             $opt = isset($_GET['opt']) ? (string) $_GET['opt'] : '0';
-            $page = isset($_GET['page']) && (int) $_GET['page'] > 0 ? (int) $_GET['page'] : 1;
-            $offset = ($page - 1) * $limit;
-
-            $sql = "SELECT ls.*, CONVERT_TZ(ls.words_dataaddedit, '+00:00', 'Asia/Bangkok') AS words_dataaddedit_local
-                    FROM log_speak ls
-                    LEFT JOIN log_speak_confirm lsc ON ls.words = lsc.words AND lsc.tripitaka91_user = :admin";
-            if ($opt === '0' || $opt === '1') {
-                $sql .= ' WHERE ls.speak_suscess = 0 AND lsc.tripitaka91_user IS ' . ($opt === '0' ? 'NULL' : 'NOT NULL');
-            } else {
-                $sql .= ' WHERE lsc.tripitaka91_user IS ' . ($opt === '0' ? 'NULL' : 'NOT NULL');
-                $sql .= ' ORDER BY speak_suscess';
-            }
-            $sql .= ' LIMIT :limit OFFSET :offset';
-
-            $stmt = $conn->prepare($sql);
-            $stmt->bindValue(':admin', $adminUsername, PDO::PARAM_STR);
-            $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
-            $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
-            $stmt->execute();
-
-            echo json_encode(['success' => true, 'data' => $stmt->fetchAll(PDO::FETCH_ASSOC)], JSON_UNESCAPED_UNICODE);
+            $status = in_array($opt, ['0', '1'], true) ? 'pending' : 'all';
+            $sort = array_intersect_key($_GET, ['sort' => true, 'direction' => true]);
+            $result = speech_report_page($conn, $listPage, $limit, $sort, $status, $opt !== '0', $adminUsername, true);
+            echo json_encode(['success' => true] + $result, JSON_UNESCAPED_UNICODE);
             break;
         }
 
@@ -264,6 +245,85 @@ try {
                     throw $e;
                 }
             }
+            break;
+        }
+
+        case 'editorial_text_detail': {
+            $position = le_proposal_position($_GET);
+            $detail = $position ? le_proposal_detail($conn, $position) : null;
+            if (!$detail) {
+                echo json_encode(editorial_result(false, 'ไม่พบคำแก้ที่รอตรวจในตำแหน่งนี้'), JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            $readings = editorial_readings($conn);
+            foreach ($detail['proposals'] as $proposal) {
+                $detail['audio_impact'][] = editorial_audio_impact($detail['current_text'], $proposal,
+                    $readings, array_column($detail['reports'], 'tripitaka91_wordcorrect'));
+            }
+            echo json_encode(['success' => true, 'data' => $detail], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            break;
+        }
+
+        case 'editorial_text_apply':
+        case 'editorial_audio_review_done':
+        case 'editorial_speech_resolve': {
+            $csrf = $_POST['csrf_token'] ?? null;
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !is_string($csrf) || !member_csrf_check($csrf)) {
+                http_response_code(403);
+                echo json_encode(editorial_result(false, 'เซสชันหมดอายุ กรุณาโหลดหน้าใหม่'), JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            if ($action === 'editorial_text_apply') {
+                $result = editorial_apply_text($conn, $_POST, $adminUsername);
+            } elseif ($action === 'editorial_speech_resolve') {
+                $result = editorial_resolve_speech($conn, (int) ($_POST['id'] ?? 0), (string) ($_POST['decision'] ?? ''), $adminUsername);
+            } else {
+                $note = trim((string) ($_POST['note'] ?? ''));
+                if ($note === '' || mb_strlen($note, 'UTF-8') > 2000) {
+                    echo json_encode(editorial_result(false, 'ระบุผลตรวจเสียงไม่เกิน 2,000 อักขระ'), JSON_UNESCAPED_UNICODE);
+                    break;
+                }
+                $passed = ($_POST['result'] ?? '') === 'passed' ? 1 : 0;
+                $stmt = $conn->prepare('UPDATE log_edit_audio_review q JOIN log_edit_history h ON h.id=q.history_id
+                    SET q.reviewed_at=IF(?=1, NOW(), NULL), q.reviewed_by=?, q.review_note=?
+                    WHERE q.history_id=? AND q.reviewed_at IS NULL AND h.reverted_at IS NULL');
+                $stmt->execute([$passed, $adminUsername, $note, (int) ($_POST['id'] ?? 0)]);
+                $result = editorial_result($stmt->rowCount() === 1, $stmt->rowCount() === 1 ? 'บันทึกผลตรวจเสียงแล้ว' : 'รายการนี้ผ่านการตรวจหรือถูกย้อนแล้ว');
+            }
+            echo json_encode($result, JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
+        case 'editorial_audio_review_list': {
+            $sql = 'SELECT h.id, h.tripitaka91_book AS book, h.tripitaka91_page AS page,
+                h.tripitaka91_page_sub AS page_sub, h.tripitaka91_line AS line,
+                h.book_detail_before AS before_text, h.book_detail_after AS after_text, q.review_note, h.applied_at,
+                (SELECT GROUP_CONCAT(DISTINCT l.tripitaka91_wordcorrect) FROM log_edit l
+                 WHERE l.tripitaka91_book=h.tripitaka91_book AND l.tripitaka91_page=h.tripitaka91_page
+                 AND l.tripitaka91_page_sub=h.tripitaka91_page_sub AND l.tripitaka91_line=h.tripitaka91_line) AS reported
+                FROM log_edit_audio_review q JOIN log_edit_history h ON h.id=q.history_id
+                WHERE q.reviewed_at IS NULL AND h.reverted_at IS NULL';
+            $order = web_list_order($_GET, [
+                'position' => web_line_order('h.tripitaka91_'),
+                'date' => 'h.applied_at', 'status' => '(q.review_note IS NOT NULL)',
+            ], '(q.review_note IS NOT NULL), h.applied_at DESC, h.id DESC');
+            $result = web_list_page($conn, $sql, $order, [], $listPage);
+            $readings = $result['data'] ? editorial_readings($conn) : [];
+            foreach ($result['data'] as $i => $row) {
+                $result['data'][$i]['impact'] = editorial_audio_impact($row['before_text'], $row['after_text'], $readings, [$row['reported']]);
+            }
+            echo json_encode(['success' => true] + $result, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            break;
+        }
+
+        case 'editorial_speech_disputes': {
+            $sql = 'SELECT d.*, h.reading_before, h.applied_before FROM log_speak_dispute d
+                LEFT JOIN log_speak_history h ON h.id=d.history_id WHERE d.resolved_at IS NULL';
+            $order = web_list_order($_GET, [
+                'word' => 'd.words', 'reading' => 'd.reading', 'reporter' => 'd.username', 'date' => 'd.created_at',
+            ], 'd.id');
+            $result = web_list_page($conn, $sql, $order, [], $listPage);
+            echo json_encode(['success' => true] + $result, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
             break;
         }
 
@@ -413,33 +473,28 @@ try {
 
         case 'dispute_list': {
             $opt = isset($_GET['opt']) ? (string) $_GET['opt'] : '0';
-            $page = isset($_GET['page']) && (int) $_GET['page'] > 0 ? (int) $_GET['page'] : 1;
-            $offset = ($page - 1) * $limit;
 
             $conn->exec('SET SESSION group_concat_max_len = 20000');
 
             $sql = "SELECT d.tripitaka91_book, d.tripitaka91_page, d.tripitaka91_page_sub, d.tripitaka91_line,
-                        GROUP_CONCAT(DISTINCT d.tripitaka91_user) AS users,
-                        GROUP_CONCAT(d.tripitaka91_comment SEPARATOR ' || ') AS comments,
+                        GROUP_CONCAT(DISTINCT d.tripitaka91_user ORDER BY d.tripitaka91_user) AS users,
+                        GROUP_CONCAT(d.tripitaka91_comment ORDER BY d.tripitaka91_dateadd, d.tripitaka91_user SEPARATOR ' || ') AS comments,
                         COUNT(*) AS dispute_count,
                         MAX(d.tripitaka91_dateadd) AS dateadd,
-                        bl.book_detail AS current_book_detail
+                        MAX(bl.book_detail) AS current_book_detail
                     FROM log_edit_dispute d
                     LEFT JOIN tripitaka91_91book_line bl ON bl.book_id = d.tripitaka91_book
                         AND bl.book_pages = d.tripitaka91_page
                         AND bl.book_pages_sub = d.tripitaka91_page_sub
                         AND bl.book_lines = d.tripitaka91_line";
             $sql .= $opt === '0' ? ' WHERE d.status = 0' : ' WHERE d.status IN (1, 2)';
-            $sql .= ' GROUP BY d.tripitaka91_book, d.tripitaka91_page, d.tripitaka91_page_sub, d.tripitaka91_line
-                      ORDER BY MAX(d.tripitaka91_dateadd) DESC
-                      LIMIT :limit OFFSET :offset';
-
-            $stmt = $conn->prepare($sql);
-            $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
-            $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
-            $stmt->execute();
-
-            echo json_encode(['success' => true, 'data' => $stmt->fetchAll(PDO::FETCH_ASSOC)], JSON_UNESCAPED_UNICODE);
+            $sql .= ' GROUP BY d.tripitaka91_book, d.tripitaka91_page, d.tripitaka91_page_sub, d.tripitaka91_line';
+            $location = web_line_order('d.tripitaka91_');
+            $order = web_list_order($_GET, [
+                'position' => $location, 'reporter' => 'users', 'note' => 'comments',
+                'text' => 'current_book_detail', 'date' => 'dateadd',
+            ], 'dateadd DESC, ' . implode(', ', $location));
+            echo json_encode(['success' => true] + web_list_page($conn, $sql, $order, [], $listPage), JSON_UNESCAPED_UNICODE);
             break;
         }
 
@@ -488,9 +543,9 @@ try {
 
             // action === 'revert'
             $stmtHistory = $conn->prepare(
-                'SELECT id, book_detail_before, book_detail_old_before FROM log_edit_history
+                'SELECT id, book_detail_before, book_detail_old_before, book_detail_after FROM log_edit_history
                  WHERE tripitaka91_book = :b AND tripitaka91_page = :p AND tripitaka91_page_sub = :ps AND tripitaka91_line = :l
-                 AND reverted_at IS NULL ORDER BY applied_at DESC LIMIT 1'
+                 AND reverted_at IS NULL ORDER BY applied_at DESC, id DESC LIMIT 1 FOR UPDATE'
             );
             $stmtHistory->bindValue(':b', $bookid, PDO::PARAM_INT);
             $stmtHistory->bindValue(':p', $bookpage, PDO::PARAM_INT);
@@ -509,15 +564,23 @@ try {
 
             $stmt = $conn->prepare(
                 'UPDATE tripitaka91_91book_line SET book_detail = :detail, book_detail_old = :detailOld
-                 WHERE book_id = :b AND book_pages = :p AND book_pages_sub = :ps AND book_lines = :l'
+                 WHERE book_id = :b AND book_pages = :p AND book_pages_sub = :ps AND book_lines = :l
+                 AND BINARY book_detail = BINARY :expected'
             );
             $stmt->bindValue(':detail', $historyRow['book_detail_before'], PDO::PARAM_STR);
             $stmt->bindValue(':detailOld', $historyRow['book_detail_old_before'], PDO::PARAM_STR);
+            $stmt->bindValue(':expected', $historyRow['book_detail_after'], PDO::PARAM_STR);
             $stmt->bindValue(':b', $bookid, PDO::PARAM_INT);
             $stmt->bindValue(':p', $bookpage, PDO::PARAM_INT);
             $stmt->bindValue(':ps', $pagesub, PDO::PARAM_STR);
             $stmt->bindValue(':l', $bookline, PDO::PARAM_INT);
             $stmt->execute();
+
+            if ($stmt->rowCount() !== 1) {
+                $conn->rollBack();
+                echo json_encode(editorial_result(false, 'ตัวบทปัจจุบันไม่ตรงกับประวัติที่เลือก กรุณาโหลดใหม่'), JSON_UNESCAPED_UNICODE);
+                break;
+            }
 
             $stmt = $conn->prepare('UPDATE log_edit_history SET reverted_at = NOW(), reverted_by = :username WHERE id = :id');
             $stmt->bindValue(':username', $adminUsername, PDO::PARAM_STR);
@@ -585,7 +648,8 @@ try {
         // ===================== bulk-apply กลุ่มปลอดภัย (auto_apply/manual_fulltext) =====================
 
         case 'bulk_apply_preview': {
-            $result = le_bulk_apply_preview($conn);
+            $descending = ($_GET['sort'] ?? '') === 'position' && ($_GET['direction'] ?? '') === 'desc';
+            $result = le_bulk_apply_preview($conn, $listPage, $descending);
             echo json_encode(['success' => true, 'data' => $result], JSON_UNESCAPED_UNICODE);
             break;
         }
@@ -610,36 +674,96 @@ try {
             break;
         }
 
+        // ===================== ผลตรวจสอบ AI (log_edit_llm_verdict, อ่านอย่างเดียว) =====================
+
+        case 'llm_review_summary': {
+            $result = le_llm_review_summary($conn, $limit, $listPage, $_GET);
+            echo json_encode(['success' => true, 'data' => $result], JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
+        // ============== ผลตรวจสอบ AI คำอ่านออกเสียง (log_speak_llm_verdict) ==============
+        // ต่างจาก llm_review_summary ด้านบน: หน้านี้ "เขียน" ได้ (apply ok +
+        // เคลียร์คิว needs_fix/uncertain) เพราะ LLM เป็นคน "แต่ง" คำอ่านใหม่
+        // เองด้วย ไม่ใช่แค่ตัดสินของที่คนแจ้งไว้แล้ว -- ดู LOG_SPEAK_LLM_REVIEW.md
+
+        case 'speak_llm_review_summary': {
+            $result = sl_llm_review_summary($conn, $limit, $listPage, $_GET);
+            echo json_encode(['success' => true, 'data' => $result], JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
+        case 'speak_llm_apply_ok': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['success' => false, 'message' => 'Method not allowed'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            if (!member_csrf_check($_POST['csrf_token'] ?? null)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'เซสชันหมดอายุ กรุณาโหลดหน้าใหม่'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $result = sl_apply_ok_verdicts($conn, $adminUsername, 300);
+            admin_log_activity(
+                $conn,
+                $adminEmail,
+                "speak LLM apply-ok batch: {$result['applied']} applied, {$result['skipped']} skipped, {$result['failed']} failed by {$adminUsername}"
+            );
+            echo json_encode(['success' => true, 'data' => $result], JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
+        case 'speak_llm_resolve': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['success' => false, 'message' => 'Method not allowed'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            if (!member_csrf_check($_POST['csrf_token'] ?? null)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'เซสชันหมดอายุ กรุณาโหลดหน้าใหม่'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $words = (string) ($_POST['words'] ?? '');
+            $resolveAction = (string) ($_POST['resolve_action'] ?? '');
+            $customWordsSpeak = isset($_POST['words_speak']) ? (string) $_POST['words_speak'] : null;
+
+            $outcome = sl_resolve_verdict($conn, $words, $resolveAction, $customWordsSpeak, $adminUsername);
+            if ($outcome['ok']) {
+                admin_log_activity($conn, $adminEmail, "speak LLM resolve \"$words\" ($resolveAction) by $adminUsername");
+            }
+            echo json_encode(['success' => $outcome['ok'], 'message' => $outcome['message']], JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
         case 'review_flags_list': {
             $opt = isset($_GET['opt']) ? (string) $_GET['opt'] : '0';
-            $page = isset($_GET['page']) && (int) $_GET['page'] > 0 ? (int) $_GET['page'] : 1;
-            $offset = ($page - 1) * $limit;
 
             $conn->exec('SET SESSION group_concat_max_len = 20000');
 
             $sql = "SELECT f.tripitaka91_book, f.tripitaka91_page, f.tripitaka91_page_sub, f.tripitaka91_line,
-                        GROUP_CONCAT(DISTINCT f.tripitaka91_user) AS users,
-                        GROUP_CONCAT(f.reason SEPARATOR ' || ') AS reasons,
+                        GROUP_CONCAT(DISTINCT f.tripitaka91_user ORDER BY f.tripitaka91_user) AS users,
+                        GROUP_CONCAT(f.reason ORDER BY f.tripitaka91_dateadd, f.tripitaka91_user SEPARATOR ' || ') AS reasons,
                         MAX(f.bucket_at_flag_time) AS bucket_at_flag_time,
                         COUNT(*) AS flag_count,
                         MAX(f.tripitaka91_dateadd) AS dateadd,
-                        bl.book_detail AS current_book_detail
+                        MAX(bl.book_detail) AS current_book_detail
                     FROM log_edit_invalid_flag f
                     LEFT JOIN tripitaka91_91book_line bl ON bl.book_id = f.tripitaka91_book
                         AND bl.book_pages = f.tripitaka91_page
                         AND bl.book_pages_sub = f.tripitaka91_page_sub
                         AND bl.book_lines = f.tripitaka91_line";
             $sql .= $opt === '0' ? ' WHERE f.status = 0' : ' WHERE f.status IN (1, 2)';
-            $sql .= ' GROUP BY f.tripitaka91_book, f.tripitaka91_page, f.tripitaka91_page_sub, f.tripitaka91_line
-                      ORDER BY MAX(f.tripitaka91_dateadd) DESC
-                      LIMIT :limit OFFSET :offset';
-
-            $stmt = $conn->prepare($sql);
-            $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
-            $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
-            $stmt->execute();
-
-            echo json_encode(['success' => true, 'data' => $stmt->fetchAll(PDO::FETCH_ASSOC)], JSON_UNESCAPED_UNICODE);
+            $sql .= ' GROUP BY f.tripitaka91_book, f.tripitaka91_page, f.tripitaka91_page_sub, f.tripitaka91_line';
+            $location = web_line_order('f.tripitaka91_');
+            $order = web_list_order($_GET, [
+                'position' => $location, 'reporter' => 'users', 'note' => 'reasons',
+                'text' => 'current_book_detail', 'date' => 'dateadd',
+            ], 'dateadd DESC, ' . implode(', ', $location));
+            echo json_encode(['success' => true] + web_list_page($conn, $sql, $order, [], $listPage), JSON_UNESCAPED_UNICODE);
             break;
         }
 
@@ -748,15 +872,12 @@ try {
         // ===================== Log กิจกรรมแอดมิน =====================
 
         case 'activity_log_list': {
-            $page = isset($_GET['page']) && (int) $_GET['page'] > 0 ? (int) $_GET['page'] : 1;
-            $offset = ($page - 1) * $limit;
-
-            $stmt = $conn->prepare('SELECT * FROM user_activity_log ORDER BY timestamp DESC LIMIT :limit OFFSET :offset');
-            $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
-            $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
-            $stmt->execute();
-
-            echo json_encode(['success' => true, 'data' => $stmt->fetchAll(PDO::FETCH_ASSOC)], JSON_UNESCAPED_UNICODE);
+            $sql = 'SELECT timestamp, user_email, activity FROM user_activity_log';
+            $order = web_list_order($_GET, [
+                'date' => 'timestamp', 'actor' => 'user_email', 'activity' => 'activity',
+            ], 'timestamp DESC, user_email, activity');
+            $result = web_list_page($conn, $sql, $order, [], $listPage);
+            echo json_encode(['success' => true] + $result, JSON_UNESCAPED_UNICODE);
             break;
         }
 

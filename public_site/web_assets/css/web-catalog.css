@@ -55,7 +55,6 @@
     font-size: 16px;
 }
 .catalog-filter .form-control { border-color: #a5b1c4; color: var(--ink); }
-.catalog-filter .form-control::placeholder { color: var(--muted); }
 .catalog-search-btn { background: var(--gold); color: var(--ink); font-weight: 700; }
 .catalog-search-btn:hover, .catalog-search-btn:focus { background: #ffd36d; color: var(--ink); }
 .catalog-secondary-btn { border-color: var(--line); background: var(--soft-blue); color: var(--link); font-weight: 600; }

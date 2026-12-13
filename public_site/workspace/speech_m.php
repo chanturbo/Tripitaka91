@@ -54,14 +54,6 @@ if($title == '4'){
     $folderCreator->deleteMp3Files($audio_folder_path);
 }
 
-if (file_exists($audio_filename)) {
-    echo json_encode([
-        'success' => true,
-        'message' => $audio_filename
-    ], JSON_UNESCAPED_UNICODE);
-    exit;
-}
-
 function thaiToArabic($thaiNumber) {
     // อาร์เรย์เก็บคู่ของตัวเลขไทยและอารบิค
     $thaiDigits = ['๑', '๒', '๓', '๔', '๕', '๖', '๗', '๘', '๙', '๐'];
@@ -160,6 +152,13 @@ function applyConfirmedPronunciations($text) {
   // ไม่จำกัดเฉพาะ title ใดค่าหนึ่ง เพราะใช้ได้ทั้งบรรทัดพระไตรปิฎก, หัวข้อธรรม/
   // สารบัญ, พจนานุกรม, ผลค้นหา
   $text_to_convert = applyConfirmedPronunciations($text_to_convert);
+  if ($title !== '4') {
+      $audio_filename = $audio_folder_path . '/m-' . hash('sha256', $file_name . "\0" . $text_to_convert) . '.mp3';
+      if (file_exists($audio_filename)) {
+          echo json_encode(['success' => true, 'message' => $audio_filename], JSON_UNESCAPED_UNICODE);
+          exit;
+      }
+  }
 
   $speech_data = getSoundFromAzure($text_to_convert, $speech_api_key, $region);
 
