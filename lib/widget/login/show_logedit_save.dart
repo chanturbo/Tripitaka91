@@ -7,6 +7,8 @@ import 'package:tripitaka91/utils/launch_url/launch_url.dart';
 import 'package:tripitaka91/utils/models/users.dart';
 import 'package:tripitaka91/utils/providers/user_provider.dart';
 import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
+import 'member_api.dart';
+import 'member_paged_list.dart' show showMemberResult;
 import 'report_ui.dart';
 import 'package:tripitaka91/widget/login/correction_proposal_queue.dart';
 import 'package:tripitaka91/widget/login/loading_dialog.dart';
@@ -51,6 +53,7 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     'query': (label: 'คำหรือข้อความ', maxLength: 150),
   };
   bool _isListView = false;
+  bool _isAdmin = false;
   late String opt = widget.initialFilter;
   final ScrollController _scrollControllerTitle = ScrollController();
 
@@ -73,6 +76,11 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     }
     if (_activeProposal == null && opt != '4') _fetchDataCorrect();
     _scrollControllerTitle.addListener(_scrollListener);
+    getUsersList().then((users) {
+      if (mounted && users?.levelAccess == '1') {
+        setState(() => _isAdmin = true);
+      }
+    });
   }
 
   @override
@@ -641,8 +649,47 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     }
   }
 
+  /// ผู้ดูแลส่งคำแก้ที่รอยืนยันกลับไปให้เสนอใหม่ และเริ่มนับการยืนยันใหม่
+  /// (ตรรกะเดียวกับปุ่ม "ส่งกลับแก้ไข" ใน member.php)
+  Future<void> _returnForRevision(
+    BuildContext context,
+    String bookid,
+    String bookpage,
+    String bookline,
+    String pagesub,
+  ) async {
+    final confirm = await confirmMemberReport(
+      context,
+      'ส่งกลับแก้ไขหรือไม่',
+      Text(
+        'เล่ม $bookid  ·  หน้า $bookpage$pagesub  ·  บรรทัด $bookline\n\n'
+        'รายการจะกลับไปที่ "คำแจ้งรอเสนอคำแก้" และเริ่มนับการยืนยันใหม่',
+      ),
+    );
+    if (!confirm || !context.mounted) return;
+    try {
+      final result = await MemberApi.call('pending_confirm_return', {
+        'book': bookid,
+        'page': bookpage,
+        'page_sub': pagesub,
+        'line': bookline,
+      });
+      if (!context.mounted) return;
+      final ok = result['success'] == true;
+      showMemberResult(
+        context,
+        ok,
+        '${result['message'] ?? (ok ? 'ส่งกลับแก้ไขแล้ว' : 'ส่งกลับไม่สำเร็จ')}',
+      );
+      if (ok) _handleAddData();
+    } on MemberApiException catch (e) {
+      if (context.mounted) showMemberResult(context, false, e.message);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isAdmin = _isAdmin;
     final proposal = _activeProposal;
     if (proposal != null) {
       return CorrectionProposalEditor(
@@ -756,6 +803,16 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
                   Icons.schedule,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
+            if (isAdmin &&
+                (opt == '0' || opt == '1') &&
+                r['detail_new'] != null &&
+                '${r['booksuscess']}' != '1')
+              ReportAction(
+                'ส่งกลับแก้ไข',
+                Icons.undo_rounded,
+                onPressed: () =>
+                    _returnForRevision(context, book, page, line, sub),
+              ),
             ReportAction(
               'ผู้ยืนยัน ${r['bookconfirm']} ท่าน',
               Icons.people_outline,

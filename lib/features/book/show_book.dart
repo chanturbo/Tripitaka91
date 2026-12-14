@@ -1,3 +1,4 @@
+import 'package:tripitaka91/utils/constants/api_constants.dart';
 import 'package:flutter/material.dart';
 import 'package:tripitaka91/features/book/book_volume_picker.dart';
 import 'package:tripitaka91/features/book/book_wheel.dart';
@@ -561,9 +562,9 @@ class _ShowBookSlideState extends State<ShowBookSlide> {
                               child: Link(
                                 uri: index == 2
                                     ? Uri.parse(
-                                        'https://www.tripitaka91.com/pdf/showpdf.php?filename=ebook-${index + 1}-1.pdf')
+                                        '$tURLpdf?filename=ebook-${index + 1}-1.pdf')
                                     : Uri.parse(
-                                        'https://www.tripitaka91.com/pdf/showpdf.php?filename=ebook-${index + 1}.pdf'),
+                                        '$tURLpdf?filename=ebook-${index + 1}.pdf'),
                                 target: LinkTarget.blank,
                                 builder:
                                     (BuildContext ctx, FollowLink? openLink) {

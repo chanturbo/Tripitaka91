@@ -201,7 +201,7 @@ class _EditProfileDialogState extends State<EditProfileDialog> {
             child: Text(
               label,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 12,
                 color: textColor.withValues(alpha: 0.6),
               ),
             ),
@@ -326,7 +326,7 @@ class _EditProfileDialogState extends State<EditProfileDialog> {
                       _error!,
                       style: const TextStyle(
                         color: TColors.error,
-                        fontSize: 13,
+                        fontSize: 12,
                       ),
                     ),
                   ],

@@ -1,3 +1,4 @@
+import 'package:tripitaka91/utils/constants/api_constants.dart';
 import 'package:flutter/material.dart';
 import 'package:tripitaka91/utils/constants/colors.dart';
 import 'package:tripitaka91/widget/auto_text/auto_text.dart';
@@ -102,7 +103,7 @@ class ListMenuMobile extends StatelessWidget {
             style: TextStyle(fontSize: 12),
           ),
           onTap: () async {
-            final uri = Uri.parse('https://youtube.tripitaka91.com');
+            final uri = Uri.parse(tURLyoutube);
             if (await canLaunchUrl(uri)) {
               await launchUrl(uri, mode: LaunchMode.externalApplication);
             }

@@ -59,7 +59,6 @@ flutter:
      - assets/db/
      - assets/web/
      - assets/fonts/CupertinoIcons.ttf
-     - assets/fonts/MaterialIcons-Regular.otf
   fonts:
   - family: Roboto
     fonts:
@@ -110,10 +109,6 @@ flutter:
   - family: NotoSans
     fonts:
       - asset: assets/fonts/NotoSansThai-Regular.ttf  
-  
-  - family: MaterialIcons
-    fonts:
-      - asset: assets/fonts/MaterialIcons-Regular.otf     
   
   - family: CupertinoIcons
     fonts:

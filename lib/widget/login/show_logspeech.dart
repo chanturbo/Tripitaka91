@@ -5,6 +5,7 @@ import 'package:tripitaka91/utils/constants/api_constants.dart';
 import 'package:tripitaka91/utils/models/users.dart';
 import 'package:tripitaka91/utils/play_audio/audio_manager.dart';
 import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
+import 'report_fetch.dart';
 import 'report_ui.dart';
 import 'package:tripitaka91/widget/login/loading_dialog.dart';
 
@@ -87,29 +88,23 @@ class _LogSpeechScreenState extends State<LogSpeechScreen> {
     try {
       final users = await getUsersList();
       if (!mounted || generation != _generation) return;
-      final response = await http.post(
-        Uri.parse(tURLshowlogSpeechWithUser),
+      final batch = await fetchReportBatch(
+        url: tURLshowlogSpeechWithUser,
         body: {
           'token': tSecretAPIKey,
           'username': users?.username ?? 'guest',
-          'page': pageTitle.toString(),
-          'status': _status,
           'searchText': _searchText,
         },
+        page: pageTitle,
+        status: _status,
+        appliedKey: 'speak_suscess',
       );
       if (!mounted || generation != _generation) return;
-      final result = jsonDecode(utf8.decode(response.bodyBytes));
-      if (response.statusCode != 200 ||
-          result['success'] != true ||
-          result['message'] is! List) {
-        throw const FormatException();
-      }
-      final rows = result['message'] as List;
       setState(() {
-        dataTitle.addAll(rows);
-        pageTitle++;
+        dataTitle.addAll(batch.rows);
+        pageTitle = batch.nextPage;
         loadingTitle = false;
-        _hasMore = rows.length == 50;
+        _hasMore = batch.hasMore;
       });
     } catch (_) {
       if (!mounted || generation != _generation) return;

@@ -1,3 +1,4 @@
+import 'package:tripitaka91/utils/constants/api_constants.dart';
 import 'package:flutter/material.dart';
 import 'package:tripitaka91/utils/constants/colors.dart';
 import 'package:tripitaka91/utils/theme/theme_helpers.dart';
@@ -77,7 +78,7 @@ class ListMenu extends StatelessWidget {
           isDesktop: isDesktop,
           accentColor: _kYoutubeAccent,
           onTap: () async {
-            final uri = Uri.parse('https://youtube.tripitaka91.com');
+            final uri = Uri.parse(tURLyoutube);
             if (await canLaunchUrl(uri)) {
               await launchUrl(uri, mode: LaunchMode.externalApplication);
             }

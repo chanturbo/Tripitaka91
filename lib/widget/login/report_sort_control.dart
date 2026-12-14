@@ -45,7 +45,7 @@ class ReportSortControl extends StatelessWidget {
                     sort == null ? 'เรียงตาม' : 'เรียงตาม ${columns[sort]}',
                     style: TextStyle(
                       fontFamily: 'Sarabun',
-                      fontSize: 14,
+                      fontSize: 13,
                       color: Theme.of(context).colorScheme.primary,
                       fontWeight: FontWeight.w600,
                     ),

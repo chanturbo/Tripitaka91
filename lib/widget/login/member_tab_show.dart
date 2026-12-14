@@ -77,7 +77,7 @@ class MyTabMemberPage extends StatelessWidget {
               fontFamily: 'Sarabun',
               color: Colors.white,
               fontWeight: FontWeight.w700,
-              fontSize: 19,
+              fontSize: 17,
             ),
           ),
           bottom: TabBar(
@@ -95,7 +95,7 @@ class MyTabMemberPage extends StatelessWidget {
             labelStyle: const TextStyle(
               fontFamily: 'Sarabun',
               fontWeight: FontWeight.w600,
-              fontSize: 14,
+              fontSize: 13,
             ),
             labelPadding: const EdgeInsets.symmetric(horizontal: 16),
             tabs: [

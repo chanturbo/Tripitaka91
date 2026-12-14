@@ -32,13 +32,22 @@ ThemeData reportTheme(BuildContext context) {
     colorScheme: colors,
     fontFamily: 'Sarabun',
     useMaterial3: true,
+    textTheme: const TextTheme(
+      headlineSmall: TextStyle(fontSize: 20),
+      titleLarge: TextStyle(fontSize: 18),
+      titleMedium: TextStyle(fontSize: 14),
+      titleSmall: TextStyle(fontSize: 13),
+      bodyLarge: TextStyle(fontSize: 14),
+      bodyMedium: TextStyle(fontSize: 13),
+      labelLarge: TextStyle(fontSize: 13),
+    ),
     scaffoldBackgroundColor: colors.surfaceContainerLow,
     dialogTheme: DialogThemeData(
       backgroundColor: colors.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       titleTextStyle: TextStyle(
         fontFamily: 'Sarabun',
-        fontSize: 19,
+        fontSize: 17,
         fontWeight: FontWeight.w700,
         color: colors.onSurface,
       ),
@@ -122,7 +131,7 @@ class ReportComparison extends StatelessWidget {
                       label,
                       style: TextStyle(
                         color: color,
-                        fontSize: 13,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -133,7 +142,7 @@ class ReportComparison extends StatelessWidget {
               Text(
                 value,
                 style: TextStyle(
-                  fontSize: 18,
+                  fontSize: 16,
                   fontWeight: FontWeight.w700,
                   color: color,
                   height: 1.45,
@@ -221,7 +230,7 @@ class ReportPassage extends StatelessWidget {
           Text(
             label,
             style: TextStyle(
-              fontSize: 13,
+              fontSize: 12,
               color: c.onSurfaceVariant,
               fontWeight: FontWeight.w600,
             ),
@@ -229,7 +238,7 @@ class ReportPassage extends StatelessWidget {
           const SizedBox(height: 3),
           Text.rich(
             TextSpan(children: spans),
-            style: const TextStyle(fontSize: 16, height: 1.55),
+            style: const TextStyle(fontSize: 14, height: 1.55),
           ),
         ],
       ),
@@ -393,7 +402,7 @@ class ReportAction extends StatelessWidget {
                 child: Text(
                   label,
                   style: TextStyle(
-                    fontSize: active ? 14 : 13,
+                    fontSize: active ? 13 : 12,
                     fontWeight: FontWeight.w600,
                     color: primary ? c.onPrimary : ink,
                   ),
@@ -438,7 +447,7 @@ class ReportFilter extends StatelessWidget {
                   child: Text(
                     e.value,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 14),
+                    style: const TextStyle(fontSize: 13),
                   ),
                 ),
             ],
@@ -458,7 +467,7 @@ class ReportFilter extends StatelessWidget {
                 showCheckmark: false,
                 labelStyle: TextStyle(
                   color: selected == entry.key ? c.onPrimary : c.onSurface,
-                  fontSize: 14,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
                 selectedColor: c.primary,

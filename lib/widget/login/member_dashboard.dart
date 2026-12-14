@@ -48,7 +48,7 @@ class MemberWelcome extends StatelessWidget {
                       ? '–'
                       : display.characters.first.toUpperCase(),
                   style: TextStyle(
-                    fontSize: wide ? 30 : 23,
+                    fontSize: wide ? 26 : 21,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -74,7 +74,7 @@ class MemberWelcome extends StatelessWidget {
                             style: const TextStyle(
                               color: Color(0xffffdfaa),
                               fontWeight: FontWeight.w600,
-                              fontSize: 13,
+                              fontSize: 12,
                             ),
                           ),
                         ),
@@ -85,7 +85,7 @@ class MemberWelcome extends StatelessWidget {
                       'สวัสดี $display',
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: wide ? 24 : 20,
+                        fontSize: wide ? 21 : 18,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -94,7 +94,7 @@ class MemberWelcome extends StatelessWidget {
                         user.email,
                         style: const TextStyle(
                           color: Color(0xffe2eaff),
-                          fontSize: 14,
+                          fontSize: 13,
                         ),
                       ),
                   ],
@@ -180,7 +180,7 @@ class DashboardPanel extends StatelessWidget {
                   child: Text(
                     title,
                     style: const TextStyle(
-                      fontSize: 17,
+                      fontSize: 15,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -197,22 +197,36 @@ class DashboardPanel extends StatelessWidget {
   }
 }
 
+/// Report counts. A `null` count is one the server did not send: an older
+/// `show_logedit_sum.php` without `dashboard=1` support answers only
+/// `total_logs`, so the breakdown is unknown and shown as "–".
 class _Counts {
-  final int total, pending, confirmed, disputes;
-  _Counts(Map<String, dynamic> data)
-    : total = data['total'] as int,
-      pending = data['pending'] as int,
-      confirmed = data['confirmed'] as int,
-      disputes = data['pending_disputes'] as int? ?? 0;
+  final int? total, pending, confirmed, disputes;
+  const _Counts({this.total, this.pending, this.confirmed, this.disputes});
+
+  factory _Counts.from(dynamic data) {
+    if (data is! Map) return const _Counts();
+    int? count(String key) => int.tryParse('${data[key]}');
+    return _Counts(
+      total: count('total'),
+      pending: count('pending'),
+      confirmed: count('confirmed'),
+      disputes: count('pending_disputes') ?? 0,
+    );
+  }
+
+  bool get known => total != null && pending != null && confirmed != null;
 }
 
 class _Summary {
   final _Counts text, speech, systemText, systemSpeech;
   _Summary(Map<String, dynamic> data)
-    : text = _Counts(data['text']),
-      speech = _Counts(data['speech']),
-      systemText = _Counts(data['system_text']),
-      systemSpeech = _Counts(data['system_speech']);
+    : text = data['text'] is Map
+          ? _Counts.from(data['text'])
+          : _Counts(total: int.tryParse('${data['total_logs']}')),
+      speech = _Counts.from(data['speech']),
+      systemText = _Counts.from(data['system_text']),
+      systemSpeech = _Counts.from(data['system_speech']);
 }
 
 class MemberActivity extends StatefulWidget {
@@ -221,10 +235,14 @@ class MemberActivity extends StatefulWidget {
     required this.username,
     required this.open,
     required this.disputes,
+    required this.review,
   });
   final String username;
   final OpenMemberReport open;
-  final VoidCallback disputes;
+
+  /// Opens "ข้อโต้แย้งของฉัน" and "ช่วยตรวจสอบ", which are pages of their own
+  /// rather than member tabs.
+  final VoidCallback disputes, review;
   @override
   State<MemberActivity> createState() => _MemberActivityState();
 }
@@ -313,7 +331,7 @@ class _MemberActivityState extends State<MemberActivity> {
     String label,
     IconData icon,
     Color accent,
-    int count,
+    int? count,
     VoidCallback tap,
   ) {
     return Material(
@@ -342,9 +360,9 @@ class _MemberActivityState extends State<MemberActivity> {
               FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  _number.format(count),
+                  count == null ? '–' : _number.format(count),
                   style: TextStyle(
-                    fontSize: 25,
+                    fontSize: 22,
                     height: 1.25,
                     color: accent,
                     fontWeight: FontWeight.bold,
@@ -355,7 +373,7 @@ class _MemberActivityState extends State<MemberActivity> {
               Text(
                 label,
                 style: const TextStyle(
-                  fontSize: 14,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -406,7 +424,8 @@ class _MemberActivityState extends State<MemberActivity> {
   }
 
   Widget _progress(String title, _Counts data, Color accent) {
-    final fraction = data.total == 0 ? 0.0 : data.confirmed / data.total;
+    final total = data.total!, confirmed = data.confirmed!;
+    final fraction = total == 0 ? 0.0 : confirmed / total;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -416,12 +435,12 @@ class _MemberActivityState extends State<MemberActivity> {
           children: [
             Text(
               title,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
             ),
             Text(
               '${(fraction * 100).toStringAsFixed(1)}%',
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 14,
                 color: accent,
                 fontWeight: FontWeight.bold,
               ),
@@ -439,7 +458,7 @@ class _MemberActivityState extends State<MemberActivity> {
         ),
         const SizedBox(height: 8),
         Text(
-          'แก้ไขแล้ว ${_number.format(data.confirmed)} จาก ${_number.format(data.total)} รายการ  ·  รอดำเนินการ ${_number.format(data.pending)}',
+          'แก้ไขแล้ว ${_number.format(confirmed)} จาก ${_number.format(total)} รายการ  ·  รอดำเนินการ ${_number.format(data.pending!)}',
           style: TextStyle(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
@@ -500,17 +519,34 @@ class _MemberActivityState extends State<MemberActivity> {
               'เครื่องมือสมาชิก',
               Icons.grid_view_rounded,
               _grid([
-                for (final (icon, label, tab, filter) in const [
-                  (Icons.edit_outlined, 'คำผิดที่ฉันแจ้ง', 3, 'all'),
-                  (Icons.fact_check_outlined, 'รอยืนยันคำแก้', 4, '0'),
-                  (Icons.manage_search_rounded, 'ช่วยเสนอคำแก้', 4, '4'),
+                for (final (icon, label, onPressed) in [
+                  (
+                    Icons.edit_outlined,
+                    'คำผิดที่ฉันแจ้ง',
+                    () => widget.open(3, 'all'),
+                  ),
+                  (
+                    Icons.fact_check_outlined,
+                    'รอยืนยันคำแก้',
+                    () => widget.open(4, '0'),
+                  ),
+                  (
+                    Icons.manage_search_rounded,
+                    'ช่วยเสนอคำแก้',
+                    () => widget.open(4, '4'),
+                  ),
+                  (Icons.rule_rounded, 'ช่วยตรวจสอบ', widget.review),
                   (
                     Icons.record_voice_over_outlined,
                     'คำอ่านที่ฉันแจ้ง',
-                    1,
-                    'all',
+                    () => widget.open(1, 'all'),
                   ),
-                  (Icons.headphones_outlined, 'ช่วยยืนยันคำอ่าน', 2, '0'),
+                  (
+                    Icons.headphones_outlined,
+                    'ช่วยยืนยันคำอ่าน',
+                    () => widget.open(2, '0'),
+                  ),
+                  (Icons.forum_outlined, 'ข้อโต้แย้งของฉัน', widget.disputes),
                 ])
                   OutlinedButton(
                     style: OutlinedButton.styleFrom(
@@ -519,7 +555,7 @@ class _MemberActivityState extends State<MemberActivity> {
                         horizontal: 6,
                       ),
                     ),
-                    onPressed: () => widget.open(tab, filter),
+                    onPressed: onPressed,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -529,9 +565,11 @@ class _MemberActivityState extends State<MemberActivity> {
                       ],
                     ),
                   ),
-              ], maxColumns: 5),
+              ], maxColumns: 4),
             ),
-            if (data != null)
+            if (data != null &&
+                data.systemText.known &&
+                data.systemSpeech.known)
               DashboardPanel(
                 'ภาพรวมทั้งระบบ',
                 Icons.trending_up_rounded,

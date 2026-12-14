@@ -79,7 +79,7 @@ class AppBarDisplayOptions extends StatelessWidget {
 
     return PopupMenuButton<_DisplayOption>(
       tooltip: 'การแสดงผล',
-      icon: const Icon(Icons.contrast, color: Colors.white),
+      icon: const Icon(Icons.light_mode, color: Colors.white),
       position: PopupMenuPosition.under,
       itemBuilder: (context) => [
         CheckedPopupMenuItem(

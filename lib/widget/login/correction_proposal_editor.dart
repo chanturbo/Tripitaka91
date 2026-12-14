@@ -184,7 +184,7 @@ class _CorrectionProposalEditorState extends State<CorrectionProposalEditor> {
                     padding: const EdgeInsets.all(14),
                     child: SelectableText(
                       detail['current_text'] as String,
-                      style: const TextStyle(fontSize: 17, height: 1.55),
+                      style: const TextStyle(fontSize: 15, height: 1.55),
                     ),
                   ),
                 ),

@@ -64,7 +64,6 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
     _fetchDataDispute();
   }
 
-
   Future<void> _fetchDataDispute() async {
     if (loading || !_hasMore) return;
     setState(() {
@@ -73,11 +72,7 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
 
     final response = await http.post(
       Uri.parse(tURLshowLogEditDisputeWithAll),
-      body: {
-        'token': tSecretAPIKey,
-        'page': page.toString(),
-        'opt': opt,
-      },
+      body: {'token': tSecretAPIKey, 'page': page.toString(), 'opt': opt},
     );
 
     if (!mounted) return;
@@ -110,7 +105,6 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
     }
   }
 
-
   Future<bool?> _showConfirmationDialog(BuildContext context, String title) {
     return showDialog<bool>(
       context: context,
@@ -140,7 +134,9 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
     String pagesub,
     String action,
   ) async {
-    await openLinkInNewTab('${tURLmain}console.php?workflow=disputes#panel-dispute');
+    await openLinkInNewTab(
+      '${tURLmain}console.php?workflow=disputes#panel-dispute',
+    );
   }
 
   Widget _buildFilterToggle(BuildContext context) {
@@ -273,7 +269,7 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
                   'เล่ม ${record['tripitaka91_book']} หน้า ${record['tripitaka91_page']} บรรทัด ${record['tripitaka91_line']}',
                   style: TextStyle(
                     fontFamily: 'THSarabunNew',
-                    fontSize: 18,
+                    fontSize: 16,
                     color: adaptiveTextColor(context).withValues(alpha: 0.6),
                   ),
                 ),
@@ -282,7 +278,7 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
                   'ข้อความปัจจุบัน: ${record['current_book_detail'] ?? ''}',
                   style: TextStyle(
                     fontFamily: 'THSarabunNew',
-                    fontSize: 20,
+                    fontSize: 18,
                     color: adaptiveTextColor(context),
                   ),
                 ),
@@ -291,7 +287,7 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
                   'เหตุผลที่แจ้ง: ${record['comments'] ?? ''}',
                   style: TextStyle(
                     fontFamily: 'THSarabunNew',
-                    fontSize: 18,
+                    fontSize: 16,
                     color: adaptiveTextColor(context).withValues(alpha: 0.7),
                   ),
                 ),
@@ -299,7 +295,7 @@ class _LogEditDisputePageState extends State<LogEditDisputePage> {
                 Text(
                   'แจ้งโดย: $userTmp (${record['dispute_count']} ครั้ง)',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 12,
                     color: adaptiveTextColor(context).withValues(alpha: 0.5),
                   ),
                 ),

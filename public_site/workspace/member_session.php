@@ -7,7 +7,9 @@
  * หน้าเว็บกลุ่มนี้ auth ด้วย PHP session ของเบราว์เซอร์เอง ไม่ใช่ token ที่ฝังในแอป
  */
 
-if (session_status() === PHP_SESSION_NONE) {
+// app_member_api.php ยืนยันตัวตนของแอปเองแล้วเตรียม $_SESSION ไว้ในหน่วยความจำ
+// สำหรับคำขอนั้นคำขอเดียว จึงต้องไม่เริ่ม session จริง (ไม่ออก cookie ให้แอป)
+if (session_status() === PHP_SESSION_NONE && !defined('MEMBER_APP_REQUEST')) {
     $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
         || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
     session_set_cookie_params([

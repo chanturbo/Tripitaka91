@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-import 'dart:convert';
-import 'package:http/http.dart' as http;
 import 'package:tripitaka91/utils/constants/api_constants.dart';
 import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
+import 'report_fetch.dart';
 import 'report_ui.dart';
 
 class LogEditScreen extends StatefulWidget {
@@ -71,29 +70,23 @@ class _LogEditScreenState extends State<LogEditScreen> {
     try {
       final users = await getUsersList();
       if (!mounted || generation != _generation) return;
-      final response = await http.post(
-        Uri.parse(tURLshowlogEditWithUser),
+      final batch = await fetchReportBatch(
+        url: tURLshowlogEditWithUser,
         body: {
           'token': tSecretAPIKey,
           'username': users?.username ?? 'guest',
-          'page': pageTitle.toString(),
-          'status': _status,
           'book': (_selectedBook ?? 0).toString(),
         },
+        page: pageTitle,
+        status: _status,
+        appliedKey: 'book_suscess',
       );
       if (!mounted || generation != _generation) return;
-      final result = jsonDecode(utf8.decode(response.bodyBytes));
-      if (response.statusCode != 200 ||
-          result['success'] != true ||
-          result['message'] is! List) {
-        throw const FormatException();
-      }
-      final rows = result['message'] as List;
       setState(() {
-        dataTitle.addAll(rows);
-        pageTitle++;
+        dataTitle.addAll(batch.rows);
+        pageTitle = batch.nextPage;
         loadingTitle = false;
-        _hasMore = rows.length == 50;
+        _hasMore = batch.hasMore;
       });
     } catch (_) {
       if (!mounted || generation != _generation) return;

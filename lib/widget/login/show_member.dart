@@ -17,6 +17,8 @@ import 'package:tripitaka91/widget/login/edit_profile_dialog.dart';
 import 'package:http/http.dart' as http;
 import 'package:tripitaka91/widget/login/set_voice.dart';
 import 'package:tripitaka91/widget/login/show_logedit_dispute.dart';
+import 'package:tripitaka91/widget/login/my_disputes_page.dart';
+import 'package:tripitaka91/widget/login/review_page.dart';
 import 'package:tripitaka91/widget/login/show_userall.dart';
 import 'package:tripitaka91/widget/login/user_activity_log.dart';
 
@@ -311,7 +313,7 @@ class _MemberDisplayState extends State<MemberDisplay> {
   /// ก่อนลบบัญชีของบัญชีกลุ่มนี้) และไม่รองรับบนเว็บ (kIsWeb) เพราะ
   /// google_sign_in ฝั่งเว็บไม่มี authenticate() แบบ popup ให้เรียกตรงๆ —
   /// ถ้าหาหลักฐานไม่ได้เลยก็ fallback ไปเปิดลิงก์ member.php ธรรมดาแทน
-  Future<void> _openWebMemberPage({bool disputes = false}) async {
+  Future<void> _openWebMemberPage() async {
     // กันกดซ้ำระหว่างรอผล (โดยเฉพาะบัญชี Google ที่ต้องเปิด account picker
     // ของ Google ให้เลือก) ไม่งั้นกดรัวๆ จะยิง sign-in/ขอ token ซ้ำซ้อนหลายรอบ
     if (_openingWebMemberPage) return;
@@ -333,10 +335,31 @@ class _MemberDisplayState extends State<MemberDisplay> {
       final url = ssoToken != null
           ? '${tURLmain}sso_login.php?token=$ssoToken'
           : '${tURLmain}member.php';
-      await openLinkInNewTab(disputes ? '$url#member-disputes' : url);
+      await openLinkInNewTab(url);
     } finally {
       _openingWebMemberPage = false;
     }
+  }
+
+  // Admin routes are above the tab's Theme in the navigator.
+  MaterialPageRoute<void> _memberRoute({required WidgetBuilder builder}) {
+    final textTheme = Theme.of(context).textTheme;
+    return MaterialPageRoute<void>(
+      builder: (routeContext) {
+        final theme = Theme.of(routeContext);
+        return Theme(
+          data: theme.copyWith(
+            textTheme: textTheme,
+            appBarTheme: theme.appBarTheme.copyWith(
+              titleTextStyle: theme.appBarTheme.titleTextStyle?.copyWith(
+                fontSize: 16,
+              ),
+            ),
+          ),
+          child: Builder(builder: builder),
+        );
+      },
+    );
   }
 
   Future<String> _logUserSum() async {
@@ -525,6 +548,7 @@ class _MemberDisplayState extends State<MemberDisplay> {
               _ActionButton(
                 icon: Icons.logout,
                 label: 'ออกจากระบบ',
+                color: Theme.of(context).colorScheme.error,
                 onPressed: () async {
                   await _logOut();
                   clearUsersList();
@@ -549,7 +573,14 @@ class _MemberDisplayState extends State<MemberDisplay> {
                 key: ValueKey(users.username),
                 username: users.username,
                 open: widget.onOpen,
-                disputes: () => _openWebMemberPage(disputes: true),
+                disputes: () => Navigator.push(
+                  context,
+                  _memberRoute(builder: (_) => const MyDisputesPage()),
+                ),
+                review: () => Navigator.push(
+                  context,
+                  _memberRoute(builder: (_) => const ReviewPage()),
+                ),
               ),
               LayoutBuilder(
                 builder: (context, box) =>
@@ -581,7 +612,7 @@ class _MemberDisplayState extends State<MemberDisplay> {
                       'เครื่องมือผู้ดูแลระบบ',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
-                        fontSize: 17,
+                        fontSize: 15,
                       ),
                     ),
                     childrenPadding: const EdgeInsets.all(14),
@@ -607,7 +638,7 @@ class _MemberDisplayState extends State<MemberDisplay> {
                                   onPressed: () {
                                     Navigator.push(
                                       context,
-                                      MaterialPageRoute(
+                                      _memberRoute(
                                         builder: (context) => MyUserPage(
                                           totalMember: totalMembers,
                                           filterType: 'ชื่อทั้งหมด',
@@ -622,7 +653,7 @@ class _MemberDisplayState extends State<MemberDisplay> {
                                   onPressed: () {
                                     Navigator.push(
                                       context,
-                                      MaterialPageRoute(
+                                      _memberRoute(
                                         builder: (context) => MyUserPage(
                                           totalMember: totalMembers,
                                           filterType: 'Admin',
@@ -638,7 +669,7 @@ class _MemberDisplayState extends State<MemberDisplay> {
                                   onPressed: () {
                                     Navigator.push(
                                       context,
-                                      MaterialPageRoute(
+                                      _memberRoute(
                                         builder: (context) => MyUserPage(
                                           totalMember: totalMembers,
                                           filterType:
@@ -657,7 +688,7 @@ class _MemberDisplayState extends State<MemberDisplay> {
                                   onPressed: () async {
                                     await Navigator.push(
                                       context,
-                                      MaterialPageRoute(
+                                      _memberRoute(
                                         builder: (context) => MyUserPage(
                                           totalMember: totalMembers,
                                           filterType: 'รอการยืนยัน',
@@ -674,7 +705,7 @@ class _MemberDisplayState extends State<MemberDisplay> {
                                   onPressed: () {
                                     Navigator.push(
                                       context,
-                                      MaterialPageRoute(
+                                      _memberRoute(
                                         builder: (context) =>
                                             const UserActivityLogPage(),
                                       ),
@@ -687,7 +718,7 @@ class _MemberDisplayState extends State<MemberDisplay> {
                                   onPressed: () {
                                     Navigator.push(
                                       context,
-                                      MaterialPageRoute(
+                                      _memberRoute(
                                         builder: (context) =>
                                             const LogEditDisputePage(),
                                       ),
@@ -757,12 +788,12 @@ class _ProfileValue extends StatelessWidget {
       leading: Icon(icon, size: 20, color: c.onSurfaceVariant),
       title: Text(
         label,
-        style: TextStyle(fontSize: 13, color: c.onSurfaceVariant),
+        style: TextStyle(fontSize: 12, color: c.onSurfaceVariant),
       ),
       subtitle: Text(
         value.isEmpty ? '–' : value,
         style: TextStyle(
-          fontSize: 15,
+          fontSize: 14,
           color: c.onSurface,
           fontWeight: FontWeight.w600,
         ),
@@ -781,14 +812,20 @@ class _ActionButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.badge,
+    this.color,
   });
   final IconData icon;
   final String label;
   final VoidCallback onPressed;
   final Widget? badge;
+
+  /// สีเน้นของปุ่ม (ไอคอน+พื้นไอคอน+ตัวอักษร) — null = สี primary ปกติ
+  /// ใช้กับปุ่มที่ต้องการให้เด่น/เตือน เช่น ออกจากระบบ
+  final Color? color;
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
+    final accent = color ?? c.primary;
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: onPressed,
@@ -799,23 +836,28 @@ class _ActionButton extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(9),
               decoration: BoxDecoration(
-                color: c.primary.withValues(alpha: .09),
+                color: accent.withValues(alpha: color == null ? .09 : .12),
                 borderRadius: BorderRadius.circular(11),
               ),
-              child: Icon(icon, size: 20, color: c.primary),
+              child: Icon(icon, size: 20, color: accent),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
                 label,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 15,
+                style: TextStyle(
+                  fontWeight: color == null ? FontWeight.w600 : FontWeight.w700,
+                  fontSize: 14,
+                  color: color,
                 ),
               ),
             ),
             ?badge,
-            Icon(Icons.chevron_right, size: 19, color: c.onSurfaceVariant),
+            Icon(
+              Icons.chevron_right,
+              size: 19,
+              color: color ?? c.onSurfaceVariant,
+            ),
           ],
         ),
       ),

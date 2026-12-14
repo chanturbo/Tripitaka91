@@ -6,8 +6,42 @@ const int tSpeakNum = 10;
 const int tCorrectNum = 1;
 
 ///////////// WEB-CONFIG ///////////////////
-const String tURLmain = "https://www.tripitaka91.com/";
-const String tURL = "https://www.tripitaka91.com/workspace/";
+// โดเมนกำหนดได้ตอน build โดยไม่ต้องแก้โค้ด ถ้าไม่ส่งค่าใด ๆ จะใช้โดเมนปัจจุบัน
+// และได้ผลเหมือนเดิมทุกอย่าง
+//
+//   เปลี่ยนโดเมนทั้งชุด (www., youtube.):
+//     flutter build apk --dart-define=TRI91_DOMAIN=example.com
+//   ทดสอบกับเซิร์ฟเวอร์ในเครื่อง (เฉพาะเว็บและ API, ต้องลงท้ายด้วย "/"):
+//     flutter run --dart-define=TRI91_SITE_URL=http://localhost:8096/
+//   API อยู่คนละที่กับ <เว็บ>/workspace/ (ต้องลงท้ายด้วย "/"):
+//     flutter build apk --dart-define=TRI91_API_URL=https://api.example.com/
+//
+// หรือเก็บค่าไว้ในไฟล์ JSON แล้วใช้ --dart-define-from-file=config/prod.json
+
+/// ชื่อโดเมนหลัก ใช้สร้างเว็บหลัก (www.) และ subdomain อื่น ๆ
+const String tDomain = String.fromEnvironment(
+  'TRI91_DOMAIN',
+  defaultValue: 'tripitaka91.com',
+);
+
+/// เว็บไซต์หลัก (หน้าเว็บ, console.php, member.php, sso_login.php)
+const String tURLmain = String.fromEnvironment(
+  'TRI91_SITE_URL',
+  defaultValue: 'https://www.$tDomain/',
+);
+
+/// โฟลเดอร์ของ PHP API ที่แอปเรียก (ทุก tURL... ด้านล่างต่อจากค่านี้)
+const String tURL = String.fromEnvironment(
+  'TRI91_API_URL',
+  defaultValue: '${tURLmain}workspace/',
+);
+
+/// ตัวเปิดไฟล์ PDF หนังสือบนเว็บ ใช้ต่อด้วย `?filename=ebook-<n>.pdf`
+const String tURLpdf = "${tURLmain}pdf/showpdf.php";
+
+/// เว็บรวมวิดีโอ เป็น subdomain ของโดเมนหลัก
+const String tURLyoutube = "https://youtube.$tDomain";
+
 const String tURLrandom = "${tURL}random.php";
 const String tURLtitle = "${tURL}showtitle.php";
 const String tURLtitleShow = "${tURL}showtitleshow.php";
@@ -81,6 +115,9 @@ const String tURLdeleteUser = "${tURL}delete_user.php";
 const String tURLgoogleLogin = "${tURL}google_login.php";
 const String tURLsyncBookLines = "${tURL}sync_book_lines.php";
 const String tURLwebSsoToken = "${tURL}web_sso_token.php";
+// งานในหน้าสมาชิกที่ใช้ตรรกะเดียวกับ member.php (ข้อโต้แย้งของฉัน, ช่วยตรวจสอบ,
+// ส่งกลับแก้ไข) ต้องส่งหลักฐานยืนยันตัวตน ดู lib/widget/login/member_api.dart
+const String tURLappMemberApi = "${tURL}app_member_api.php";
 
 // Web application OAuth client ID จาก Google Cloud Console (โปรเจกต์ Tripitaka91)
 // ใช้เป็น serverClientId ตอนเรียก GoogleSignIn.instance.initialize() เพื่อให้
