@@ -15,6 +15,7 @@ import 'package:substring_highlight/substring_highlight.dart';
 import 'package:tripitaka91/features/book/reader_page_text.dart';
 import 'package:tripitaka91/features/book/reader_paragraphs.dart';
 import 'package:tripitaka91/features/book/reader_toolbar.dart';
+import 'package:tripitaka91/features/book/toc_widgets.dart';
 import 'package:tripitaka91/utils/api_connect/remote_service.dart';
 import 'package:tripitaka91/utils/constants/api_constants.dart';
 import 'package:tripitaka91/utils/constants/colors.dart';
@@ -195,7 +196,10 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
   static const double _minLeftPanelWidth = 150.0;
   static const double _maxLeftPanelWidth = 600.0;
   double _leftPanelWidthTablet = 250.0;
-  double _leftPanelWidthDesktop = 350.0;
+  // เดิม 350 กินพื้นที่ราว 37% ของจอกว้างทั่วไป (~950px) ลดลงให้เหลือพื้นที่
+  // อ่านเนื้อหามากขึ้น ผู้ที่เคยลากปรับความกว้างเองไว้แล้วจะไม่ถูกกระทบ เพราะ
+  // ค่าที่บันทึกใน SharedPreferences มาก่อนค่าเริ่มต้นนี้เสมอ (ดู _loadShowLeftPanel)
+  double _leftPanelWidthDesktop = 260.0;
   double scrollBookSearchIndexs1 = -1;
   static const String _defaultReadingBackground = '#ffffff';
   String bgColor = _defaultReadingBackground;
@@ -955,6 +959,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                         randTitle.isEmpty ? 0 : randTitle[index].tripitaka91No,
                         isM,
                         index == _highlightedIndexCache,
+                        index,
                       );
                     },
                   ),
@@ -1349,56 +1354,90 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
     );
   }
 
+  // แผงสารบัญด้านซ้าย (หัวข้อธรรมของเล่มนี้/ผลค้นหา) ใช้ชุด widget เดียวกับ
+  // หน้าสารบัญเต็มจอ (show_title_list.dart) — TocSectionHeader + TocRow —
+  // ให้หน้าตาเป็นมาตรฐานเดียวกันทั้งแอป ใช้ร่วมกันทั้ง buildBodyTablet()
+  // และ buildBody() (เดิมโค้ดซ้ำกันทั้งสองที่ ต่างกันแค่ความกว้าง)
+  Widget _buildLeftTocPanel(double width) {
+    return SizedBox(
+      width: width,
+      child: Column(
+        children: [
+          const TocSectionHeader(actions: [], showRefLegend: false),
+          Expanded(
+            child: Container(
+              color: adaptiveSurfaceColor(context),
+              child: (numRecord == 0)
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.menu_book_outlined,
+                              size: 48,
+                              color: tocMutedColor(context),
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              txtShowEmpty,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: tocMutedColor(context)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      controller: _scrollControllerListTitle,
+                      itemCount: numRecord,
+                      itemBuilder: (context, index) {
+                        return titleCardSub(
+                          randTitle.isEmpty
+                              ? triTitle
+                              : randTitle[index].tripitaka91Title,
+                          randTitle.isEmpty
+                              ? bookBlue
+                              : randTitle[index].tripitaka91BookBlue,
+                          randTitle.isEmpty
+                              ? bookRed
+                              : randTitle[index].tripitaka91BookRed,
+                          randTitle.isEmpty
+                              ? bookid.toString()
+                              : randTitle[index].tripitaka91Book.toString(),
+                          randTitle.isEmpty
+                              ? pageids
+                              : randTitle[index].tripitaka91Page,
+                          randTitle.isEmpty
+                              ? bookLine.toString()
+                              : randTitle[index].tripitaka91Line.toString(),
+                          randTitle.isEmpty
+                              ? "FALSE"
+                              : randTitle[index].tripitaka91Mark,
+                          randTitle.isEmpty
+                              ? 0
+                              : randTitle[index].tripitaka91Code,
+                          randTitle.isEmpty
+                              ? 0
+                              : randTitle[index].tripitaka91No,
+                          false,
+                          index == _highlightedIndexCache,
+                          index,
+                        );
+                      },
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget buildBodyTablet() {
     return Row(
       children: [
-        if (_showLeftPanel)
-          (numRecord == 0)
-              ? Container(
-                  alignment: Alignment.topCenter,
-                  width: _leftPanelWidthTablet,
-                  color: _readingBackground,
-                  child: Text(txtShowEmpty),
-                )
-              : Container(
-                  width: _leftPanelWidthTablet,
-                  color: _readingBackground,
-                  child: ListView.builder(
-                    controller: _scrollControllerListTitle,
-                    itemCount: numRecord,
-                    itemBuilder: (context, index) {
-                      return titleCardSub(
-                        randTitle.isEmpty
-                            ? triTitle
-                            : randTitle[index].tripitaka91Title,
-                        randTitle.isEmpty
-                            ? bookBlue
-                            : randTitle[index].tripitaka91BookBlue,
-                        randTitle.isEmpty
-                            ? bookRed
-                            : randTitle[index].tripitaka91BookRed,
-                        randTitle.isEmpty
-                            ? bookid.toString()
-                            : randTitle[index].tripitaka91Book.toString(),
-                        randTitle.isEmpty
-                            ? pageids
-                            : randTitle[index].tripitaka91Page,
-                        randTitle.isEmpty
-                            ? bookLine.toString()
-                            : randTitle[index].tripitaka91Line.toString(),
-                        randTitle.isEmpty
-                            ? "FALSE"
-                            : randTitle[index].tripitaka91Mark,
-                        randTitle.isEmpty
-                            ? 0
-                            : randTitle[index].tripitaka91Code,
-                        randTitle.isEmpty ? 0 : randTitle[index].tripitaka91No,
-                        false,
-                        index == _highlightedIndexCache,
-                      );
-                    },
-                  ),
-                ),
+        if (_showLeftPanel) _buildLeftTocPanel(_leftPanelWidthTablet),
         _buildPanelToggle(isTablet: true),
         pageview(false, true),
       ],
@@ -1408,53 +1447,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
   Widget buildBody() {
     return Row(
       children: [
-        if (_showLeftPanel)
-          (numRecord == 0)
-              ? Container(
-                  alignment: Alignment.topCenter,
-                  width: _leftPanelWidthDesktop,
-                  color: _readingBackground,
-                  child: Text(txtShowEmpty),
-                )
-              : Container(
-                  width: _leftPanelWidthDesktop,
-                  color: _readingBackground,
-                  child: ListView.builder(
-                    controller: _scrollControllerListTitle,
-                    itemCount: numRecord,
-                    itemBuilder: (context, index) {
-                      return titleCardSub(
-                        randTitle.isEmpty
-                            ? triTitle
-                            : randTitle[index].tripitaka91Title,
-                        randTitle.isEmpty
-                            ? bookBlue
-                            : randTitle[index].tripitaka91BookBlue,
-                        randTitle.isEmpty
-                            ? bookRed
-                            : randTitle[index].tripitaka91BookRed,
-                        randTitle.isEmpty
-                            ? bookid.toString()
-                            : randTitle[index].tripitaka91Book.toString(),
-                        randTitle.isEmpty
-                            ? pageids
-                            : randTitle[index].tripitaka91Page,
-                        randTitle.isEmpty
-                            ? bookLine.toString()
-                            : randTitle[index].tripitaka91Line.toString(),
-                        randTitle.isEmpty
-                            ? "FALSE"
-                            : randTitle[index].tripitaka91Mark,
-                        randTitle.isEmpty
-                            ? 0
-                            : randTitle[index].tripitaka91Code,
-                        randTitle.isEmpty ? 0 : randTitle[index].tripitaka91No,
-                        false,
-                        index == _highlightedIndexCache,
-                      );
-                    },
-                  ),
-                ),
+        if (_showLeftPanel) _buildLeftTocPanel(_leftPanelWidthDesktop),
         _buildPanelToggle(isTablet: false),
         pageview(false, false),
       ],
@@ -1740,6 +1733,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
     int noTitle,
     bool isMobile,
     bool isScrollTarget,
+    int index,
   ) {
     String wordHilight = widget.chkSearch;
     RegExp regex = RegExp(r'\s+');
@@ -1754,203 +1748,204 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
     // ใช้ UserProvider แทน field users เดิม เพื่อให้ปุ่มแก้ไขอัปเดตทันทีหลัง login
     final users = context.watch<UserProvider>().user;
 
-    // เน้นเฉพาะการ์ดของหัวข้อที่กำลังอ่านอยู่จริงเพียงใบเดียว — ตัดสินใจจาก
-    // _highlightedTitleIndex (ตัวเดียวกับที่ใช้เลือกเป้าหมายเลื่อนจอ) ที่ผู้
-    // เรียกส่งเข้ามาเป็น isScrollTarget แล้ว ไม่คำนวณซ้ำที่นี่ เพื่อไม่ให้สอง
-    // จุดเพี้ยนไม่ตรงกันเหมือนที่เคยเกิดมาก่อน
-    final Color baseCardColor = _readingBackground;
-    final Color cardColor = isScrollTarget
-        ? Color.alphaBlend(
-            TColors.buttonPrimary.withValues(alpha: 0.10),
-            baseCardColor,
-          )
-        : baseCardColor;
-
-    final Widget card = ClipRRect(
-      borderRadius: BorderRadius.circular(10.0),
-      child: Card(
-        margin: const EdgeInsets.all(5),
-        color: cardColor,
-        shape: isScrollTarget
-            ? RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10.0),
-                side: const BorderSide(
-                  color: TColors.buttonPrimary,
-                  width: 1.5,
-                ),
-              )
-            : null,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.start,
-          children: <Widget>[
-            ListTile(
-              onTap: () {
-                if (isMobile) Navigator.of(context).pop();
-                setState(() {
-                  audioPlayerManager.stop();
-                  audioPlayerManagerTitle.stop();
-                  currentPlaylist.clear();
-                  tribookline = int.parse(bookLine);
-                  // รายการหัวข้อ/ผลค้นหาที่ใช้ navigate มาที่นี่ยังไม่มีข้อมูล
-                  // หน้าย่อย จึงล้างค่าเดิมทิ้งเสมอ ป้องกันไม่ให้ค่าหน้าย่อย
-                  // จากการเปิดหน้าก่อนหน้าหลงเหลือมาเทียบผิดกับหน้าปัจจุบัน
-                  tribookpagesub = '';
-                  pageids = pageId;
-                  pageChanged = pageId.toInt();
-                  pageController.animateToPage(
-                    pageChanged,
-                    duration: const Duration(milliseconds: 250),
-                    curve: Curves.bounceInOut,
-                  );
-                  _currentSliderValue = pageId.toDouble();
-                  triBookLineRead = tribookline;
-                  chkTimer2 = true;
-                  scrollBookSearchIndexs1 = _scrollControllerListTitle.offset;
-                  _updateHighlightedIndexCache();
-                });
-              },
-              title: (mark == 'FALSE')
-                  ? SubstringHighlight(
-                      text: triTitle,
-                      terms: outputList,
-                      textStyle: TextStyle(
-                        fontSize: isMobile ? 18.0 : 16.0,
-                        color: _readingForeground,
-                      ),
-                    )
-                  : SubstringHighlight(
-                      text: triTitle,
-                      terms: outputList,
-                      textStyle: TextStyle(
-                        fontSize: isMobile ? 18.0 : 16.0,
-                        color: Colors.red,
-                      ),
-                      textStyleHighlight: TextStyle(color: _readingForeground),
-                    ),
-              subtitle: Row(
-                children: [
-                  widget.online || volumeHelper.showVolume
-                      ? InkWell(
-                          onTap: () async {
-                            if (!await ensureOnlineSpeechConsent(context)) {
-                              return;
-                            }
-                            // ignore: use_build_context_synchronously
-                            LoadingDialog.show(context);
-                            String txtTitle = textReplacer.replaceText(
-                              triTitle,
-                              bookBlue,
-                            );
-
-                            String filename = noTitleCate.toString().replaceAll(
-                              '.',
-                              '',
-                            );
-                            filename =
-                                '$filename-$noTitle-$bookIds-$pageId-$bookLine';
-                            await audioPlayerManager.playAudio(
-                              '1',
-                              filename,
-                              txtTitle,
-                            );
-                            // ignore: use_build_context_synchronously
-                            LoadingDialog.hide(context);
-                          },
-                          child: Icon(
-                            Icons.volume_up,
-                            size: isMobile ? 25 : 20,
-                            color: Colors.blue[300], // Change color as needed
-                          ),
-                        )
-                      : const Text(''),
-                  widget.online || volumeHelper.showVolume
-                      ? const SizedBox(width: 10)
-                      : const SizedBox.shrink(),
-                  InkWell(
-                    onTap: () async {
-                      String txtTitle = textReplacer.replaceText(
-                        triTitle,
-                        bookBlue,
-                      );
-                      // txtTitle +=
-                      //     'สรุปเนื้อความจากพระไตรปิฎก ฉบับ มมร. เล่ม $bookIds หน้า $pageId บรรทัด $bookLine';
-                      // await Share.share(
-                      //     '$txtTitle อ่านรายละเอียด -> $tURLmain$bookIds-$pageId-$bookLine.htm',
-                      //     subject: 'สรุปหัวข้อธรรมจากพระไตรปิฎก');
-
-                      sharedImageGenerator.generateAndShare(
-                        context: context,
-                        bookTitle: txtTitle,
-                        bookid: bookIds,
-                        pageid: pageId.toString(),
-                        lineid: bookLine,
-                        bookBlue: bookBlue,
-                        bookRed: bookRed,
-                      );
-                    },
-                    child: Icon(
-                      Icons.share,
-                      size: isMobile ? 21 : 16,
-                      color: Colors.blue[300], // Change color as needed
-                    ),
-                  ),
-                  widget.online
-                      ? const SizedBox(width: 10)
-                      : const SizedBox.shrink(),
-                  InkWell(
-                    onTap: () async {
-                      String txtTitle = textReplacer.replaceText(
-                        triTitle,
-                        bookBlue,
-                      );
-                      txtTitle +=
-                          'สรุปเนื้อความจากพระไตรปิฎก ฉบับ มมร. เล่ม $bookIds หน้า $pageId บรรทัด $bookLine';
-                      Clipboard.setData(
-                        ClipboardData(
-                          text:
-                              '$txtTitle อ่านรายละเอียด -> $tURLmain$bookIds-$pageId-$bookLine.htm',
-                        ),
-                      );
-                      _showSnackbar(context, 'คัดลอกข้อมูลเรียบร้อยแล้ว');
-                    },
-                    child: Icon(
-                      Icons.copy,
-                      size: isMobile ? 21 : 16,
-                      color: Colors.blue[300], // Change color as needed
-                    ),
-                  ),
-                  (users != null) && (users.levelAccess == '1')
-                      ? const SizedBox(width: 10)
-                      : const SizedBox.shrink(),
-                  (users != null) && (users.levelAccess == '1')
-                      ? InkWell(
-                          onTap: () async {
-                            _showInputDialog(
-                              context,
-                              triTitle,
-                              noTitle.toString(),
-                              noTitleCate.toString(),
-                            );
-                          },
-                          child: Icon(
-                            Icons.edit,
-                            size: isMobile ? 21 : 16,
-                            color: Colors.blue[300],
-                          ),
-                        )
-                      : const SizedBox.shrink(),
-                ],
-              ),
+    final Widget titleText = (mark == 'FALSE')
+        ? SubstringHighlight(
+            text: triTitle,
+            terms: outputList,
+            textStyle: TextStyle(
+              fontSize: isMobile ? 18.0 : 16.0,
+              color: _readingForeground,
             ),
-          ],
+          )
+        : SubstringHighlight(
+            text: triTitle,
+            terms: outputList,
+            textStyle: TextStyle(fontSize: isMobile ? 18.0 : 16.0, color: Colors.red),
+            textStyleHighlight: TextStyle(color: _readingForeground),
+          );
+
+    final Widget title = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: TocIndexBadge(number: index + 1, highlighted: isScrollTarget),
         ),
+        const SizedBox(width: 10),
+        Expanded(child: titleText),
+      ],
+    );
+
+    final actionSize = isMobile ? 20.0 : 18.0;
+    final topicUrl = '$tURLmain$bookIds-$pageId-$bookLine.htm';
+
+    List<Widget> buildActions(Color iconColor) => [
+      if (widget.online || volumeHelper.showVolume)
+        TocRowAction(
+          icon: Icons.volume_up_rounded,
+          tooltip: 'ฟังเสียงอ่าน',
+          size: actionSize + 1,
+          color: iconColor,
+          onTap: () async {
+            if (!await ensureOnlineSpeechConsent(context)) {
+              return;
+            }
+            // ignore: use_build_context_synchronously
+            LoadingDialog.show(context);
+            String txtTitle = textReplacer.replaceText(triTitle, bookBlue);
+            String filename = noTitleCate.toString().replaceAll('.', '');
+            filename = '$filename-$noTitle-$bookIds-$pageId-$bookLine';
+            await audioPlayerManager.playAudio('1', filename, txtTitle);
+            // ignore: use_build_context_synchronously
+            LoadingDialog.hide(context);
+          },
+        ),
+      TocRowAction(
+        icon: Icons.copy_rounded,
+        tooltip: 'คัดลอก',
+        size: actionSize,
+        color: iconColor,
+        onTap: () {
+          String txtTitle = textReplacer.replaceText(triTitle, bookBlue);
+          txtTitle +=
+              'สรุปเนื้อความจากพระไตรปิฎก ฉบับ มมร. เล่ม $bookIds หน้า $pageId บรรทัด $bookLine';
+          Clipboard.setData(
+            ClipboardData(text: '$txtTitle อ่านรายละเอียด -> $topicUrl'),
+          );
+          _showSnackbar(context, 'คัดลอกข้อมูลเรียบร้อยแล้ว');
+        },
       ),
+      TocRowAction(
+        icon: Icons.share_rounded,
+        tooltip: 'แชร์เป็นรูปภาพ',
+        size: actionSize,
+        color: iconColor,
+        onTap: () {
+          String txtTitle = textReplacer.replaceText(triTitle, bookBlue);
+          sharedImageGenerator.generateAndShare(
+            context: context,
+            bookTitle: txtTitle,
+            bookid: bookIds,
+            pageid: pageId.toString(),
+            lineid: bookLine,
+            bookBlue: bookBlue,
+            bookRed: bookRed,
+          );
+        },
+      ),
+      TocRowAction(
+        icon: Icons.language_rounded,
+        tooltip: 'เปิดในโหมดเว็บ',
+        size: actionSize,
+        color: iconColor,
+        onTap: () => openLinkInNewTab(topicUrl),
+      ),
+      if (users != null)
+        SizedBox(
+          width: 32,
+          height: 32,
+          child: PopupMenuButton<String>(
+            tooltip: 'เพิ่มเติม',
+            padding: EdgeInsets.zero,
+            iconSize: actionSize,
+            icon: Icon(Icons.more_vert, color: iconColor),
+            onSelected: (value) {
+              switch (value) {
+                case 'edit':
+                  _showInputDialog(
+                    context,
+                    triTitle,
+                    noTitle.toString(),
+                    noTitleCate.toString(),
+                  );
+                  break;
+                case 'speak':
+                  showDialog(
+                    context: context,
+                    builder: (BuildContext context) {
+                      return AlertDialog(
+                        contentPadding: const EdgeInsets.all(5),
+                        title: const Text('แจ้งการอ่านออกเสียง'),
+                        content: EditSpeakScreen(
+                          comments:
+                              'เล่ม $bookIds หน้า $pageId บรรทัด $bookLine',
+                        ),
+                        actions: <Widget>[
+                          TextButton(
+                            onPressed: () => Navigator.of(context).pop(),
+                            child: const Text('ปิดหน้าจอ'),
+                          ),
+                        ],
+                      );
+                    },
+                  );
+                  break;
+              }
+            },
+            itemBuilder: (context) => [
+              if (users.levelAccess == '1')
+                const PopupMenuItem(
+                  value: 'edit',
+                  child: Row(
+                    children: [
+                      Icon(Icons.edit, size: 18),
+                      SizedBox(width: 8),
+                      Text('แก้ไขหัวข้อ'),
+                    ],
+                  ),
+                ),
+              const PopupMenuItem(
+                value: 'speak',
+                child: Row(
+                  children: [
+                    Icon(Icons.record_voice_over, size: 18),
+                    SizedBox(width: 8),
+                    Text('แจ้งการอ่านออกเสียง'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+    ];
+
+    final row = TocRow(
+      number: index + 1,
+      highlighted: isScrollTarget,
+      stacked: true,
+      showNumber: false,
+      title: title,
+      actionsBuilder: buildActions,
+      onTap: () {
+        if (isMobile) Navigator.of(context).pop();
+        setState(() {
+          audioPlayerManager.stop();
+          audioPlayerManagerTitle.stop();
+          currentPlaylist.clear();
+          tribookline = int.parse(bookLine);
+          // รายการหัวข้อ/ผลค้นหาที่ใช้ navigate มาที่นี่ยังไม่มีข้อมูล
+          // หน้าย่อย จึงล้างค่าเดิมทิ้งเสมอ ป้องกันไม่ให้ค่าหน้าย่อย
+          // จากการเปิดหน้าก่อนหน้าหลงเหลือมาเทียบผิดกับหน้าปัจจุบัน
+          tribookpagesub = '';
+          pageids = pageId;
+          pageChanged = pageId.toInt();
+          pageController.animateToPage(
+            pageChanged,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.bounceInOut,
+          );
+          _currentSliderValue = pageId.toDouble();
+          triBookLineRead = tribookline;
+          chkTimer2 = true;
+          scrollBookSearchIndexs1 = _scrollControllerListTitle.offset;
+          _updateHighlightedIndexCache();
+        });
+      },
     );
 
     return isScrollTarget
-        ? KeyedSubtree(key: _highlightedCardKey, child: card)
-        : card;
+        ? KeyedSubtree(key: _highlightedCardKey, child: row)
+        : row;
   }
 
   void chkLoginStatus(BuildContext context) {

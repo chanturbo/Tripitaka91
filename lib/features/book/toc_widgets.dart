@@ -195,12 +195,14 @@ class TocSectionHeader extends StatelessWidget {
   final List<Widget> actions;
   final EdgeInsetsGeometry padding;
   final String title;
+  final bool showRefLegend;
 
   const TocSectionHeader({
     super.key,
     required this.actions,
     this.title = 'สารบัญหัวข้อธรรม',
     this.padding = const EdgeInsets.fromLTRB(16, 10, 8, 10),
+    this.showRefLegend = true,
   });
 
   @override
@@ -245,8 +247,10 @@ class TocSectionHeader extends StatelessWidget {
                     color: adaptiveTextColor(context),
                   ),
                 ),
-                const SizedBox(height: 2),
-                const TocRefLegend(),
+                if (showRefLegend) ...[
+                  const SizedBox(height: 2),
+                  const TocRefLegend(),
+                ],
               ],
             ),
           ),
@@ -264,6 +268,9 @@ class TocSectionHeader extends StatelessWidget {
 /// [stacked] = true: ชื่อหัวข้อเต็มความกว้าง แล้วป้าย+ปุ่มอยู่แถวล่าง
 /// (มือถือ/แท็บเล็ต ที่ความกว้างไม่พอวางทุกอย่างในแถวเดียว)
 ///
+/// [blueRef]/[redRef] เว้นว่างได้ (ค่าเริ่มต้น) สำหรับหน้าที่ไม่ต้องการ
+/// แสดงป้ายอ้างอิงเลย — เช่นแผงสารบัญในหน้าอ่าน (pageviews_html.dart)
+///
 /// ปุ่มการทำงานเป็นสีเทาจางตามปกติ และเป็นสีเด่นเมื่อเมาส์ชี้แถว
 /// (บนจอสัมผัสไม่มี hover ปุ่มจึงคงเป็นสีเทาที่ยังมองเห็น/กดได้)
 class TocRow extends StatefulWidget {
@@ -275,17 +282,19 @@ class TocRow extends StatefulWidget {
   final List<Widget> Function(Color iconColor) actionsBuilder;
   final VoidCallback onTap;
   final bool stacked;
+  final bool showNumber;
 
   const TocRow({
     super.key,
     required this.number,
     required this.title,
-    required this.blueRef,
-    required this.redRef,
     required this.actionsBuilder,
     required this.onTap,
+    this.blueRef = '',
+    this.redRef = '',
     this.highlighted = false,
     this.stacked = false,
+    this.showNumber = true,
   });
 
   // ความกว้างคอลัมน์ป้ายอ้างอิงในโหมดแถวเดียว
@@ -313,12 +322,12 @@ class _TocRowState extends State<TocRow> {
     );
     final blueChip = TocRefChip(
       text: tocShortBlueRef(widget.blueRef),
-      tooltip: 'เล่มสีน้ำเงิน: ${widget.blueRef.trim()}',
+      tooltip: widget.blueRef.trim(),
       color: tocBlueRefColor,
     );
     final redChip = TocRefChip(
       text: tocShortRedRef(widget.redRef),
-      tooltip: widget.redRef.trim(),
+      tooltip: tocShortRedRef(widget.redRef),
       color: tocRedRefColor,
     );
 
@@ -413,14 +422,16 @@ class _TocRowState extends State<TocRow> {
                   ? CrossAxisAlignment.start
                   : CrossAxisAlignment.center,
               children: [
-                Padding(
-                  padding: EdgeInsets.only(top: widget.stacked ? 2 : 0),
-                  child: TocIndexBadge(
-                    number: widget.number,
-                    highlighted: widget.highlighted,
+                if (widget.showNumber) ...[
+                  Padding(
+                    padding: EdgeInsets.only(top: widget.stacked ? 2 : 0),
+                    child: TocIndexBadge(
+                      number: widget.number,
+                      highlighted: widget.highlighted,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 14),
+                  const SizedBox(width: 14),
+                ],
                 Expanded(child: content),
               ],
             ),
