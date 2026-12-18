@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:tripitaka91/utils/constants/colors.dart';
 import 'package:tripitaka91/utils/theme/theme_helpers.dart';
 
@@ -129,31 +130,35 @@ class TocRefLegend extends StatelessWidget {
 class TocIndexBadge extends StatelessWidget {
   final int number;
   final bool highlighted;
+  final bool compact;
 
   const TocIndexBadge({
     super.key,
     required this.number,
     this.highlighted = false,
+    this.compact = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final accent = highlighted ? TColors.error : TColors.buttonPrimary;
+    final accent = compact && highlighted
+        ? TColors.info
+        : (highlighted ? TColors.error : TColors.buttonPrimary);
     return Container(
-      constraints: const BoxConstraints(minWidth: 30),
-      height: 26,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
+      constraints: BoxConstraints(minWidth: compact ? 22 : 30),
+      height: compact ? 21 : 26,
+      padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 6),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: accent.withValues(alpha: _isDark(context) ? 0.22 : 0.08),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(compact ? 5 : 8),
       ),
       child: Text(
         '$number',
         style: TextStyle(
-          fontSize: 12.5,
+          fontSize: compact ? 11 : 12.5,
           fontWeight: FontWeight.w700,
-          color: highlighted
+          color: highlighted && !compact
               ? accent
               : (_isDark(context)
                     ? Color.lerp(accent, Colors.white, 0.55)
@@ -261,6 +266,135 @@ class TocSectionHeader extends StatelessWidget {
   }
 }
 
+/// แผงสารบัญที่เลื่อนตามหน้าที่อ่าน แม้หัวข้อเป้าหมายยังอยู่นอกจอ
+class ReaderTocList extends StatefulWidget {
+  final ScrollController controller;
+  final int itemCount;
+  final int selectedIndex;
+  final int currentPage;
+  final IndexedWidgetBuilder itemBuilder;
+
+  const ReaderTocList({
+    super.key,
+    required this.controller,
+    required this.itemCount,
+    required this.selectedIndex,
+    required this.currentPage,
+    required this.itemBuilder,
+  });
+
+  @override
+  State<ReaderTocList> createState() => _ReaderTocListState();
+}
+
+class _ReaderTocListState extends State<ReaderTocList> {
+  final GlobalKey _listKey = GlobalKey();
+  int _revealRequest = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleReveal();
+  }
+
+  @override
+  void didUpdateWidget(ReaderTocList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIndex != widget.selectedIndex ||
+        oldWidget.currentPage != widget.currentPage ||
+        oldWidget.itemCount != widget.itemCount) {
+      _scheduleReveal();
+    }
+  }
+
+  void _scheduleReveal() {
+    final request = ++_revealRequest;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(request));
+  }
+
+  Future<void> _reveal(int request) async {
+    if (!mounted || request != _revealRequest) return;
+    final index = widget.selectedIndex;
+    if (index < 0 || index >= widget.itemCount) return;
+
+    double lower = 0;
+    double? upper;
+    while (mounted &&
+        request == _revealRequest &&
+        widget.controller.hasClients) {
+      final list = _listKey.currentContext?.findRenderObject();
+      final position = widget.controller.position;
+      if (list is! RenderSliverList || !position.hasContentDimensions) return;
+      final first = list.firstChild;
+      final last = list.lastChild;
+      if (first == null || last == null) return;
+
+      final firstIndex = list.indexOf(first);
+      final lastIndex = list.indexOf(last);
+      if (index >= firstIndex && index <= lastIndex) {
+        RenderBox child = first;
+        while (list.indexOf(child) < index) {
+          child = list.childAfter(child)!;
+        }
+        final start = list.childScrollOffset(child)!;
+        final end = start + child.size.height;
+        if (start < position.pixels ||
+            end > position.pixels + position.viewportDimension) {
+          await position.ensureVisible(
+            child,
+            alignment: 0.3,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOut,
+          );
+        }
+        return;
+      }
+
+      // ประมาณตำแหน่งจากความสูงจริงของแถวที่ layout แล้ว และปรับช่วงค้นหา
+      // หลังการเลื่อนทุกครั้ง เพราะชื่อหัวข้อมีความยาวต่างกัน
+      final firstOffset = list.childScrollOffset(first)!;
+      final lastEnd = list.childScrollOffset(last)! + last.size.height;
+      final average = (lastEnd - firstOffset) / (lastIndex - firstIndex + 1);
+      final pixels = position.pixels;
+      if (index < firstIndex) {
+        upper = pixels;
+      } else {
+        lower = pixels;
+      }
+      final maxOffset = (upper ?? position.maxScrollExtent).clamp(
+        0.0,
+        position.maxScrollExtent,
+      );
+      if (maxOffset <= lower) return;
+      final estimate =
+          firstOffset +
+          (index - firstIndex) * average -
+          position.viewportDimension * 0.3;
+      final margin = (maxOffset - lower) * 0.1;
+      final next = estimate.clamp(lower + margin, maxOffset - margin);
+      if ((next - pixels).abs() < 0.5) return;
+      position.jumpTo(next);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomScrollView(
+      controller: widget.controller,
+      slivers: [
+        SliverList(
+          key: _listKey,
+          delegate: SliverChildBuilderDelegate(
+            widget.itemBuilder,
+            childCount: widget.itemCount,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// หนึ่งแถวของสารบัญ
 ///
 /// [stacked] = false: แถวเดียว (จอกว้าง) — เลข | ชื่อหัวข้อ | ป้ายอ้างอิง
@@ -283,6 +417,7 @@ class TocRow extends StatefulWidget {
   final VoidCallback onTap;
   final bool stacked;
   final bool showNumber;
+  final bool compact;
 
   const TocRow({
     super.key,
@@ -295,6 +430,7 @@ class TocRow extends StatefulWidget {
     this.highlighted = false,
     this.stacked = false,
     this.showNumber = true,
+    this.compact = false,
   });
 
   // ความกว้างคอลัมน์ป้ายอ้างอิงในโหมดแถวเดียว
@@ -316,10 +452,10 @@ class _TocRowState extends State<TocRow> {
               ? Color.lerp(TColors.buttonPrimary, Colors.white, 0.45)!
               : TColors.buttonPrimary)
         : tocMutedColor(context);
-    final actions = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: widget.actionsBuilder(iconColor),
-    );
+    final actionItems = widget.actionsBuilder(iconColor);
+    final actions = widget.compact
+        ? Wrap(alignment: WrapAlignment.end, children: actionItems)
+        : Row(mainAxisSize: MainAxisSize.min, children: actionItems);
     final blueChip = TocRefChip(
       text: tocShortBlueRef(widget.blueRef),
       tooltip: widget.blueRef.trim(),
@@ -336,7 +472,16 @@ class _TocRowState extends State<TocRow> {
     final hasRed = tocShortRedRef(widget.redRef).isNotEmpty;
 
     final Widget content;
-    if (widget.stacked) {
+    if (widget.compact) {
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          widget.title,
+          const SizedBox(height: 2),
+          Align(alignment: Alignment.centerRight, child: actions),
+        ],
+      );
+    } else if (widget.stacked) {
       content = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -384,12 +529,16 @@ class _TocRowState extends State<TocRow> {
       );
     }
 
+    final selectionColor = widget.compact ? TColors.info : TColors.error;
     final hoverColor = TColors.buttonPrimary.withValues(
-      alpha: dark ? 0.12 : 0.045,
+      alpha: widget.compact ? (dark ? 0.17 : 0.07) : (dark ? 0.12 : 0.045),
     );
-    final highlightBg = TColors.error.withValues(alpha: dark ? 0.12 : 0.04);
+    final highlightBg = selectionColor.withValues(
+      alpha: widget.compact ? (dark ? 0.23 : 0.09) : (dark ? 0.12 : 0.04),
+    );
 
     return MouseRegion(
+      cursor: widget.compact ? SystemMouseCursors.click : MouseCursor.defer,
       onEnter: (_) => setState(() => _hovering = true),
       onExit: (_) => setState(() => _hovering = false),
       child: Material(
@@ -405,17 +554,20 @@ class _TocRowState extends State<TocRow> {
                 left: BorderSide(
                   width: 3,
                   color: widget.highlighted
-                      ? TColors.error
+                      ? selectionColor
                       : Colors.transparent,
                 ),
-                bottom: BorderSide(color: tocDividerColor(context)),
+                bottom: BorderSide(
+                  color: tocDividerColor(context),
+                  width: widget.compact ? 0.5 : 1,
+                ),
               ),
             ),
             padding: EdgeInsets.fromLTRB(
-              13,
-              widget.stacked ? 10 : 4,
-              widget.stacked ? 8 : 12,
-              widget.stacked ? 8 : 4,
+              widget.compact ? 7 : 13,
+              widget.compact ? 8 : (widget.stacked ? 10 : 4),
+              widget.compact ? 6 : (widget.stacked ? 8 : 12),
+              widget.compact ? 4 : (widget.stacked ? 8 : 4),
             ),
             child: Row(
               crossAxisAlignment: widget.stacked

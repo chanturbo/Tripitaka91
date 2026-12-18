@@ -33,12 +33,14 @@ class SearchShowPagesTitleList extends StatefulWidget {
   // ชื่อหนังสือ (เช่น "มหาวิภังค์ เล่ม ๑ ภาค ๑") ต่อจาก "เล่ม X" ในหัวเรื่อง
   // PDF ที่ส่งออก — ว่างได้ถ้าผู้เรียกไม่มีให้ (ไม่กระทบการแสดงผลหน้าจอปกติ)
   final String bookTitle;
+  final Widget? bookHeader;
   const SearchShowPagesTitleList({
     super.key,
     required this.bookid,
     required this.isMobile,
     required this.online,
     this.bookTitle = '',
+    this.bookHeader,
   });
 
   @override
@@ -50,6 +52,7 @@ class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
   List<String> dataTitle = [];
   int loadedRecordsTitle = 0;
   bool loadingTitle = false;
+  bool hasMoreData = true;
   int pageTitle = 1;
   late TextTitleReplace textTitleReplace;
   final ScrollController _scrollControllerTitle = ScrollController();
@@ -69,21 +72,40 @@ class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
 
   @override
   void dispose() {
+    _scrollControllerTitle.dispose();
     audioPlayerManager.dispose();
     super.dispose();
   }
 
   void _scrollListener() {
-    if (_scrollControllerTitle.offset >=
-            _scrollControllerTitle.position.maxScrollExtent &&
-        !_scrollControllerTitle.position.outOfRange) {
+    if (!_scrollControllerTitle.hasClients) return;
+    final position = _scrollControllerTitle.position;
+    if (position.hasContentDimensions &&
+        position.extentAfter == 0 &&
+        !position.outOfRange) {
+      _loadNextPage();
+    }
+  }
+
+  void _loadNextPage() {
+    if (!loadingTitle && hasMoreData) {
       widget.online ? _fetchDataTitle() : _fetchDataTitleInBook();
     }
   }
 
+  // จอใหญ่บางจอแสดงข้อมูลหน้าแรกได้ทั้งหมด จึงโหลดต่อเมื่อยังเลื่อนลงไม่ได้
+  void _loadMoreIfViewportEmpty() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollControllerTitle.hasClients) return;
+      if (_scrollControllerTitle.position.maxScrollExtent == 0) {
+        _loadNextPage();
+      }
+    });
+  }
+
   Future<void> _fetchDataTitleInBook() async {
     int recordsPerPage = 10;
-    if (!loadingTitle) {
+    if (!loadingTitle && hasMoreData) {
       setState(() {
         loadingTitle = true;
       });
@@ -99,9 +121,11 @@ class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
         setState(() {
           loadedRecordsTitle += newData.length;
           dataTitle.addAll(newData);
+          hasMoreData = newData.isNotEmpty;
           loadingTitle = false;
           pageTitle++;
         });
+        if (newData.isNotEmpty) _loadMoreIfViewportEmpty();
       } catch (e) {
         // ignore: avoid_print
         print('Database Error: $e');
@@ -114,7 +138,7 @@ class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
   }
 
   Future<void> _fetchDataTitle() async {
-    if (!loadingTitle) {
+    if (!loadingTitle && hasMoreData) {
       setState(() {
         loadingTitle = true;
       });
@@ -146,19 +170,23 @@ class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
           setState(() {
             loadedRecordsTitle += newData.length;
             dataTitle.addAll(newData);
+            hasMoreData = newData.isNotEmpty;
             loadingTitle = false;
             pageTitle++;
           });
+          if (newData.isNotEmpty) _loadMoreIfViewportEmpty();
         } else {
           // ignore: use_build_context_synchronously
           _showSnackbar(context, '${jsonResponse['message']}');
           setState(() {
+            hasMoreData = false;
             loadingTitle = false;
           });
         }
       } else {
         // ignore: avoid_print
         print('HTTP Error: ${response.statusCode}');
+        setState(() => loadingTitle = false);
       }
     }
   }
@@ -294,6 +322,7 @@ class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
         dataTitle = [];
         loadedRecordsTitle = 0;
         loadingTitle = false;
+        hasMoreData = true;
         pageTitle = 1;
         widget.online ? _fetchDataTitle() : _fetchDataTitleInBook();
       },
@@ -308,266 +337,276 @@ class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final showDetailsBelowTitle =
         widget.isMobile || screenWidth <= ResponsiveLayoutClass.tabletMaxWidth;
-    return Scaffold(
-      backgroundColor: adaptiveSurfaceColor(context),
-      body: Column(
-        children: [
-          _buildTableHeader(),
-          Expanded(
-            child: NotificationListener(
-              onNotification: (ScrollNotification scrollInfo) {
-                if (scrollInfo is ScrollEndNotification &&
-                    scrollInfo.metrics.pixels ==
-                        scrollInfo.metrics.maxScrollExtent) {
-                  widget.online ? _fetchDataTitle() : _fetchDataTitleInBook();
+    final rows = SliverList.builder(
+      itemCount: loadedRecordsTitle + 1,
+      itemBuilder: (context, index) {
+        if (index == loadedRecordsTitle) {
+          return loadingTitle
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Center(
+                    child: SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    ),
+                  ),
+                )
+              : (loadedRecordsTitle == 0)
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 48),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.menu_book_outlined,
+                        size: 56,
+                        color: tocMutedColor(context),
+                      ),
+                      const SizedBox(height: 12),
+                      Center(
+                        child: ATextTitleLarge(
+                          text:
+                              'เล่ม ${widget.bookid} ไม่พบหัวข้อธรรมสำหรับแสดงผล',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Center(
+                        child: Text(
+                          'กรุณาคลิกที่ปุ่มเปิดหน้าที่อ่านล่าสุด',
+                          style: TextStyle(color: tocMutedColor(context)),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : const SizedBox.shrink();
+        }
+        final entry = dataTitle[index];
+        final titleText = textTitleReplace.extractText(entry);
+        final bookBlue = textTitleReplace.getBookBlue(entry);
+        final bookRed = textTitleReplace.getBookRed(entry);
+        final titleWithoutReference = titleText.replaceAll(bookBlue, '');
+        final bookIds = textTitleReplace.getBookId(entry);
+        final pageId = textTitleReplace.getPageId(entry);
+        final bookLine = textTitleReplace.getLineId(entry);
+        final pageSub = textTitleReplace.getPageSubFromTitle(
+          entry,
+          bookIds,
+          pageId,
+        );
+        final topicUrl = '$tURLmain$bookIds-$pageId$pageSub-$bookLine.htm';
+        final marked = textTitleReplace.getMark(entry) == 'TRUE';
+        final actionSize = widget.isMobile ? 20.0 : 18.0;
+        List<Widget> buildActions(Color iconColor) => [
+          if (widget.online || volumeHelper.showVolume)
+            TocRowAction(
+              icon: Icons.volume_up_rounded,
+              tooltip: 'ฟังเสียงอ่าน',
+              size: actionSize + 1,
+              color: iconColor,
+              onTap: () async {
+                if (!await ensureOnlineSpeechConsent(context)) {
+                  return;
                 }
-                return false;
+                // ignore: use_build_context_synchronously
+                LoadingDialog.show(context);
+                String noTitleCate = textTitleReplace.getCate(entry);
+                String noTitle = textTitleReplace.getNo(entry);
+
+                final txtTitle = textTitleReplace.replaceText(
+                  titleText,
+                  bookBlue,
+                );
+
+                String filename = noTitleCate.replaceAll('.', '');
+                filename =
+                    '$filename-$noTitle-$bookIds-$pageId$pageSub-$bookLine';
+                await audioPlayerManager.playAudio('1', filename, txtTitle);
+
+                // ignore: use_build_context_synchronously
+                LoadingDialog.hide(context);
               },
-              child: ListView.builder(
-                controller: _scrollControllerTitle,
-                itemCount: loadedRecordsTitle + 1,
-                itemBuilder: (context, index) {
-                  if (index == loadedRecordsTitle) {
-                    return loadingTitle
-                        ? const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 24),
-                            child: Center(
-                              child: SizedBox(
-                                width: 28,
-                                height: 28,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.5,
-                                ),
-                              ),
-                            ),
-                          )
-                        : (loadedRecordsTitle == 0)
-                        ? Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 48),
-                            child: Column(
-                              children: [
-                                Icon(
-                                  Icons.menu_book_outlined,
-                                  size: 56,
-                                  color: tocMutedColor(context),
-                                ),
-                                const SizedBox(height: 12),
-                                Center(
-                                  child: ATextTitleLarge(
-                                    text:
-                                        'เล่ม ${widget.bookid} ไม่พบหัวข้อธรรมสำหรับแสดงผล',
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Center(
-                                  child: Text(
-                                    'กรุณาคลิกที่ปุ่มเปิดหน้าที่อ่านล่าสุด',
-                                    style: TextStyle(
-                                      color: tocMutedColor(context),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        : const SizedBox.shrink();
-                  }
-                  final entry = dataTitle[index];
-                  final titleText = textTitleReplace.extractText(entry);
-                  final bookBlue = textTitleReplace.getBookBlue(entry);
-                  final bookRed = textTitleReplace.getBookRed(entry);
-                  final titleWithoutReference = titleText.replaceAll(
-                    bookBlue,
-                    '',
-                  );
-                  final bookIds = textTitleReplace.getBookId(entry);
-                  final pageId = textTitleReplace.getPageId(entry);
-                  final bookLine = textTitleReplace.getLineId(entry);
-                  final pageSub = textTitleReplace.getPageSubFromTitle(
-                    entry,
-                    bookIds,
-                    pageId,
-                  );
-                  final topicUrl =
-                      '$tURLmain$bookIds-$pageId$pageSub-$bookLine.htm';
-                  final marked = textTitleReplace.getMark(entry) == 'TRUE';
-                  final actionSize = widget.isMobile ? 20.0 : 18.0;
-                  List<Widget> buildActions(Color iconColor) => [
-                    if (widget.online || volumeHelper.showVolume)
-                      TocRowAction(
-                        icon: Icons.volume_up_rounded,
-                        tooltip: 'ฟังเสียงอ่าน',
-                        size: actionSize + 1,
-                        color: iconColor,
-                        onTap: () async {
-                          if (!await ensureOnlineSpeechConsent(context)) {
-                            return;
-                          }
-                          // ignore: use_build_context_synchronously
-                          LoadingDialog.show(context);
-                          String noTitleCate = textTitleReplace.getCate(entry);
-                          String noTitle = textTitleReplace.getNo(entry);
-
-                          final txtTitle = textTitleReplace.replaceText(
-                            titleText,
-                            bookBlue,
-                          );
-
-                          String filename = noTitleCate.replaceAll('.', '');
-                          filename =
-                              '$filename-$noTitle-$bookIds-$pageId$pageSub-$bookLine';
-                          await audioPlayerManager.playAudio(
-                            '1',
-                            filename,
-                            txtTitle,
-                          );
-
-                          // ignore: use_build_context_synchronously
-                          LoadingDialog.hide(context);
-                        },
-                      ),
-                    TocRowAction(
-                      icon: Icons.copy_rounded,
-                      tooltip: 'คัดลอก',
-                      size: actionSize,
-                      color: iconColor,
-                      onTap: () async {
-                        await Clipboard.setData(
-                          ClipboardData(
-                            text:
-                                '$titleWithoutReference สรุปเนื้อความจากพระไตรปิฎก ฉบับ มมร. เล่ม $bookIds หน้า $pageId บรรทัด $bookLine อ่านรายละเอียด -> $topicUrl',
-                          ),
-                        );
-                        if (!context.mounted) return;
-                        _showSnackbar(context, 'คัดลอกข้อมูลเรียบร้อยแล้ว');
-                      },
-                    ),
-                    TocRowAction(
-                      icon: Icons.share_rounded,
-                      tooltip: 'แชร์เป็นรูปภาพ',
-                      size: actionSize,
-                      color: iconColor,
-                      onTap: () async {
-                        sharedImageGenerator.generateAndShare(
-                          context: context,
-                          bookTitle: '$titleWithoutReference ',
-                          bookid: bookIds,
-                          pageid: '$pageId$pageSub',
-                          lineid: bookLine,
-                          bookBlue: bookBlue,
-                          bookRed: bookRed,
-                        );
-                      },
-                    ),
-                    TocRowAction(
-                      icon: Icons.language_rounded,
-                      tooltip: 'เปิดในโหมดเว็บ',
-                      size: actionSize,
-                      color: iconColor,
-                      onTap: () => openLinkInNewTab(topicUrl),
-                    ),
-                    if (usersChk != null)
-                      SizedBox(
-                        width: 32,
-                        height: 32,
-                        child: PopupMenuButton<String>(
-                          tooltip: 'เพิ่มเติม',
-                          padding: EdgeInsets.zero,
-                          iconSize: actionSize,
-                          icon: Icon(Icons.more_vert, color: iconColor),
-                          onSelected: (value) {
-                            switch (value) {
-                              case 'edit':
-                                _showInputDialog(
-                                  context,
-                                  titleText,
-                                  textTitleReplace.getNo(entry),
-                                  textTitleReplace.getCate(entry),
-                                );
-                                break;
-                              case 'speak':
-                                showDialog(
-                                  context: context,
-                                  builder: (BuildContext context) {
-                                    return AlertDialog(
-                                      contentPadding: const EdgeInsets.all(5),
-                                      title: const Text('แจ้งการอ่านออกเสียง'),
-                                      content: const EditSpeakScreen(
-                                        comments: '-',
-                                      ),
-                                      actions: <Widget>[
-                                        TextButton(
-                                          onPressed: () {
-                                            Navigator.of(context).pop();
-                                          },
-                                          child: const Text('ปิดหน้าจอ'),
-                                        ),
-                                      ],
-                                    );
-                                  },
-                                );
-                                break;
-                            }
-                          },
-                          itemBuilder: (context) => [
-                            if (usersChk.levelAccess == '1')
-                              const PopupMenuItem(
-                                value: 'edit',
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.edit, size: 18),
-                                    SizedBox(width: 8),
-                                    Text('แก้ไขหัวข้อ'),
-                                  ],
-                                ),
-                              ),
-                            const PopupMenuItem(
-                              value: 'speak',
-                              child: Row(
-                                children: [
-                                  Icon(Icons.record_voice_over, size: 18),
-                                  SizedBox(width: 8),
-                                  Text('แจ้งการอ่านออกเสียง'),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ];
-                  return TocRow(
-                    number: index + 1,
-                    highlighted: marked,
-                    stacked: showDetailsBelowTitle,
-                    title: _showText(titleWithoutReference, marked),
-                    blueRef: textTitleReplace.extractRemainingText(entry),
-                    redRef: 'เล่มสีแดง $bookRed',
-                    actionsBuilder: buildActions,
-                    onTap: () {
-                      audioPlayerManager.stop();
-                      Navigator.push(
+            ),
+          TocRowAction(
+            icon: Icons.copy_rounded,
+            tooltip: 'คัดลอก',
+            size: actionSize,
+            color: iconColor,
+            onTap: () async {
+              await Clipboard.setData(
+                ClipboardData(
+                  text:
+                      '$titleWithoutReference สรุปเนื้อความจากพระไตรปิฎก ฉบับ มมร. เล่ม $bookIds หน้า $pageId บรรทัด $bookLine อ่านรายละเอียด -> $topicUrl',
+                ),
+              );
+              if (!context.mounted) return;
+              _showSnackbar(context, 'คัดลอกข้อมูลเรียบร้อยแล้ว');
+            },
+          ),
+          TocRowAction(
+            icon: Icons.share_rounded,
+            tooltip: 'แชร์เป็นรูปภาพ',
+            size: actionSize,
+            color: iconColor,
+            onTap: () async {
+              sharedImageGenerator.generateAndShare(
+                context: context,
+                bookTitle: '$titleWithoutReference ',
+                bookid: bookIds,
+                pageid: '$pageId$pageSub',
+                lineid: bookLine,
+                bookBlue: bookBlue,
+                bookRed: bookRed,
+              );
+            },
+          ),
+          TocRowAction(
+            icon: Icons.language_rounded,
+            tooltip: 'เปิดในโหมดเว็บ',
+            size: actionSize,
+            color: iconColor,
+            onTap: () => openLinkInNewTab(topicUrl),
+          ),
+          if (usersChk != null)
+            SizedBox(
+              width: 32,
+              height: 32,
+              child: PopupMenuButton<String>(
+                tooltip: 'เพิ่มเติม',
+                padding: EdgeInsets.zero,
+                iconSize: actionSize,
+                icon: Icon(Icons.more_vert, color: iconColor),
+                onSelected: (value) {
+                  switch (value) {
+                    case 'edit':
+                      _showInputDialog(
                         context,
-                        MaterialPageRoute(
-                          builder: (context) => Tri91PageViewHtml(
-                            triBookid: bookIds,
-                            triPageid: int.parse(pageId),
-                            triBookline: bookLine,
-                            triBookPageSub: pageSub,
-                            chkSearch: '',
-                            isMobile: widget.isMobile,
-                            online: widget.online,
-                            highlightCurrentTopic: true,
-                          ),
-                        ),
+                        titleText,
+                        textTitleReplace.getNo(entry),
+                        textTitleReplace.getCate(entry),
                       );
-                    },
-                  );
+                      break;
+                    case 'speak':
+                      showDialog(
+                        context: context,
+                        builder: (BuildContext context) {
+                          return AlertDialog(
+                            contentPadding: const EdgeInsets.all(5),
+                            title: const Text('แจ้งการอ่านออกเสียง'),
+                            content: const EditSpeakScreen(comments: '-'),
+                            actions: <Widget>[
+                              TextButton(
+                                onPressed: () {
+                                  Navigator.of(context).pop();
+                                },
+                                child: const Text('ปิดหน้าจอ'),
+                              ),
+                            ],
+                          );
+                        },
+                      );
+                      break;
+                  }
                 },
+                itemBuilder: (context) => [
+                  if (usersChk.levelAccess == '1')
+                    const PopupMenuItem(
+                      value: 'edit',
+                      child: Row(
+                        children: [
+                          Icon(Icons.edit, size: 18),
+                          SizedBox(width: 8),
+                          Text('แก้ไขหัวข้อ'),
+                        ],
+                      ),
+                    ),
+                  const PopupMenuItem(
+                    value: 'speak',
+                    child: Row(
+                      children: [
+                        Icon(Icons.record_voice_over, size: 18),
+                        SizedBox(width: 8),
+                        Text('แจ้งการอ่านออกเสียง'),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ];
+        return TocRow(
+          number: index + 1,
+          highlighted: marked,
+          stacked: showDetailsBelowTitle,
+          title: _showText(titleWithoutReference, marked),
+          blueRef: textTitleReplace.extractRemainingText(entry),
+          redRef: 'เล่มสีแดง $bookRed',
+          actionsBuilder: buildActions,
+          onTap: () {
+            audioPlayerManager.stop();
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => Tri91PageViewHtml(
+                  triBookid: bookIds,
+                  triPageid: int.parse(pageId),
+                  triBookline: bookLine,
+                  triBookPageSub: pageSub,
+                  chkSearch: '',
+                  isMobile: widget.isMobile,
+                  online: widget.online,
+                  highlightCurrentTopic: true,
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    // ให้ข้อมูลหนังสือเลื่อนพ้นจอ แต่ตรึงหัวสารบัญไว้เหนือรายการ
+    return CustomScrollView(
+      controller: _scrollControllerTitle,
+      slivers: [
+        if (widget.bookHeader != null)
+          SliverToBoxAdapter(child: widget.bookHeader),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          sliver: DecoratedSliver(
+            decoration: BoxDecoration(
+              color: adaptiveSurfaceColor(context),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: tocDividerColor(context)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.04),
+                  blurRadius: 16,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            sliver: SliverPadding(
+              padding: const EdgeInsets.fromLTRB(1, 1, 1, 6),
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  PinnedHeaderSliver(
+                    child: ColoredBox(
+                      color: adaptivePageColor(context),
+                      child: ClipRRect(
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(15),
+                        ),
+                        child: _buildTableHeader(),
+                      ),
+                    ),
+                  ),
+                  rows,
+                ],
               ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

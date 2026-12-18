@@ -586,34 +586,12 @@ class _BookShowTitleState extends State<BookShowTitle> {
                 // จำกัดความกว้างบนจอใหญ่มาก ไม่ให้แถวสารบัญยืดจนสายตา
                 // ต้องกวาดไกลระหว่างชื่อหัวข้อกับป้ายอ้างอิง
                 constraints: const BoxConstraints(maxWidth: 1280),
-                child: Column(
-                  children: <Widget>[
-                    _buildBookHeaderCard(compact: false),
-                    Expanded(
-                      child: Container(
-                        margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                        clipBehavior: Clip.antiAlias,
-                        decoration: BoxDecoration(
-                          color: adaptiveSurfaceColor(context),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: tocDividerColor(context)),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.04),
-                              blurRadius: 16,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: SearchShowPagesTitleList(
-                          bookid: widget.triBookid,
-                          isMobile: widget.isMobile,
-                          online: widget.online,
-                          bookTitle: bookTitleTri91,
-                        ),
-                      ),
-                    ),
-                  ],
+                child: SearchShowPagesTitleList(
+                  bookid: widget.triBookid,
+                  isMobile: widget.isMobile,
+                  online: widget.online,
+                  bookTitle: bookTitleTri91,
+                  bookHeader: _buildBookHeaderCard(compact: false),
                 ),
               ),
             ),
