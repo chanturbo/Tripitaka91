@@ -18,6 +18,8 @@ require_once 'log_edit_proposal.php';
 require_once 'speech_report_edit.php';
 require_once 'speech_report_list.php';
 require_once 'editorial_workflow.php';
+require_once 'user_permissions.php';
+require_once 'title_edit.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -40,15 +42,104 @@ function member_total_pages(int $total, int $limit): int
 try {
     $db = new Database();
     $conn = $db->getConnection();
+    if ($_SERVER['REQUEST_METHOD']==='POST' && $action!=='community') {
+        $conn->exec(defined('MEMBER_APP_REQUEST') ? "SET @tri91_origin='app'" : "SET @tri91_origin='web'");
+    }
+
+    // ลงคะแนนยืนยัน (ขั้นที่ 1) ได้เฉพาะผู้ที่ผู้ดูแลมอบสิทธิ์ หรือผู้ดูแลเอง
+    // การอนุมัติใช้จริง (ขั้นที่ 2) ยังเป็นของผู้ดูแลที่ confirm_*.php/admin_api.php
+    $voteKind = [
+        'review_confirm' => 'logedit',
+        'pending_confirm_submit' => 'logedit',
+        'editorial_speech_confirm' => 'voice',
+    ][$action] ?? null;
+    if ($voteKind !== null && !tri91_user_can($conn, $username, $voteKind)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => tri91_permission_denied_message($voteKind)], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
 
     switch ($action) {
+
+        case 'my_permissions': {
+            header('Cache-Control: no-store');
+            echo json_encode(['success' => true, 'permissions' => tri91_user_permissions($conn, $username)], JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
+        // งานผู้ดูแลจากแอป (ผ่าน app_member_api.php ซึ่งยืนยันตัวตนรายบัญชีแล้ว)
+        // แทน endpoint เดิมที่เชื่อแค่ token กลางของแอป (ปิดใช้แล้ว):
+        //   admin_set_permission kind voice|logedit|admin ← user_confirm_voice/admin.php
+        //   admin_confirm_registration                    ← user_confirm_regis.php
+        //   admin_reset_password (สุ่มรหัสชั่วคราวให้)        ← user_reset_pass.php
+        //   admin_edit_title                              ← showtitleedit.php
+        // หน้าเว็บใช้ admin_api.php ซึ่งเรียกฟังก์ชันชุดเดียวกันใน user_permissions.php
+        case 'admin_confirm_registration':
+        case 'admin_reset_password':
+        case 'admin_edit_title':
+        case 'admin_set_permission': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !member_csrf_check($_POST['csrf_token'] ?? null)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'เซสชันหมดอายุ กรุณาโหลดหน้าใหม่'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            if (!member_is_admin($conn)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'ต้องเป็นผู้ดูแลระบบเท่านั้น'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            $target = (string) ($_POST['target'] ?? '');
+            $kind = (string) ($_POST['kind'] ?? '');
+            $grant = ($_POST['grant'] ?? '1') === '1';
+            $actorEmail = $me['email'] ?? $username;
+            if ($action === 'admin_confirm_registration') {
+                $result = tri91_confirm_registration($conn, $target, $actorEmail, $username);
+            } elseif ($action === 'admin_reset_password') {
+                // ห้ามแคช: คำตอบมีรหัสผ่านชั่วคราว
+                header('Cache-Control: no-store');
+                $result = tri91_reset_password($conn, $target, null, $actorEmail, $username);
+            } elseif ($action === 'admin_edit_title') {
+                $result = tri91_edit_title(
+                    $conn,
+                    trim((string) ($_POST['tripitaka91no'] ?? '')),
+                    trim((string) ($_POST['tripitaka91code'] ?? '')),
+                    (string) ($_POST['titledetail'] ?? ''),
+                    $actorEmail,
+                    $username
+                );
+            } elseif ($kind === 'admin') {
+                $result = tri91_set_admin($conn, $target, $grant, $actorEmail, $username);
+            } else {
+                $result = tri91_set_permission($conn, $target, $kind, $grant, $actorEmail, $username);
+            }
+            echo json_encode($result, JSON_UNESCAPED_UNICODE);
+            break;
+        }
+        case 'community':
+            header('Cache-Control: no-store');
+            require_once __DIR__ . '/review_community.php';
+            try {
+                if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !is_string($_POST['csrf_token'] ?? null)
+                    || !member_csrf_check($_POST['csrf_token'])) {
+                    throw new InvalidArgumentException('กรุณาเปิดหน้าใหม่และเข้าสู่ระบบ');
+                }
+                $result = review_community($conn, $username, $_POST);
+            } catch (InvalidArgumentException $e) {
+                $result = editorial_result(false, $e->getMessage());
+            } catch (Throwable $e) {
+                http_response_code(500);
+                $result = editorial_result(false, 'เปิดระบบตรวจชำระไม่ได้ กรุณาติดต่อผู้ดูแล');
+            }
+            echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            break;
         case 'reader_reports':
         case 'submit_reader_reports':
+            require_once __DIR__.'/review_flag.php';
             require_once __DIR__ . '/reader_reports.php';
             header('Cache-Control: no-store');
             try {
                 if ($action === 'reader_reports') {
-                    $result = ['success' => true, 'csrf' => member_csrf_token()];
+                    $result = ['success' => true, 'csrf' => member_csrf_token(), 'community'=>review_enabled($conn)];
                     if (isset($_GET['page'])) {
                         $result['lines'] = reader_report_lines($conn, $_GET);
                     }

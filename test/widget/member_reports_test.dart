@@ -67,9 +67,36 @@ void main() {
                 final action = find.text('ยืนยันข้อมูล');
                 await tester.ensureVisible(action);
                 await tester.pumpAndSettle();
+                if (tab == 2) {
+                  final confirmAction = find.ancestor(
+                    of: action,
+                    matching: find.byType(ReportAction),
+                  );
+                  final material = tester.widget<Material>(
+                    find.descendant(
+                      of: confirmAction,
+                      matching: find.byType(Material),
+                    ),
+                  );
+                  expect(material.color, reportGreen(tester.element(action)));
+                }
                 await tester.tap(action);
                 await tester.pumpAndSettle();
                 expect(find.byType(Dialog), findsOneWidget);
+                if (tab == 2) {
+                  final button = tester.widget<FilledButton>(
+                    find.ancestor(
+                      of: find.text('ยืนยัน'),
+                      matching: find.byWidgetPredicate(
+                        (w) => w is FilledButton,
+                      ),
+                    ),
+                  );
+                  expect(
+                    button.style!.backgroundColor!.resolve({}),
+                    reportGreen(tester.element(find.text('ยืนยัน'))),
+                  );
+                }
                 await tester.tap(find.text('ยกเลิก'));
                 await tester.pumpAndSettle();
                 final people = find.text('ผู้ยืนยัน 0 ท่าน');

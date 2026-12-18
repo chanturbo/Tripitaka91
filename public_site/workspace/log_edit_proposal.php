@@ -196,6 +196,7 @@ function le_submit_proposal(PDO $conn, array $position, string $username, string
         $release = $detail['returned_for_revision'] ? ', bucket = NULL, book_detail_old = :current_text' : '';
         $params = $position + ['proposal' => $proposal];
         if ($detail['returned_for_revision']) $params['current_text'] = $detail['current_text'];
+        $conn->prepare('SET @tri91_editor = ?')->execute([$username]);
         $conn->prepare("UPDATE log_edit SET book_detail_new = :proposal, book_confirm = 1,
             tripitaka91_dateedit = NOW(), tripitaka91_dateedit1 = CURDATE()$release WHERE $where AND book_suscess = 0")
             ->execute($params);

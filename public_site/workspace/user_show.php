@@ -34,6 +34,8 @@ try {
         $conditions[] = "level_access = 1";
     } elseif ($filter == 'ผู้มีสิทธิ์ยืนยันเสียงอ่าน') {
         $conditions[] = "permission_voice = 1";
+    } elseif ($filter == 'ผู้มีสิทธิ์ยืนยันคำผิด-คำถูก') {
+        $conditions[] = "permission_logedit = 1";
     } elseif ($filter == 'รอการยืนยัน') {
         $conditions[] = "active = 0";
     }

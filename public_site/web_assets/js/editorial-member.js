@@ -63,6 +63,8 @@
                         dialog.showModal();
                         get('reason').focus();
                     });
+                } else if (panel.dataset.canConfirm !== '1') {
+                    actions.append(`ยืนยันแล้ว ${item.words_comfirm ?? 0} คน (ต้องได้รับสิทธิ์ยืนยันคำอ่าน)`);
                 } else {
                     addButton(actions, 'ยืนยันคำอ่าน', async () => {
                         const response = await request('editorial_speech_confirm', {word: item.words, reading: item.words_speak}, true);

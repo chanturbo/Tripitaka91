@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /workspace/
+Disallow: /tri91_process.php
+Disallow: /tri91_process
+
+Sitemap: https://www.tripitaka91.com/sitemap.xml

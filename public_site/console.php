@@ -9,6 +9,9 @@ if (!member_logged_in() && isset($_GET['workflow'])) {
 }
 $db = new Database();
 member_require_admin($db->getConnection());
+require_once __DIR__.'/workspace/review_flag.php';
+$communityEnabled=review_enabled($db->getConnection());
+$communityReady=review_ready($db->getConnection());
 
 $me = member_current();
 $csrfToken = member_csrf_token();
@@ -130,6 +133,7 @@ $csrfToken = member_csrf_token();
                     <option value="ชื่อทั้งหมด">สมาชิกทั้งหมด</option>
                     <option value="Admin">Admin</option>
                     <option value="ผู้มีสิทธิ์ยืนยันเสียงอ่าน">ผู้มีสิทธิ์ยืนยันเสียงอ่าน</option>
+                    <option value="ผู้มีสิทธิ์ยืนยันคำผิด-คำถูก">ผู้มีสิทธิ์ยืนยันคำผิด-คำถูก</option>
                     <option value="รอการยืนยัน">รอการยืนยัน</option>
                 </select>
                 <input type="text" id="u-search" placeholder="ค้นหาด้วยชื่อผู้ใช้/ชื่อจริง">
@@ -189,9 +193,20 @@ $csrfToken = member_csrf_token();
     </div>
 
     <!-- ===================== ข้อโต้แย้ง ===================== -->
-    <div class="tab-panel" id="panel-editorial" data-csrf="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+    <div class="tab-panel" id="panel-editorial" data-csrf="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" data-community="<?= $communityEnabled ? '1' : '0' ?>">
         <section class="panel-member">
             <h2>อนุมัติตัวบทและตรวจเสียง</h2>
+            <?php if ($communityReady): ?>
+            <details>
+                <summary>จัดการผู้เชี่ยวชาญตรวจชำระ</summary>
+                <p>สิทธิ์นี้ใช้บันทึกผลตรวจในหน้าอภิปราย การอนุมัติตัวบทยังเป็นหน้าที่ของผู้ดูแล<?= $communityEnabled ? '' : ' · ระบบชุมชนยังปิดอยู่ มอบสิทธิ์ล่วงหน้าได้' ?></p>
+                <label>ชื่อบัญชีสมาชิก <input id="review-expert-name" maxlength="150"></label>
+                <label>สาขา <input id="review-specialty" maxlength="150"></label>
+                <label>วันสิ้นสุดสิทธิ์ (ถ้ามี) <input type="date" id="review-expiry"></label>
+                <div id="review-expert-actions"></div>
+                <p id="review-expert-result" role="status"></p>
+            </details>
+            <?php endif; ?>
             <form id="editorial-text-form" class="form-inline">
                 <label for="editorial-book">เล่ม</label><input class="form-control" id="editorial-book" name="book" type="number" min="1" max="91" required>
                 <label for="editorial-page">หน้า</label><input class="form-control" id="editorial-page" name="page" type="number" min="1" required>
@@ -632,6 +647,11 @@ $csrfToken = member_csrf_token();
         } else {
             html += '<button class="btn btn-xs btn-default act-set-voice" data-username="' + esc(u.username) + '" data-grant="1"><i class="fa fa-microphone"></i> ให้สิทธิ์เสียง</button>';
         }
+        if (u.permission_logedit == 1) {
+            html += '<button class="btn btn-xs btn-outline-danger act-set-logedit" data-username="' + esc(u.username) + '" data-grant="0"><i class="fa fa-times"></i> ยกเลิกสิทธิ์คำแก้</button>';
+        } else {
+            html += '<button class="btn btn-xs btn-default act-set-logedit" data-username="' + esc(u.username) + '" data-grant="1"><i class="fa fa-check-square-o"></i> ให้สิทธิ์คำแก้</button>';
+        }
         html += '<button class="btn btn-xs btn-default act-reset-pass" data-username="' + esc(u.username) + '"><i class="fa fa-key"></i> รีเซ็ตรหัสผ่าน</button>';
         return html;
     }
@@ -667,7 +687,8 @@ $csrfToken = member_csrf_token();
                     ? '<span class="status-badge status-confirmed">ใช้งานได้</span>'
                     : '<span class="status-badge status-pending">รอยืนยัน</span>') + '</td>';
                 html += '<td>' + (u.level_access == 1 ? '<span class="status-badge status-admin">Admin</span>' : '-')
-                    + (u.permission_voice == 1 ? ' <span class="status-badge status-confirmed">สิทธิ์เสียง</span>' : '') + '</td>';
+                    + (u.permission_voice == 1 ? ' <span class="status-badge status-confirmed">สิทธิ์เสียง</span>' : '')
+                    + (u.permission_logedit == 1 ? ' <span class="status-badge status-confirmed">สิทธิ์คำแก้</span>' : '') + '</td>';
                 html += '<td>' + userRowActions(u) + '</td>';
                 html += '</tr>';
             });
@@ -696,6 +717,12 @@ $csrfToken = member_csrf_token();
         } else if (btn.classList.contains('act-set-voice')) {
             var grantV = btn.getAttribute('data-grant');
             api('set_voice_permission', { username: username, grant: grantV }, 'POST').then(function () { loadUsersList(); });
+        } else if (btn.classList.contains('act-set-logedit')) {
+            var grantL = btn.getAttribute('data-grant');
+            api('set_logedit_permission', { username: username, grant: grantL }, 'POST').then(function (res) {
+                if (!res.success) { alert(res.message); return; }
+                loadUsersList();
+            });
         } else if (btn.classList.contains('act-reset-pass')) {
             document.getElementById('reset-pass-username').textContent = username;
             document.getElementById('reset-pass-value').value = '';

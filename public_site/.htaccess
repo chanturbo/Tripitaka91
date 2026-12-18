@@ -69,6 +69,10 @@ RewriteRule .* - [F,L]
 RewriteRule ^([^-]*)-([^-]*)-([^-]*)\.htm$ /tripitaka91.php?book=$1&page=$2&line=$3 [L,QSA]
 RewriteRule ^([^-]*)-([^-]*)-([^-]*)\.html$ /tripitaka91.php?book=$1&page=$2&line=$3 [L,QSA]
 
+# Sitemap ของหน้าอ่าน (ดู sitemap.php): /sitemap.xml = index, /sitemap-7.xml = เล่ม 7
+RewriteRule ^sitemap\.xml$ /sitemap.php [L]
+RewriteRule ^sitemap-([0-9]+)\.xml$ /sitemap.php?book=$1 [L]
+
 # /search (พร้อม query string เช่น /search?keyword=... หรือ /search/) เปิด
 # search.php แบบ internal rewrite (ไม่ redirect) แถบ URL ของเบราว์เซอร์จึงยัง
 # แสดงเป็น /search เหมือนเดิม ไม่เปลี่ยนไปโผล่เป็น /search.php ให้เห็น

@@ -25,12 +25,18 @@ header('Content-Type: application/json; charset=utf-8');
 
 // action ที่แอปเรียกผ่านทางนี้ได้ ที่เหลือแอปมี endpoint ของตัวเองอยู่แล้ว
 const APP_MEMBER_ACTIONS = [
+    'community',
     'my_disputes',
     'review_list',
     'review_confirm',
     'review_flag_invalid',
     'review_propose',
     'pending_confirm_return',
+    'my_permissions',
+    'admin_set_permission',
+    'admin_confirm_registration',
+    'admin_reset_password',
+    'admin_edit_title',
 ];
 
 // แฮชปลอม (ค่าเดียวกับ web_sso_token.php) ให้ hash_equals ทำงานเท่ากันเสมอ

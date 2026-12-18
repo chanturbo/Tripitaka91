@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:tripitaka91/widget/login/review_community.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
@@ -10,6 +11,7 @@ import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
 import 'member_api.dart';
 import 'member_paged_list.dart' show showMemberResult;
 import 'report_ui.dart';
+import 'vote_permission.dart';
 import 'package:tripitaka91/widget/login/correction_proposal_queue.dart';
 import 'package:tripitaka91/widget/login/loading_dialog.dart';
 import 'package:tripitaka91/widget/login/report_sort_control.dart';
@@ -575,7 +577,9 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
       builder: (BuildContext context) {
         return AlertDialog(
           title: const Text("แจ้งเตือน"),
-          content: const Text("คุณยังไม่ได้รับสิทธิ์การยืนยันการแก้ไขข้อมูล"),
+          content: const Text(
+            "คุณยังไม่ได้รับสิทธิ์ยืนยันคำผิด-คำถูก กรุณาติดต่อผู้ดูแลระบบ",
+          ),
           actions: <Widget>[
             TextButton(
               child: const Text("ตกลง"),
@@ -598,8 +602,9 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
     String proposal,
   ) async {
     Users? users = await getUsersList();
+    final allowed = await hasVotePermission(users, VotePermission.logEdit);
     if (!context.mounted) return;
-    if (users?.permissionLogEdit == '0') {
+    if (!allowed) {
       showPermissionDialog(context);
       return;
     }
@@ -759,6 +764,12 @@ class _ShowCorrectSaveState extends State<ShowCorrectSave> {
               ),
           ],
           actions: [
+            ReportAction(
+              'ประวัติและอภิปราย',
+              Icons.history,
+              onPressed: () =>
+                  openReviewCommunity(context, book, page, sub, line),
+            ),
             if (r['detail_new'] == null)
               ReportAction(
                 'เพิ่มข้อความที่น่าจะถูก',

@@ -41,6 +41,11 @@ $me = member_current();
 $memberName = (string) ($me['name'] ?? $me['username'] ?? '');
 $csrfToken = member_csrf_token();
 $isAdmin = member_is_admin($conn);
+require_once __DIR__ . '/workspace/user_permissions.php';
+// สิทธิ์ลงคะแนนยืนยัน ใช้ซ่อนปุ่มเท่านั้น member_api.php ตรวจซ้ำทุกครั้ง
+$memberPerms = tri91_user_permissions($conn, (string) ($me['username'] ?? ''));
+require_once __DIR__.'/workspace/review_flag.php';
+$communityEnabled = review_enabled($conn);
 
 // บัญชีที่ผูก Google ไว้ไม่เคยมีรหัสผ่านจริงให้กรอก (ดู google_auth.php) —
 // ไม่แสดงช่องกรอกรหัสผ่านตอนลบบัญชีสำหรับบัญชีกลุ่มนี้ ตรวจสอบสดจากฐานข้อมูล
@@ -96,6 +101,7 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
         <a href="#member-proposal-queue"><i class="fa fa-list-alt" aria-hidden="true"></i>คำแจ้งรอเสนอคำแก้</a>
         <a href="#member-confirm"><i class="fa fa-check-square-o" aria-hidden="true"></i>รอยืนยัน</a>
         <a href="#member-applied"><i class="fa fa-check-circle-o" aria-hidden="true"></i>แก้ไขแล้วของทุกคน</a>
+        <?php if ($communityEnabled): ?><a href="#member-community"><i class="fa fa-history" aria-hidden="true"></i>ประวัติและอภิปราย</a><?php endif; ?>
         <a href="#member-review"><i class="fa fa-search" aria-hidden="true"></i>ช่วยตรวจสอบ</a>
         <small>บัญชี</small>
         <a href="#member-account"><i class="fa fa-cog" aria-hidden="true"></i>ตั้งค่าบัญชี</a>
@@ -198,6 +204,13 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
         <div class="pager-row" id="my-list-pager"></div>
     </section>
 
+    <?php if ($communityEnabled): ?>
+    <section class="panel-member" id="member-community" aria-labelledby="community-title" data-csrf="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+        <h2 class="section-title tone-review" id="community-title"><span class="icon-chip"><i class="fa fa-history" aria-hidden="true"></i></span>ประวัติและการตรวจชำระร่วมกัน</h2>
+        <div id="review-community"></div>
+    </section>
+    <script defer src="/web_assets/js/review-community.js?v=<?= filemtime(__DIR__ . '/web_assets/js/review-community.js') ?>"></script>
+    <?php endif; ?>
     <section class="panel-member" id="member-applied" aria-labelledby="member-applied-title">
         <h2 class="section-title tone-review" id="member-applied-title"><span class="icon-chip"><i class="fa fa-check-circle-o" aria-hidden="true"></i></span> รายการแก้ไขแล้วของทุกคน</h2>
         <form id="applied-list-filter" class="applied-list-filter" aria-label="กรองรายการแก้ไขแล้ว">
@@ -259,8 +272,11 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
             แค่รอสมาชิกคนอื่นช่วยยืนยันว่าถูกต้องจริงก่อนผู้ดูแลระบบจะนำไปใช้งาน
             (ไม่สามารถยืนยันรายการที่คุณแจ้งเองได้)
         </p>
+        <?php if (!$memberPerms['logedit']): ?>
+        <p class="alert alert-info">การยืนยันคำผิด-คำถูกต้องได้รับสิทธิ์จากผู้ดูแลระบบก่อน คุณดูรายการได้ แต่ยังกดยืนยันไม่ได้</p>
+        <?php endif; ?>
 
-        <div class="pending-confirm-toolbar">
+        <div class="pending-confirm-toolbar"<?= $memberPerms['logedit'] ? '' : ' hidden' ?>>
             <label class="pending-confirm-selectall">
                 <input type="checkbox" id="pending-confirm-select-all"> เลือกทั้งหมดในหน้านี้
             </label>
@@ -354,7 +370,7 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
             </button>
         </div>
 
-        <section id="speech-community" class="well" data-csrf="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+        <section id="speech-community" class="well" data-can-confirm="<?= $memberPerms['voice'] ? '1' : '0' ?>" data-csrf="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
             <h3>ตรวจคำอ่านของทุกคน</h3>
             <form id="speech-community-filter" class="applied-list-filter" aria-label="กรองรายการแจ้งคำอ่าน">
                 <label>สถานะ
@@ -651,6 +667,7 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
 
     var CSRF_TOKEN = <?php echo json_encode($csrfToken); ?>;
     var canReturnProposal = <?= json_encode($isAdmin) ?>;
+    var canConfirmText = <?= json_encode($memberPerms['logedit']) ?>;
     var initialDispute = <?= json_encode($disputeTarget, JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
     var currentStatus = 'all';
     var myListPage = 1;
@@ -731,7 +748,10 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                     '<td>' + (row.applied_at ? '' : '<small>ตัวบทปัจจุบัน</small><br>') + esc(row.detail_new ?? '–') + '</td>' +
                     '<td>' + esc(row.users ?? '–') + '</td>' +
                     '<td>' + esc(row.applied_at ?? 'ไม่มีบันทึกวันที่') + '</td>' +
-                    '<td>' + disputeButton(row) + '</td></tr>';
+                    '<td>' + disputeButton(row) + (<?=json_encode($communityEnabled)?> ? ' <a href="/member?' + esc(new URLSearchParams({
+                        book:row.tripitaka91_book, page:row.tripitaka91_page,
+                        page_sub:row.tripitaka91_page_sub || '', line:row.tripitaka91_line
+                    }).toString()) + '#member-community">ประวัติและอภิปราย</a>' : '') + '</td></tr>';
             }).join('') || '<tr><td colspan="6" class="text-center">ไม่พบรายการตามตัวกรอง</td></tr>';
         } catch (error) {
             if (request !== appliedRequest) return;
@@ -1198,7 +1218,7 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
 
                 var html = '';
                 res.data.forEach(function (row) {
-                    var disabled = row.is_self_reported || row.already_confirmed;
+                    var disabled = !canConfirmText || row.is_self_reported || row.already_confirmed;
                     var key = pendingConfirmKey(row);
                     html += '<tr' + (disabled ? ' class="pending-confirm-row-disabled"' : '') + '>';
                     html += '<td>';
@@ -1217,9 +1237,11 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
                         html += '<span class="confirm-note">คุณเป็นผู้แจ้งรายการนี้เอง</span>';
                     } else if (row.already_confirmed) {
                         html += '<span class="status-badge status-confirmed">ยืนยันแล้ว</span>';
-                    } else {
+                    } else if (canConfirmText) {
                         html += '<button type="button" class="btn btn-xs btn-primary btn-pending-confirm-one"' + positionData + '>' +
                             '<i class="fa fa-check"></i> ยืนยัน</button>';
+                    } else {
+                        html += '<span class="confirm-note">ต้องได้รับสิทธิ์ยืนยันคำผิด-คำถูก</span>';
                     }
                     if (canReturnProposal) {
                         html += '<button type="button" class="btn btn-xs btn-default btn-pending-confirm-return"' + positionData + '>ส่งกลับแก้ไข</button>';
@@ -1384,8 +1406,8 @@ $needsPasswordToDelete = empty($stmtGoogleSub->fetchColumn());
         }
         if (row.bucket === 'manual_fulltext_changed') {
             var prefill = (row.detail && row.detail.book_detail_new) || '';
-            return '<button class="btn btn-xs btn-primary btn-confirm-existing" ' + attrs +
-                '><i class="fa fa-check"></i> ยืนยันคำแก้เดิม</button> ' +
+            return (canConfirmText ? '<button class="btn btn-xs btn-primary btn-confirm-existing" ' + attrs +
+                '><i class="fa fa-check"></i> ยืนยันคำแก้เดิม</button> ' : '') +
                 '<button class="btn btn-xs btn-default btn-open-propose" ' + attrs +
                 ' data-prefill="' + esc(prefill) + '"><i class="fa fa-pencil"></i> พิมพ์ใหม่</button>';
         }

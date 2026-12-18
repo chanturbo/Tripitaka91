@@ -1,0 +1,62 @@
+<!doctype html><html lang="th"><meta charset="utf-8">
+<link rel="stylesheet" href="../../public_site/tri91_legacy/css/bootstrap.min.css">
+<link rel="stylesheet" href="../../public_site/web_assets/css/web-member.css">
+<body class="member-page" style="padding:0">
+<main id="member-main" style="margin:auto;padding:8px;max-width:900px"><section class="panel-member" id="member-community" data-csrf="demo"><h2 class="section-title" id="community-title">ประวัติและการตรวจชำระร่วมกัน</h2><div id="review-community"></div></section></main>
+<output id="out">pending</output>
+<script>
+const calls=[];
+window.fetch=async(path,options)=>{
+    const p=Object.fromEntries(options.body);
+    if(p.action!=='community'||p.csrf_token!=='demo') throw Error('request');
+    calls.push(p);
+    return {json:async()=>({success:true,stats:{},watches:[],text:'ทั้ง',events:[
+        {kind:'apply',id:7,previous_text:'ทัง',body:'ทั้ง',happened:'2026-12-14',agree:0,disagree:0},
+        {kind:'comment',id:8,body:'<b>unsafe</b>',happened:'2026-12-14',agree:1,disagree:0},
+        ...[9,10].map(id=>({kind:'request',id,own:Number(id===9),status:'pending',body:'ขอตรวจ',happened:'2026-12-14',agree:0,disagree:0}))
+    ]})};
+};
+</script>
+<script src="../../public_site/web_assets/js/review-community.js"></script>
+<script>
+const pause=()=>new Promise(resolve=>setTimeout(resolve,30));
+const find=text=>[...document.querySelectorAll('button')].find(el=>el.textContent===text);
+(async()=>{
+    document.querySelector('main').dispatchEvent(new CustomEvent('panelchange',{detail:{id:'member-community'}}));
+    await pause();
+    const f=document.querySelector('form');
+    for(const [k,v] of Object.entries({book:1,page:2,page_sub:'ก',line:3})) f.elements.namedItem(k).value=v;
+    f.requestSubmit();
+    await pause();
+    if(document.querySelector('b') || document.querySelectorAll('article').length!==4) throw Error('timeline');
+    document.querySelector('summary').click();
+    await pause();
+    if(!document.querySelector('ins')?.textContent) throw Error('diff');
+    find('ตอบกลับ').click();
+    if(!document.querySelector('.review-editor').open) throw Error('reply panel');
+    document.querySelector('textarea').value='ทดสอบ';
+    find('ส่ง').click();
+    await pause();
+    const kind=document.querySelector('.review-editor select');
+    kind.value='reference';
+    kind.onchange();
+    document.querySelector('[aria-label="ฉบับ"]').value='ตัวอย่าง';
+    document.querySelector('textarea').value='หลักฐาน';
+    find('ส่ง').click();
+    await pause();
+    if(!calls.some(p=>p.op==='reference' && p.edition==='ตัวอย่าง')) throw Error('reference');
+    find('ติดตามหน้า').click();
+    await pause();
+    if(!calls.some(p=>p.op==='comment' && p.id==='7' && p.page_sub==='ก') || !calls.some(p=>p.op==='watch'&&p.scope==='page')) throw Error('actions');
+    let message;
+    window.confirm=text=>{message=text; return false};
+    find('ถอนคำขอ').click();
+    if(message!=='ถอนคำขอตรวจ #9? ถอนเฉพาะคำขอนี้ หากมีคำขออื่นค้างอยู่ บรรทัดนี้จะยังรอผลตรวจจากผู้เชี่ยวชาญ' || calls.some(p=>p.op==='withdraw')) throw Error('withdraw cancel');
+    window.confirm=()=>true;
+    find('ถอนคำขอ').click();
+    await pause();
+    if(calls.filter(p=>p.op==='withdraw').map(p=>p.id).join(',')!=='9') throw Error('withdraw target');
+    if(document.documentElement.scrollWidth>innerWidth) throw Error('horizontal overflow');
+    document.querySelector('output').textContent='PASS';
+})().catch(e=>document.querySelector('output').textContent='FAIL '+e.message);
+</script></html>

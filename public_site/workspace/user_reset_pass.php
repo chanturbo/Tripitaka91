@@ -1,64 +1,17 @@
 <?php
-require_once 'db_connect.php';
-require_once 'websiteconfig.php';
-header("Access-Control-Allow-Origin: *");
-header('Content-Type: application/json');
-
-try {
-    $webconfig = new WebsiteConfig();
-    $db = new Database(); // สร้างอ็อบเจกต์ Database
-    $conn = $db->getConnection(); // รับการเชื่อมต่อ PDO
-
-    $token = isset($_POST["token"]) ? $_POST["token"] : '';
-    $email = isset($_POST["email"]) ? $_POST["email"] : '';
-    $newPassword = isset($_POST["password"]) ? $_POST["password"] : 'password';
-
-    // ตรวจสอบความถูกต้องของ Token ก่อนดำเนินการต่อ
-    $tokenkey = $webconfig->getToken();
-    if ($token != $tokenkey) {
-        echo json_encode([
-            'success' => false,
-            'message' => 'Token ไม่ถูกต้อง'
-        ], JSON_UNESCAPED_UNICODE);
-        die(); // หยุดการทำงานถ้า Token ไม่ถูกต้อง
-    }
-
-    // ตรวจสอบชื่อผู้ใช้และรหัสผ่านในฐานข้อมูล
-    $sql = "SELECT * FROM users WHERE email = :email OR username = :email";
-    $stmt = $conn->prepare($sql);
-    $stmt->bindParam(':email', $email);
-    $stmt->execute();
-    
-    $user = $stmt->fetch(PDO::FETCH_ASSOC);
-    
-    if ($user) {
-        // รหัสผ่านเก่าถูกต้อง
-        // อัพเดทรหัสผ่านใหม่ในฐานข้อมูล
-        $hashedPassword = password_hash($newPassword, PASSWORD_DEFAULT);
-        $updateSql = "UPDATE users SET password = :password WHERE email = :email OR username = :email";
-        $updateStmt = $conn->prepare($updateSql);
-        $updateStmt->bindParam(':password', $hashedPassword);
-        $updateStmt->bindParam(':email', $email);
-        $updateStmt->execute();
-    
-        echo json_encode([
-            'success' => true,
-            'message' => 'รีเซตรหัสผ่านสำเร็จ',
-            'user' => array_diff_key($user, ['password' => 1, 'google_sub' => 1]) // ไม่ส่ง password hash ออกไป
-        ], JSON_UNESCAPED_UNICODE);
-    } else {
-        // ไม่พบผู้ใช้หรือรหัสผ่านเก่าไม่ถูกต้อง
-        echo json_encode([
-            'success' => false,
-            'message' => 'อีเมล์หรือรหัสผ่านเก่าไม่ถูกต้อง'
-        ], JSON_UNESCAPED_UNICODE);
-    }
-
-} catch (Exception $e) {
-    // จัดการข้อผิดพลาดที่เกิดขึ้นจากการเชื่อมต่อหรือการประมวลผล SQL
-    echo json_encode([
-        'success' => false,
-        'message' => 'ไม่สามารถติดต่อฐานข้อมูลได้: ' . $e->getMessage()
-    ], JSON_UNESCAPED_UNICODE);
-}
-?>
+/**
+ * ปิดใช้งานแล้ว (2026-12-15): endpoint เดิมนี้เชื่อแค่ token กลางของแอป ซึ่งถอดออกจาก
+ * ตัวแอปได้ ใครก็รีเซ็ตรหัสผ่าน (เป็นคำว่า "password") หรือยืนยันการสมัครของบัญชีใดก็ได้
+ *
+ * ทางใหม่: แอป → app_member_api.php action admin_reset_password /
+ * admin_confirm_registration (ยืนยันตัวตนรายบัญชี + ตรวจว่าเป็นผู้ดูแลจริง),
+ * เว็บ → console.php / admin_api.php
+ *
+ * ตอบ 200 + success:false เพื่อให้แอปรุ่นเดิมแสดงข้อความนี้แทนการเงียบ
+ */
+header('Access-Control-Allow-Origin: *');
+header('Content-Type: application/json; charset=utf-8');
+echo json_encode([
+    'success' => false,
+    'message' => 'กรุณาอัปเดตแอปเป็นรุ่นล่าสุด หรือจัดการสมาชิกที่หน้าผู้ดูแลบนเว็บไซต์',
+], JSON_UNESCAPED_UNICODE);

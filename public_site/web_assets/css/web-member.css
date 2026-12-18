@@ -472,3 +472,93 @@
     .member-account-nav a { padding: 4px 2px; }
     .stat-card { padding: 10px; }
 }
+
+#community-title { font-size: 18px; }
+#review-community {
+    --line: #dce3ed;
+    --quiet: #59687d;
+    --tint: #f5f8fc;
+    font-size: 14px;
+    line-height: 1.65;
+    color: #1c3049;
+    overflow-wrap: anywhere;
+    container-type: inline-size;
+}
+#review-community h3 { margin: 22px 0 9px; font: 700 15px/1.5 Sarabun, sans-serif; }
+#review-community :is(nav, .review-heading, .review-watch, header, .review-actions, .review-passage div) {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+}
+#review-community .btn {
+    min-height: 36px; font: 600 13px/1.5 Sarabun, sans-serif;
+    padding: 6px 12px; box-shadow: none;
+}
+#review-community .btn-default { background: white; color: #355273; border-color: var(--line); }
+#review-community .btn-primary { background: var(--primary); color: white; border-color: var(--primary); }
+#review-community .btn-primary:hover { background: var(--primary-hover); }
+#review-community nav { border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+#review-community nav .btn { border: 0; border-radius: 0; border-bottom: 2px solid transparent; }
+#review-community nav .btn[aria-pressed=true] { border-color: var(--primary); }
+#review-community form {
+    display: grid; grid-template-columns: repeat(4,minmax(0,1fr)) auto;
+    align-items: end; gap: 10px; margin-bottom: 16px;
+}
+#review-community label { font-size: 13px; color: var(--quiet); margin: 0; max-width: 100%; }
+#review-community :is(input, select, textarea) {
+    border: 1px solid #becbdc; border-radius: 7px; padding: 6px 9px;
+    font: 400 14px/1.5 Sarabun, sans-serif; min-height: 36px; max-width: 100%;
+    background: white; color: var(--ink); box-shadow: none;
+}
+#review-community form input { width: 100%; display: block; margin-top: 4px; }
+#review-community select { margin-left: 5px; }
+#review-community :is(input,select,textarea):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+#review-community textarea { min-height: 86px; resize: vertical; }
+#review-community [role=status]:empty { display: none; }
+#review-community .review-passage {
+    background: var(--tint); border-left: 3px solid var(--primary); border-radius: 4px 12px 12px 4px; padding: 16px;
+}
+#review-community .review-passage h3 { color: var(--primary-hover); margin: 0; font-size: 14px; }
+#review-community blockquote { margin: 8px 0 14px; padding: 0; border: 0; font-size: 16px; white-space: pre-wrap; }
+#review-community details { border-bottom: 1px solid var(--line); padding: 12px 4px; }
+#review-community details[open] summary { margin-bottom: 12px; }
+#review-community details label { margin: 0 12px 6px 0; }
+#review-community summary { display: list-item; font-weight: 700; cursor: pointer; color: var(--primary-hover); }
+#review-community .review-editor summary { color: var(--primary); }
+#review-community .review-editor :is(strong:not(:empty), .form-control) { margin-bottom: 10px; display: block; }
+#review-community .review-heading { justify-content: space-between; margin: 20px 0 12px; }
+#review-community .review-heading h3 { margin: 0; }
+#review-community article {
+    border: 1px solid var(--line); border-radius: 12px; margin-bottom: 12px;
+    padding: 14px 16px 10px; box-shadow: 0 2px 4px #19355806;
+    --accent: var(--green); --badge: var(--green-soft);
+}
+#review-community article[data-group=talk] { --accent: var(--primary-hover); --badge: var(--blue-soft); }
+#review-community article[data-group=reference] { --accent: var(--amber); --badge: var(--amber-soft); }
+#review-community header, #review-community small { color: var(--quiet); font-size: 13px; }
+#review-community header strong { color: var(--accent); background: var(--badge); border-radius: 6px; padding: 2px 9px; }
+#review-community time { margin-left: auto; font-variant-numeric: tabular-nums; }
+#review-community small { display: block; margin: 6px 0 10px; }
+#review-community article p { margin: 6px 0; font-size: 15px; }
+#review-community .review-actions { border-top: 1px solid #edf1f6; margin-top: 12px; padding-top: 6px; }
+#review-community .review-actions .btn { border-color: transparent; padding: 4px 7px; }
+#review-community .review-actions .btn:first-child { margin-right: auto; color: var(--primary); }
+#review-community .btn-default:is(:hover,[aria-pressed=true]) { background: var(--blue-soft); color: var(--primary-hover); }
+#review-community .review-stats { display: grid; grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); gap: 10px; }
+#review-community .review-stats span { background: var(--tint); border-radius: 10px; padding: 10px 14px; color: var(--quiet); }
+#review-community .review-stats strong { display: block; font-size: 18px; color: var(--primary-hover); }
+#review-community .review-empty { padding: 18px 12px; text-align: center; background: var(--tint); border-radius: 10px; color: var(--quiet); }
+#review-community .review-watch { padding: 9px 0; border-bottom: 1px solid var(--line); }
+#review-community .review-watch span { margin-right: auto; }
+@container (max-width: 510px) {
+    #review-community form { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    #review-community form button { grid-column: 1 / -1; }
+    #review-community article { padding: 12px 10px 8px; }
+    #review-community nav .btn { padding-inline: 6px; }
+    #review-community .review-actions { gap: 2px; }
+    #review-community .review-actions .btn { padding-inline: 4px; }
+    #review-community :is(input,select,textarea) { font-size: 16px; }
+}
+#review-community p, #review-community del { white-space: pre-wrap; }
+#review-community del { color: #9f2222; background: #ffefef; }
+#review-community ins { color: #125839; background: #e0f5e8; }
+#review-community img { display: block; max-width: 100%; }
+#review-community [hidden] { display: none !important; }

@@ -41,6 +41,18 @@
         if (impact.unknown?.length) append(parent, 'p', 'คำที่เสนอและยังไม่มีกฎคำอ่านตรงคำ: ' + impact.unknown.join(', '));
     }
 
+    const expertActions = get('review-expert-actions');
+    const communityOn = panel.dataset.community === '1';
+    if (expertActions) {
+        for (const [mode,label] of Object.entries({list:'ดูรายชื่อ',grant:'มอบสิทธิ์',revoke:'ถอนสิทธิ์'})) {
+            button(expertActions,label,async()=>{
+                const account = get('review-expert-name').value.trim();
+                if (mode!=='list' && (!account || !confirm(label+'ผู้เชี่ยวชาญให้บัญชี '+account+'?'))) return;
+                const result=await request('review_expert_role',{mode,account,specialty:get('review-specialty').value,expiry:get('review-expiry').value},true);
+                get('review-expert-result').textContent='ผู้เชี่ยวชาญปัจจุบัน · '+(result.accounts.join(', ')||'ยังไม่มี');
+            });
+        }
+    }
     form.onsubmit = async event => {
         event.preventDefault();
         status.textContent = 'กำลังโหลด...';
@@ -54,6 +66,30 @@
             if (!isCurrent()) return;
             status.textContent = data.proposals.length ? '' : 'ยังไม่มีข้อเสนอแก้เต็มบรรทัด';
             append(result, 'p', 'ตัวบทปัจจุบัน: ' + data.current_text);
+            let review,reason;
+            if (communityOn) {
+            const link=append(result,'a','ดูประวัติ หลักฐาน และผลตรวจของผู้เชี่ยวชาญ');
+            link.href='/member?'+new URLSearchParams(position)+'#member-community';
+            link.target='_blank';
+            link.rel='noopener';
+            reason=append(result,'textarea','');
+            reason.className='form-control';
+            reason.placeholder='เหตุผลการอนุมัติที่สมาชิกจะเห็น (ถ้ามี)';
+            reason.maxLength=2000;
+            try {
+                review = await request('community',{...position,op:'line'},true,true);
+            } catch (error) {
+                if (!isCurrent()) return;
+                append(result,'p','โหลดประวัติไม่ได้ กรุณาตรวจสอบระบบตรวจชำระก่อนดำเนินการ');
+            }
+            if (!isCurrent()) return;
+            }
+            const events=review?.events || [];
+            const pending=events.some(e=>e.kind==='request' && e.status==='pending');
+            if(pending) append(result,'p','ยังมีคำขอตรวจที่ผู้เชี่ยวชาญไม่ได้ตอบ กรุณาตรวจหลักฐานก่อนอนุมัติ');
+            for(const e of events.filter(e=>['verdict','reference'].includes(e.kind))) {
+                append(result,'p',(e.kind==='reference'?'หลักฐาน · ':'ความเห็นผู้เชี่ยวชาญ · ')+e.body);
+            }
             const proposals = append(result, 'div', '');
             window.tri91ListPager.local('editorial-text-pager', Array.from(data.proposals.entries()), rows => {
                 proposals.replaceChildren();
@@ -62,7 +98,9 @@
                     showImpact(proposals, data.audio_impact?.[index]);
                     if (data.reports.some(row => row.book_detail_new === proposal && Number(row.book_confirm) >= 1)) {
                         button(proposals, 'อนุมัติข้อเสนอนี้', async () => {
-                            const reply = await request('editorial_text_apply', {...position, proposal, revision: data.revision}, true);
+                            if (communityOn && !review && !confirm('โหลดประวัติไม่ได้ ต้องการดำเนินการต่อหรือไม่')) return;
+                            if (pending && !confirm('ยังมีคำขอตรวจค้างอยู่ ตรวจสอบหลักฐานแล้วและต้องการอนุมัติหรือไม่')) return;
+                            const reply = await request('editorial_text_apply', {...position, proposal, revision: data.revision,reason:reason?.value||''}, true);
                             if (isCurrent()) {
                                 result.replaceChildren();
                                 get('editorial-text-pager').replaceChildren();

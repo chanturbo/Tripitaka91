@@ -70,6 +70,12 @@ function editorial_apply_text(PDO $conn, array $input, string $actor): array
         $old = $conn->prepare("SELECT book_detail_old FROM tripitaka91_91book_line WHERE $lineWhere");
         $old->execute($position);
         $snapshot = $old->fetch(PDO::FETCH_ASSOC);
+        $reason = trim((string)($input['reason'] ?? ''));
+        if (mb_strlen($reason,'UTF-8')>2000) {
+            $conn->rollBack();
+            return editorial_result(false,'กรุณาระบุเหตุผลไม่เกิน 2,000 ตัวอักษร');
+        }
+        $conn->prepare('SET @tri91_reason = ?')->execute([$reason]);
         $conn->prepare('INSERT INTO log_edit_history (tripitaka91_book, tripitaka91_page, tripitaka91_page_sub,
             tripitaka91_line, book_detail_before, book_detail_old_before, book_detail_after, applied_by, source)
             VALUES (:book, :page, :page_sub, :line, :before, :old, :after, :actor, \'admin_confirm\')')

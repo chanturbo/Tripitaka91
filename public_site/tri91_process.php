@@ -103,30 +103,31 @@ function tri91ParagraphStart($raw, &$previous) {
     return $prefix;
 }
 
-			include('workspace/db_connect.php');
-			$database = new Database();
-		        // Get the database connection
-		        $conn = $database->getConnection();
+// สร้าง HTML ของหน้าที่ขอ ใช้ร่วมกันระหว่าง AJAX (ด้านล่าง) และ tripitaka91.php
+// ที่เรนเดอร์หน้าแรกฝั่งเซิร์ฟเวอร์ไว้ใน HTML เลย เพื่อให้ตัวดึงเว็บที่ไม่รัน
+// JavaScript (AI, เครื่องมือค้นหา) เห็นเนื้อความด้วย — $input มีคีย์เดียวกับ POST เดิม
+function tri91RenderReaderPages(PDO $conn, array $input) {
 
-                        $book_pages = $_POST['book_page'] ?? '1';
+                        $book_pages = $input['book_page'] ?? '1';
 			$start_row = $book_pages;
 			// ตัวอักษรหน้าย่อย (ดู tripitaka91.php) ส่งมาแยกเป็นฟิลด์ของตัวเอง
 			// ไม่ปนกับเลขหน้า เพื่อไม่กระทบ query/loop เดิมที่ใช้ $book_pages
 			// เป็นเลขล้วนอยู่แล้ว ใช้แค่ตอนเทียบไฮไลต์บรรทัดที่ขอมา (ด้านล่าง)
-			$book_pages_sub = isset($_POST['book_page_sub']) ? trim($_POST['book_page_sub']) : '';
-			$book_id = $_POST['book_id'] ?? '1';
-			$book_line = $_POST['book_line'] ?? '1';
-			$book_pageMax = $_POST['book_pageMax'] ?? '1';
-			$keyword = $_POST['keyword'] ?? '';
+			$book_pages_sub = isset($input['book_page_sub']) ? trim($input['book_page_sub']) : '';
+			$book_id = $input['book_id'] ?? '1';
+			$book_line = $input['book_line'] ?? '1';
+			$book_pageMax = $input['book_pageMax'] ?? '1';
+			$keyword = $input['keyword'] ?? '';
 			$book_line = trim($book_line);
-			$screen = $_POST['screen'];
-                        $row_count = $_POST['row_count'] ?? '3';
+			$screen = $input['screen'] ?? 0;
+                        $row_count = $input['row_count'] ?? '3';
+			$include_reports = $input['include_reports'] ?? true;
 			// ขนาดตัวอักษรของรายละเอียด: 3 ระดับตาม breakpoint เดิมของ
 			// .tri-font-detail ใน tri91_legacy/css/tri-font.css แต่ปรับจอเล็กสุด
 			// (≤480px) จาก 24 เป็น 25 ตามที่ขอ (เดิมเล็กไป) ส่วน 481-767px=25,
 			// ≥768px=26 ยังเท่าเดิม — กำหนดตรงๆ ในไฟล์นี้แทนที่จะพึ่ง CSS
 			// ที่ใช้ร่วมกับหน้าอื่น
-			$screen_width = $_POST['screen_width'] ?? 768;
+			$screen_width = $input['screen_width'] ?? 768;
 			if ($screen_width <= 480){
 				$detail_font_size = 26;
 			}elseif ($screen_width <= 767){
@@ -225,28 +226,36 @@ function tri91ParagraphStart($raw, &$previous) {
                                 $book_detail = "";
                                 $previous = null;
 
+                                // รายงานคำผิดของทั้งหน้าใน query เดียว (เดิม query ทีละบรรทัด ~20-60 ครั้งต่อหน้า)
+                                // แล้วจัดกลุ่มตาม หน้าย่อย+บรรทัด — ลำดับภายในกลุ่มคงตาม ORDER BY เดิม
+                                // (คีย์หลักของ log_edit ขึ้นต้นด้วย book, page จึงใช้ index ได้)
+                                $sql = "SELECT le.*, u.first_nameid, u.firstName, u.lastName
+                                        FROM log_edit le
+                                        INNER JOIN users u ON le.tripitaka91_user = u.username
+                                        WHERE le.tripitaka91_book = :book
+                                          AND le.tripitaka91_page = :page
+                                        ORDER BY le.book_suscess DESC, le.book_confirm DESC,
+                                            le.tripitaka91_dateedit DESC, le.tripitaka91_dateadd DESC, le.tripitaka91_user";
+                                $page_reports = [];
+                                // include_reports = false: tripitaka91.php ไม่ใส่รายงานคำผิด (มีชื่อจริงผู้แจ้ง)
+                                // ลงใน HTML ที่ bot เก็บได้ — web-reader.js ดึงผ่าน AJAX มาเติมภายหลัง
+                                if ($include_reports) {
+                                    $stmt_correct = $conn->prepare($sql);
+                                    $stmt_correct->bindValue(':book', (int) $book_id, PDO::PARAM_INT);
+                                    $stmt_correct->bindValue(':page', (int) $i, PDO::PARAM_INT);
+                                    $stmt_correct->execute();
+                                    while ($report_row = $stmt_correct->fetch(PDO::FETCH_ASSOC)) {
+                                        $page_reports[rtrim((string) $report_row['tripitaka91_page_sub']) . '|' . (int) $report_row['tripitaka91_line']][] = $report_row;
+                                    }
+                                }
+
                                 while($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                                     $book_detail .= tri91ParagraphStart($row['book_detail'], $previous);
                                     $is_header_line = ($row["book_detail"] !== "LineNull") && tri91IsHeaderTaggedLine($row["book_detail"]);
                                     $book_detail_text = ($row["book_detail"] == "LineNull") ? "<br>" : tri91RenderFootnotes(tri91CleanLegacyTags($row["book_detail"]));
                                     $book_lines = $row["book_lines"];
 
-                                    $sql = "SELECT le.*, u.first_nameid, u.firstName, u.lastName
-                                            FROM log_edit le
-                                            INNER JOIN users u ON le.tripitaka91_user = u.username
-                                            WHERE le.tripitaka91_book = :book
-                                              AND le.tripitaka91_page = :page
-                                              AND le.tripitaka91_page_sub = :sub
-                                              AND le.tripitaka91_line = :line
-                                            ORDER BY le.book_suscess DESC, le.book_confirm DESC,
-                                                le.tripitaka91_dateedit DESC, le.tripitaka91_dateadd DESC, le.tripitaka91_user";
-                                    $stmt_correct = $conn->prepare($sql);
-                                    $stmt_correct->bindValue(':book', $row['book_id'], PDO::PARAM_INT);
-                                    $stmt_correct->bindValue(':page', $row['book_pages'], PDO::PARAM_INT);
-                                    $stmt_correct->bindValue(':sub', (string) ($row['book_pages_sub'] ?? ''), PDO::PARAM_STR);
-                                    $stmt_correct->bindValue(':line', $book_lines, PDO::PARAM_INT);
-                                    $stmt_correct->execute();
-                                    $result_correct = $stmt_correct->fetchAll(PDO::FETCH_ASSOC);
+                                    $result_correct = $page_reports[rtrim((string) ($row['book_pages_sub'] ?? '')) . '|' . (int) $book_lines] ?? [];
                                     if ($result_correct) {
                                         $latestReport = $result_correct[0];
                                         $isFixed = (int) $latestReport['book_suscess'] === 1;
@@ -331,13 +340,13 @@ function tri91ParagraphStart($raw, &$previous) {
 
                                     // Display book detail
                                     $mobileLineNumber = $screen == 1 && $row['book_detail'] !== 'LineNull'
-                                        ? '<span class="hide-line reader-inline-line-number">' . (int) $book_lines . '</span>'
+                                        ? '<span class="hide-line reader-inline-line-number"><span class="line-no" data-line="' . (int) $book_lines . '"></span></span>'
                                         : '';
                                     if (($book_line == $book_lines) && ($book_pages == $i) && ($row["book_pages_sub"] == $book_pages_sub) && ($chk_book_line == '0')){
 						if($book_lines=='7'){
 							$book_detail_text = "<span class=\"badge badge-warning1\"><span class=\"tri-font-detail\" id=\"middle\">" .$book_detail_text ."</span></span>";
 							if (($screen == 0) && ($row["book_detail"] != "LineNull")){
-							$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\"><span class=\"hide-line\"><span class=\"badge badge-warning1\"><span class=\"tri-font-detail\">" . $book_lines . "</span></span></span></span><br>";
+							$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\"><span class=\"hide-line\"><span class=\"badge badge-warning1\"><span class=\"tri-font-detail\"><span class=\"line-no\" data-line=\"" . (int) $book_lines . "\"></span></span></span></span></span><br>";
 							}else{
 								if ($row["book_detail"] == "LineNull"){
 									$book_detail = $book_detail . "<br>";
@@ -349,7 +358,7 @@ function tri91ParagraphStart($raw, &$previous) {
 						}elseif($book_lines=='17'){
 							$book_detail_text = "<span class=\"badge badge-warning1\"><span class=\"tri-font-detail\" id=\"bottom\">" .$book_detail_text ."</span></span>";
 							if (($screen == 0) && ($row["book_detail"] != "LineNull")){
-							$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\"><span class=\"hide-line\"><span class=\"badge badge-warning1\"><span class=\"tri-font-detail\">" . $book_lines . "</span></span></span></span><br>";
+							$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\"><span class=\"hide-line\"><span class=\"badge badge-warning1\"><span class=\"tri-font-detail\"><span class=\"line-no\" data-line=\"" . (int) $book_lines . "\"></span></span></span></span></span><br>";
 							}else{
 								if ($row["book_detail"] == "LineNull"){
 									$book_detail = $book_detail . "<br>";
@@ -361,7 +370,7 @@ function tri91ParagraphStart($raw, &$previous) {
 						}else{
 							$book_detail_text = "<span class=\"badge badge-warning1\"><span class=\"tri-font-detail\">" .$book_detail_text ."</span></span>";
 							if (($screen == 0) && ($row["book_detail"] != "LineNull")){
-							$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\"><span class=\"hide-line\"><span class=\"badge badge-warning1\"><span class=\"tri-font-detail\">" . $book_lines . "</span></span></span></span><br>";
+							$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\"><span class=\"hide-line\"><span class=\"badge badge-warning1\"><span class=\"tri-font-detail\"><span class=\"line-no\" data-line=\"" . (int) $book_lines . "\"></span></span></span></span></span><br>";
 							}else{
 								if ($row["book_detail"] == "LineNull"){
 									$book_detail = $book_detail . "<br>";
@@ -375,19 +384,19 @@ function tri91ParagraphStart($raw, &$previous) {
                                     }else{
                                     	if($book_lines=='7'){
 							if (($screen == 0) && ($row["book_detail"] != "LineNull")){
-							$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\" id=\"middle\"><span class=\"hide-line\">" . $book_lines . "</span></span><br>";
+							$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\" id=\"middle\"><span class=\"hide-line\"><span class=\"line-no\" data-line=\"" . (int) $book_lines . "\"></span></span></span><br>";
 							}else{
 								$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\" id=\"middle\"></span>" . $mobileLineNumber . "<br>";
 							}
 						}elseif($book_lines=='17'){
 							if (($screen == 0) && ($row["book_detail"] != "LineNull")){
-							$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\" id=\"bottom\"><span class=\"hide-line\">" . $book_lines . "</span></span><br>";
+							$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\" id=\"bottom\"><span class=\"hide-line\"><span class=\"line-no\" data-line=\"" . (int) $book_lines . "\"></span></span></span><br>";
 							}else{
 								$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\" id=\"bottom\"></span>" . $mobileLineNumber . "<br>";
 							}
 						}else{
 							if (($screen == 0) && ($row["book_detail"] != "LineNull")){
-							$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\"><span class=\"hide-line\">" . $book_lines . "</span></span><br>";
+							$book_detail = $book_detail . $book_detail_text . "<span style=\"{$gutter_right_style}\"><span class=\"hide-line\"><span class=\"line-no\" data-line=\"" . (int) $book_lines . "\"></span></span></span><br>";
 							}else{
 								if ($row["book_detail"] != "LineNull"){
 									$book_detail = $book_detail . $book_detail_text . $mobileLineNumber . "<br>";
@@ -409,4 +418,22 @@ function tri91ParagraphStart($raw, &$previous) {
                                 }
                             }
 			}
+}
+
+// tripitaka91.php กำหนดค่าคงที่นี้ก่อน require เพื่อใช้เฉพาะฟังก์ชัน
+if (!defined('TRI91_PROCESS_AS_LIBRARY')) {
+    // ผลลัพธ์มีรายงานคำผิด (ชื่อจริงผู้แจ้ง) — ไม่ให้เครื่องมือค้นหาเก็บ และรับเฉพาะ POST จาก
+    // web-reader.js (เดิม GET เปล่า ๆ ได้เล่ม 1 หน้า 1-3 พร้อมชื่อผู้แจ้งด้วยค่าเริ่มต้น)
+    header('X-Robots-Tag: noindex, nofollow');
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        http_response_code(405);
+        header('Allow: POST');
+        header('Content-Type: text/plain; charset=utf-8');
+        echo "Method Not Allowed\n";
+        exit;
+    }
+    include __DIR__ . '/workspace/db_connect.php';
+    $database = new Database();
+    tri91RenderReaderPages($database->getConnection(), $_POST);
+}
 ?>

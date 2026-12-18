@@ -10,6 +10,7 @@ import 'package:tripitaka91/utils/text_title_replace/text_title_replace.dart';
 import 'package:tripitaka91/utils/theme/theme_helpers.dart';
 import 'package:tripitaka91/widget/common/circular_icon_button.dart';
 import 'package:tripitaka91/widget/common/index_badge.dart';
+import 'package:tripitaka91/widget/login/member_api.dart';
 import 'package:tripitaka91/widget/login/profile_user.dart';
 
 class MyUserPage extends StatefulWidget {
@@ -158,124 +159,71 @@ class _MyUserPageState extends State<MyUserPage> {
     );
   }
 
-  Future<void> _fetchConfirmVoice(String user, String level) async {
+  /// มอบหรือถอนสิทธิ์ ([kind]: voice | logedit | admin) ผ่าน app_member_api.php
+  /// ซึ่งยืนยันตัวตนรายบัญชีและตรวจว่าเป็นผู้ดูแลจริง ไม่ใช่แค่ token กลางของแอป
+  /// แบบ user_confirm_voice.php / user_confirm_admin.php เดิม (ปิดใช้แล้ว)
+  Future<void> _setPermission(String user, String kind, bool grant) async {
     try {
-      final response = await http.post(
-        Uri.parse(tURLconfirmVoice),
-        body: {
-          'token': tSecretAPIKey,
-          'email': user,
-          'level': level, // เพิ่มการส่งค่า level (opt)
-          'email_process': tmpUser,
-        },
-      );
-
-      if (response.statusCode == 200) {
-        var json = response.body;
-        var jsonResponse = jsonDecode(json);
-
-        if (jsonResponse['success'] == true) {
-          _handleAddData();
-          // ignore: use_build_context_synchronously
-          _showSnackbar(context, 'กำหนดสิทธิ์ยืนยันเสียงอ่านเรียบร้อยแล้ว');
-        } else {
-          // ignore: use_build_context_synchronously
-          _showSnackbar(context, '${jsonResponse['message']}');
-        }
-      } else {
-        // print('HTTP Error: ${response.statusCode}');
-        // ignore: use_build_context_synchronously
-        _showSnackbar(context, 'เกิดข้อผิดพลาดใน HTTP: ${response.statusCode}');
-      }
-    } catch (e) {
-      // print('Error: $e');
-      // ignore: use_build_context_synchronously
-      _showSnackbar(context, 'เกิดข้อผิดพลาด: $e');
+      final reply = await MemberApi.call('admin_set_permission', {
+        'target': user,
+        'kind': kind,
+        'grant': grant ? '1' : '0',
+      });
+      if (!mounted) return;
+      if (reply['success'] == true) _handleAddData();
+      _showSnackbar(context, '${reply['message'] ?? 'ดำเนินการไม่สำเร็จ'}');
+    } on MemberApiException catch (e) {
+      if (!mounted) return;
+      _showSnackbar(context, e.message);
     }
   }
 
-  Future<void> _fetchConfirmAdmin(String user, String level) async {
-    try {
-      final response = await http.post(
-        Uri.parse(tURLconfirmAdmin),
-        body: {
-          'token': tSecretAPIKey,
-          'email': user,
-          'level': level, // เพิ่มการส่งค่า level (opt)
-          'email_process': tmpUser,
-        },
-      );
+  Future<void> _setLogEditPermission(String user, bool grant) =>
+      _setPermission(user, 'logedit', grant);
 
-      if (response.statusCode == 200) {
-        var json = response.body;
-        var jsonResponse = jsonDecode(json);
+  /// [level] '1' มอบสิทธิ์ '0' ถอนสิทธิ์ (ค่าเดียวกับคอลัมน์ permission_voice)
+  Future<void> _fetchConfirmVoice(String user, String level) =>
+      _setPermission(user, 'voice', level == '1');
 
-        if (jsonResponse['success'] == true) {
-          _handleAddData();
-          // ignore: use_build_context_synchronously
-          _showSnackbar(context, 'ยืนยันการเป็น Admin $user เรียบร้อยแล้ว');
-        } else {
-          // ignore: use_build_context_synchronously
-          _showSnackbar(context, '${jsonResponse['message']}');
-        }
-      } else {
-        // print('HTTP Error: ${response.statusCode}');
-        // ignore: use_build_context_synchronously
-        _showSnackbar(context, 'เกิดข้อผิดพลาดใน HTTP: ${response.statusCode}');
-      }
-    } catch (e) {
-      // print('Error: $e');
-      // ignore: use_build_context_synchronously
-      _showSnackbar(context, 'เกิดข้อผิดพลาด: $e');
-    }
-  }
+  /// [level] '1' ตั้งเป็น Admin '2' ถอนสิทธิ์ (ค่าเดียวกับคอลัมน์ level_access)
+  Future<void> _fetchConfirmAdmin(String user, String level) =>
+      _setPermission(user, 'admin', level == '1');
 
+  /// ยืนยันการสมัครผ่าน app_member_api.php (ตรวจว่าเป็นผู้ดูแลจริง) แทน
+  /// user_confirm_regis.php เดิมที่เชื่อแค่ token กลางของแอป (ปิดใช้แล้ว)
   Future<void> _fetchConfirmRegis(String user) async {
-    final response = await http.post(
-      Uri.parse(tURLconfirmUser),
-      body: {'token': tSecretAPIKey, 'email': user},
-    );
-
-    if (response.statusCode == 200) {
-      var json = response.body;
-      var jsonResponse = jsonDecode(json);
-
-      if (jsonResponse['success'] == true) {
-        _handleAddData();
-        // ignore: use_build_context_synchronously
-        _showSnackbar(context, 'ยืนยันการสมัครสมาชิก $user เรียบร้อยแล้ว');
-      } else {
-        // ignore: use_build_context_synchronously
-        _showSnackbar(context, '${jsonResponse['message']}');
-      }
-    } else {
-      // ignore: avoid_print
-      print('HTTP Error: ${response.statusCode}');
+    try {
+      final reply = await MemberApi.call('admin_confirm_registration', {
+        'target': user,
+      });
+      if (!mounted) return;
+      if (reply['success'] == true) _handleAddData();
+      _showSnackbar(context, '${reply['message'] ?? 'ดำเนินการไม่สำเร็จ'}');
+    } on MemberApiException catch (e) {
+      if (!mounted) return;
+      _showSnackbar(context, e.message);
     }
   }
 
+  /// รีเซ็ตรหัสผ่านผ่าน app_member_api.php: เซิร์ฟเวอร์สุ่มรหัสชั่วคราวให้
+  /// แล้วแสดงให้ผู้ดูแลคัดลอกไปแจ้งเจ้าของบัญชี (แทน user_reset_pass.php เดิม
+  /// ที่ตั้งเป็นคำว่า "password" ให้ทุกคนและเชื่อแค่ token กลางของแอป)
   Future<void> _fetchResetPass(String user) async {
-    final response = await http.post(
-      Uri.parse(tURLresetUserPass),
-      body: {'token': tSecretAPIKey, 'email': user, 'password': 'password'},
-    );
-
-    if (response.statusCode == 200) {
-      var json = response.body;
-      var jsonResponse = jsonDecode(json);
-
-      if (jsonResponse['success'] == true) {
-        _handleAddData();
-        // ignore: use_build_context_synchronously
-        _showSnackbar(context, 'รีเซตรหัสผ่านของ $user เรียบร้อยแล้ว');
-      } else {
-        // ignore: use_build_context_synchronously
-        _showSnackbar(context, '${jsonResponse['message']}');
-      }
-    } else {
-      // ignore: avoid_print
-      print('HTTP Error: ${response.statusCode}');
+    final Map<String, dynamic> reply;
+    try {
+      reply = await MemberApi.call('admin_reset_password', {'target': user});
+    } on MemberApiException catch (e) {
+      if (!mounted) return;
+      _showSnackbar(context, e.message);
+      return;
     }
+    if (!mounted) return;
+    final password = reply['temporary_password'];
+    if (reply['success'] != true || password is! String) {
+      _showSnackbar(context, '${reply['message'] ?? 'รีเซ็ตรหัสผ่านไม่สำเร็จ'}');
+      return;
+    }
+    await showTemporaryPasswordDialog(context, user, password);
   }
 
   @override
@@ -313,6 +261,7 @@ class _MyUserPageState extends State<MyUserPage> {
                         'Admin',
                         'รอการยืนยัน',
                         'ผู้มีสิทธิ์ยืนยันเสียงอ่าน',
+                        'ผู้มีสิทธิ์ยืนยันคำผิด-คำถูก',
                       ].map((String value) {
                         return DropdownMenuItem<String>(
                           value: value,
@@ -523,6 +472,44 @@ class _MyUserPageState extends State<MyUserPage> {
                                         },
                                       ),
                                   ],
+                                  if (user['permission_logedit'] == 1) ...[
+                                    const _StatusPill(
+                                      text: 'ยืนยันคำผิด-คำถูกได้',
+                                    ),
+                                    _ActionChip(
+                                      icon: Icons.close,
+                                      label: 'ยกเลิกสิทธิ์ยืนยันคำผิด-คำถูก',
+                                      danger: true,
+                                      onPressed: () async {
+                                        final confirm =
+                                            await _showConfirmationDialog(
+                                              context,
+                                            );
+                                        if (confirm == true) {
+                                          await _setLogEditPermission(
+                                            '${user['username']}',
+                                            false,
+                                          );
+                                        }
+                                      },
+                                    ),
+                                  ] else
+                                    _ActionChip(
+                                      icon: Icons.spellcheck,
+                                      label: 'กำหนดสิทธิ์ยืนยันคำผิด-คำถูก',
+                                      onPressed: () async {
+                                        final confirm =
+                                            await _showConfirmationDialog(
+                                              context,
+                                            );
+                                        if (confirm == true) {
+                                          await _setLogEditPermission(
+                                            '${user['username']}',
+                                            true,
+                                          );
+                                        }
+                                      },
+                                    ),
                                   if (user['level_access'] == 2)
                                     _ActionChip(
                                       icon: Icons.admin_panel_settings_outlined,
@@ -587,6 +574,7 @@ class _MyUserPageState extends State<MyUserPage> {
     final canGrantAdmin = user['level_access'] == 2;
     final isVoiceConfirmed = user['permission_voice'] == 1;
     final canGrantVoice = user['permission_voice'] == 0;
+    final hasLogEdit = user['permission_logedit'] == 1;
     final isSelf = user['username'] == tmpUser;
 
     return Container(
@@ -684,6 +672,17 @@ class _MyUserPageState extends State<MyUserPage> {
                     title: Text('ยกเลิกสิทธิ์ยืนยันเสียงอ่าน'),
                   ),
                 ),
+              PopupMenuItem(
+                value: hasLogEdit ? 'revokeLogEdit' : 'grantLogEdit',
+                child: ListTile(
+                  leading: Icon(hasLogEdit ? Icons.close : Icons.spellcheck),
+                  title: Text(
+                    hasLogEdit
+                        ? 'ยกเลิกสิทธิ์ยืนยันคำผิด-คำถูก'
+                        : 'กำหนดสิทธิ์ยืนยันคำผิด-คำถูก',
+                  ),
+                ),
+              ),
               if (canGrantAdmin)
                 const PopupMenuItem(
                   value: 'grantAdmin',
@@ -732,6 +731,18 @@ class _MyUserPageState extends State<MyUserPage> {
                     bool? confirm = await _showConfirmationDialog(context);
                     if (confirm == true) {
                       await _fetchConfirmVoice('${user['username']}', '0');
+                    }
+                    break;
+                  }
+                case 'grantLogEdit':
+                case 'revokeLogEdit':
+                  {
+                    final confirm = await _showConfirmationDialog(context);
+                    if (confirm == true) {
+                      await _setLogEditPermission(
+                        '${user['username']}',
+                        value == 'grantLogEdit',
+                      );
                     }
                     break;
                   }
@@ -846,4 +857,58 @@ class _StatusPill extends StatelessWidget {
       ),
     );
   }
+}
+
+/// แสดงรหัสผ่านชั่วคราวครั้งเดียว ให้ผู้ดูแลคัดลอกไปแจ้งเจ้าของบัญชี
+/// ระบบไม่เก็บรหัสนี้ไว้ที่ใด ปิดหน้าต่างแล้วจะดูอีกไม่ได้
+Future<void> showTemporaryPasswordDialog(
+  BuildContext context,
+  String user,
+  String password,
+) {
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) => AlertDialog(
+      title: Text('รีเซ็ตรหัสผ่านของ $user แล้ว'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('รหัสผ่านชั่วคราว:'),
+          const SizedBox(height: 8),
+          SelectableText(
+            password,
+            key: const Key('temporary-password'),
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.5,
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'แจ้งรหัสนี้ให้เจ้าของบัญชีทางช่องทางส่วนตัว และให้เปลี่ยนรหัสผ่าน'
+            'ทันทีหลังเข้าสู่ระบบ ปิดหน้าต่างนี้แล้วจะดูรหัสนี้อีกไม่ได้',
+          ),
+        ],
+      ),
+      actions: [
+        TextButton.icon(
+          icon: const Icon(Icons.copy, size: 18),
+          label: const Text('คัดลอก'),
+          onPressed: () {
+            Clipboard.setData(ClipboardData(text: password));
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('คัดลอกรหัสผ่านแล้ว')),
+            );
+          },
+        ),
+        ElevatedButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('ปิด'),
+        ),
+      ],
+    ),
+  );
 }

@@ -1,14 +1,134 @@
+<?php
+    include __DIR__ . '/workspace/db_connect.php';
+
+    $database = new Database();
+    // Get the database connection
+    $conn = $database->getConnection();
+
+    // รับค่าจาก $_REQUEST และตรวจสอบการมีอยู่ของข้อมูล
+	$book_id = isset($_REQUEST['book']) && is_numeric($_REQUEST['book']) ? intval($_REQUEST['book']) : 1;
+	// หน้าบางหน้า (เช่น เล่ม 82 หน้า 18) ในต้นฉบับพิมพ์มีหน้าย่อยแทรกต่อท้าย
+	// ด้วยตัวอักษรไทย (18ก, 18ข, ...) โดยไม่เปลี่ยนเลขหน้าหลัก แยกตัวอักษร
+	// ต่อท้ายนี้ออกมาเป็น $book_pages_sub แทนการ reset เป็นหน้า 1 แบบเดิม
+	// (ซึ่งทำให้ลิงก์อ้างอิงบรรทัดบนหน้าย่อยเหล่านี้ใช้งานไม่ได้เลย)
+	$book_pages_sub = '';
+	if (isset($_REQUEST['page']) && preg_match('/^(\d+)([ก-ฮ]?)$/u', trim($_REQUEST['page']), $page_match)) {
+		$book_pages = max(1, intval($page_match[1]));
+		$book_pages_sub = $page_match[2];
+	} else {
+		$book_pages = 1;
+	}
+	$book_line = isset($_REQUEST['line']) ? trim($_REQUEST['line']) : 0;
+	$keyword = isset($_REQUEST['keyword']) ? $_REQUEST['keyword'] : '';
+	$keyword = urldecode($keyword);
+
+	// ตรวจสอบค่าที่ส่งมาว่าอยู่ในรูปแบบที่เหมาะสม
+	$book_id = max(1, $book_id); // อย่างน้อย book_id ต้องเป็น 1
+	$book_line = is_numeric($book_line) ? intval($book_line) : 0; // บรรทัดต้องเป็นตัวเลข
+
+	// จำนวนบรรทัดแรก
+	$row_count_first = 3;
+
+    $sql = "SELECT book_pages_total, book_title_tri FROM tripitaka91_91title_1 WHERE book_ids = :book_id";
+    $stmt = $conn->prepare($sql);
+    $stmt->bindParam(':book_id', $book_id, PDO::PARAM_INT);
+    $stmt->execute();
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    $book_pageMax = (int) ($row["book_pages_total"] ?? 0);
+    if ($book_pageMax > 0 && $book_pages > $book_pageMax) {
+        $book_pages = $book_pageMax;
+        $book_pages_sub = '';
+        $book_line = 0;
+    }
+    $readerPageLabel = $book_pages . $book_pages_sub;
+    $readerCatalogHref = '/tripitaka91_1.php?book_code=' . $book_id . '&amp;from=reader';
+    $readerAppUrl = '/?' . http_build_query([
+        'book' => $book_id,
+        'page' => $readerPageLabel,
+        'line' => $book_line,
+    ]);
+
+    // เรนเดอร์หน้าแรก (หน้าเดียวกับที่ JavaScript จะโหลด) ไว้ใน HTML ตั้งแต่ฝั่งเซิร์ฟเวอร์
+    // ตัวดึงเว็บของ AI และเครื่องมือค้นหาที่ไม่รัน JavaScript จะได้เห็นเนื้อความด้วย
+    // ใช้ layout จอกว้าง (screen=0, กว้าง 768px ขึ้นไป) — web-reader.js จะโหลดใหม่เฉพาะจอแคบกว่านั้น
+    $book_title = '';
+    $initialPagesHtml = '';
+    $initialPageCount = 0;
+    if ($book_pageMax > 0) {
+        $book_title = (string) ($row['book_title_tri'] ?? '');
+        define('TRI91_PROCESS_AS_LIBRARY', true);
+        require_once __DIR__ . '/tri91_process.php';
+        $initialPageCount = min($row_count_first, $book_pageMax - $book_pages + 1);
+        ob_start();
+        tri91RenderReaderPages($conn, [
+            'book_id' => $book_id,
+            'book_page' => $book_pages,
+            'book_page_sub' => $book_pages_sub,
+            'book_line' => $book_line,
+            'book_pageMax' => $book_pageMax,
+            'row_count' => $initialPageCount,
+            'keyword' => $keyword,
+            'screen' => 0,
+            'screen_width' => 768,
+            'include_reports' => false, // ชื่อผู้แจ้งคำผิดไม่ลง HTML ที่ bot เก็บ (JS เติมผ่าน AJAX)
+        ]);
+        $initialPagesHtml = trim((string) ob_get_clean());
+        if ($initialPagesHtml === '') {
+            $initialPageCount = 0;
+        }
+    }
+
+    $pageTitle = $book_title !== ''
+        ? 'เล่ม ' . $book_id . ' ' . $book_title . ' หน้าที่ ' . $readerPageLabel . ' | พระไตรปิฎกและอรรถกถาแปล 91 เล่ม | Tripitaka91'
+        : 'อ่านพระไตรปิฎกและอรรถกถาแปล | Tripitaka91';
+    $pageDescription = 'พระไตรปิฎกและอรรถกถาแปล ชุด 91 เล่ม ฉบับมหามกุฏราชวิทยาลัย';
+    if ($initialPagesHtml !== '') {
+        // ข้อความหน้าแรกโดยตัดหัวกล่อง "ชื่อเล่ม - หน้าที่ N" เลขบรรทัด และเลขเชิงอรรถออก
+        // เว้นวรรคตรงที่ขึ้นบรรทัด/ย่อหน้าใหม่ ไม่ให้คำท้ายบรรทัดติดกับต้นบรรทัดถัดไป (เช่น "ที่ ๑"+"๔.")
+        $firstPageHtml = preg_split('/<div class=\'well well-sm/u', $initialPagesHtml)[1] ?? '';
+        $firstPageText = html_entity_decode(strip_tags(preg_replace(['/<span class="hide-line[^"]*">.*?<\/span>/su', '/<sup>.*?<\/sup>/su'], '', preg_replace('/<br\s*\/?>|<span class="reading-block/u', ' $0', preg_replace('/^.*?<\/div>/su', '', $firstPageHtml, 1)))), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $firstPageText = trim((string) preg_replace('/\s+/u', ' ', $firstPageText));
+        // คำที่ตัดยัติภังค์ข้ามบรรทัด ("อุตตร-" + "กุรุทวีป") ต่อกลับไม่ให้มีช่องว่างคั่น
+        $firstPageText = (string) preg_replace('/(?<=\S)- (?=\S)/u', '-', $firstPageText);
+        if ($firstPageText !== '') {
+            $pageDescription = 'เล่ม ' . $book_id . ' ' . $book_title . ' หน้าที่ ' . $readerPageLabel . ': '
+                . (mb_strlen($firstPageText, 'UTF-8') > 160 ? mb_substr($firstPageText, 0, 160, 'UTF-8') . '…' : $firstPageText);
+        }
+    }
+    // canonical: โดเมนตายตัว (ไม่เชื่อ Host header/โปรโตคอลจาก proxy), บรรทัด 0 = ไม่ไฮไลต์
+    // ลิงก์ทุกบรรทัดของหน้าเดียวกันชี้มาที่นี่ และไม่ใส่ตัวอักษรหน้าย่อย (18ก, 18ข) เพราะทุกตัว
+    // แสดงเนื้อหาหน้า 18 ชุดเดียวกัน — เล่มที่ไม่มีอยู่ไม่มี canonical และตอบ 404 + noindex
+    $canonicalUrl = $book_pageMax > 0 ? 'https://www.tripitaka91.com/' . $book_id . '-' . $book_pages . '-0.htm' : '';
+    if ($book_pageMax === 0) {
+        http_response_code(404);
+    }
+    // ลิงก์จริงไปหน้าก่อน/ถัดไป (ปุ่ม "อ่านต่อ" เป็น <button> ที่ bot ตามไม่ได้) — ถัดไป = หน้าแรก
+    // ที่ยังไม่ได้แสดง (เหมือนปุ่ม "อ่านต่อ") web-reader.js ซ่อน nav นี้เมื่อปุ่มพร้อมใช้งาน
+    $prevPageUrl = $initialPageCount > 0 && $book_pages > 1 ? '/' . $book_id . '-' . ($book_pages - 1) . '-0.htm' : '';
+    $nextPageNo = $book_pages + $initialPageCount;
+    $nextPageUrl = $initialPageCount > 0 && $nextPageNo <= $book_pageMax ? '/' . $book_id . '-' . $nextPageNo . '-0.htm' : '';
+?>
 <!DOCTYPE html>
 <html lang="th">
 <head>
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="">
-    <meta name="author" content="">
+    <meta name="description" content="<?php echo htmlspecialchars($pageDescription, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">
+<?php if ($canonicalUrl !== ''): ?>
+    <link rel="canonical" href="<?php echo htmlspecialchars($canonicalUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">
+<?php else: ?>
+    <meta name="robots" content="noindex">
+<?php endif; ?>
+<?php if ($prevPageUrl !== ''): ?>
+    <link rel="prev" href="<?php echo $prevPageUrl; ?>">
+<?php endif; ?>
+<?php if ($nextPageUrl !== ''): ?>
+    <link rel="next" href="<?php echo $nextPageUrl; ?>">
+<?php endif; ?>
     <link rel="icon" type="image/png" href="/favicon.png">
     <link rel="apple-touch-icon" href="/icons/Icon-192.png">
-    <title>อ่านพระไตรปิฎกและอรรถกถาแปล | Tripitaka91</title>
+    <title><?php echo htmlspecialchars($pageTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></title>
 
     <!-- Bootstrap Core CSS - Uses Bootswatch Flatly Theme: http://bootswatch.com/flatly/ -->
     <link href="tri91_legacy/css/bootstrap.min.css" rel="stylesheet">
@@ -67,57 +187,6 @@
 </head>
 
 <body id="page-top" class="reader-page">
-    <?php
-    include('workspace/db_connect.php');
-
-    $database = new Database();
-    // Get the database connection
-    $conn = $database->getConnection();
-
-    // รับค่าจาก $_REQUEST และตรวจสอบการมีอยู่ของข้อมูล
-	$book_id = isset($_REQUEST['book']) && is_numeric($_REQUEST['book']) ? intval($_REQUEST['book']) : 1;
-	// หน้าบางหน้า (เช่น เล่ม 82 หน้า 18) ในต้นฉบับพิมพ์มีหน้าย่อยแทรกต่อท้าย
-	// ด้วยตัวอักษรไทย (18ก, 18ข, ...) โดยไม่เปลี่ยนเลขหน้าหลัก แยกตัวอักษร
-	// ต่อท้ายนี้ออกมาเป็น $book_pages_sub แทนการ reset เป็นหน้า 1 แบบเดิม
-	// (ซึ่งทำให้ลิงก์อ้างอิงบรรทัดบนหน้าย่อยเหล่านี้ใช้งานไม่ได้เลย)
-	$book_pages_sub = '';
-	if (isset($_REQUEST['page']) && preg_match('/^(\d+)([ก-ฮ]?)$/u', trim($_REQUEST['page']), $page_match)) {
-		$book_pages = max(1, intval($page_match[1]));
-		$book_pages_sub = $page_match[2];
-	} else {
-		$book_pages = 1;
-	}
-	$book_line = isset($_REQUEST['line']) ? trim($_REQUEST['line']) : 0;
-	$keyword = isset($_REQUEST['keyword']) ? $_REQUEST['keyword'] : '';
-	$keyword = urldecode($keyword);
-
-	// ตรวจสอบค่าที่ส่งมาว่าอยู่ในรูปแบบที่เหมาะสม
-	$book_id = max(1, $book_id); // อย่างน้อย book_id ต้องเป็น 1
-	$book_line = is_numeric($book_line) ? intval($book_line) : 0; // บรรทัดต้องเป็นตัวเลข
-
-	// จำนวนบรรทัดแรก
-	$row_count_first = 3;
-
-    $sql = "SELECT book_pages_total FROM tripitaka91_91title_1 WHERE book_ids = :book_id";
-    $stmt = $conn->prepare($sql);
-    $stmt->bindParam(':book_id', $book_id, PDO::PARAM_INT);
-    $stmt->execute();
-    $row = $stmt->fetch(PDO::FETCH_ASSOC);
-    $book_pageMax = (int) ($row["book_pages_total"] ?? 0);
-    if ($book_pageMax > 0 && $book_pages > $book_pageMax) {
-        $book_pages = $book_pageMax;
-        $book_pages_sub = '';
-        $book_line = 0;
-    }
-    $readerPageLabel = $book_pages . $book_pages_sub;
-    $readerCatalogHref = '/tripitaka91_1.php?book_code=' . $book_id . '&amp;from=reader';
-    $readerAppUrl = '/?' . http_build_query([
-        'book' => $book_id,
-        'page' => $readerPageLabel,
-        'line' => $book_line,
-    ]);
-
-    ?>
 
     <?php
     $showDharmaWheel = true;
@@ -135,8 +204,9 @@
         data-line="<?php echo $book_line; ?>"
         data-last-page="<?php echo $book_pageMax; ?>"
         data-page-count="<?php echo $row_count_first; ?>"
+        data-initial-pages="<?php echo $initialPageCount; ?>"
         data-keyword="<?php echo htmlspecialchars($keyword, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">
-        <h1 class="sr-only">อ่านพระไตรปิฎก</h1>
+        <h1 class="sr-only"><?php echo $book_title !== '' ? htmlspecialchars('เล่ม ' . $book_id . ' ' . $book_title . ' หน้าที่ ' . $readerPageLabel, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') : 'อ่านพระไตรปิฎก'; ?></h1>
 
         <section class="show_search reader-content" aria-label="เนื้อหาพระไตรปิฎก">
             <div class="container">
@@ -177,7 +247,13 @@
                                 <span class="reader-status" id="reader-top-status" role="status"><?php echo $book_pageMax > 0 ? '' : 'ไม่พบข้อมูลเล่มนี้'; ?></span>
                                 <button type="button" class="btn reader-secondary-btn" id="reader-retry" hidden>ลองใหม่</button>
                             </div>
-                            <div id="response"></div>
+                            <div id="response"><?php echo $initialPagesHtml; ?></div>
+                            <?php if ($prevPageUrl !== '' || $nextPageUrl !== ''): ?>
+                                <nav class="reader-page-links" aria-label="หน้าอื่นในเล่มนี้">
+                                    <?php if ($prevPageUrl !== ''): ?><a href="<?php echo $prevPageUrl; ?>" rel="prev">หน้าที่ <?php echo $book_pages - 1; ?></a><?php endif; ?>
+                                    <?php if ($nextPageUrl !== ''): ?><a href="<?php echo $nextPageUrl; ?>" rel="next">หน้าที่ <?php echo $nextPageNo; ?></a><?php endif; ?>
+                                </nav>
+                            <?php endif; ?>
 
                             <div class="reader-after" id="reader-after" hidden>
                                 <a class="reader-app-link" id="more-data-all" href="<?php echo htmlspecialchars($readerAppUrl, ENT_QUOTES, 'UTF-8'); ?>">เปิดในเว็บแอป</a>

@@ -62,6 +62,7 @@
         return field;
     }
 
+    let communityEnabled=false;
     function renderLine(row) {
         const card = add(fields, 'details', '');
         const summary = add(card, 'summary', '');
@@ -69,6 +70,13 @@
         add(summary, 'strong', title + 'บรรทัดที่ ' + row.line);
         const status = add(summary, 'small', row.reports.length ? (row.fixed ? 'แก้ไขแล้ว' : 'แจ้งแล้ว') : '');
         add(summary, 'span', row.text);
+        if (communityEnabled) {
+            const historyLink = add(card, 'a', 'ประวัติ · อภิปราย · หลักฐาน');
+            historyLink.href = '/member?' + new URLSearchParams({book, page, page_sub: row.sub, line: row.line}) + '#member-community';
+            historyLink.target = '_blank';
+            historyLink.rel = 'noopener';
+            add(card, 'br', '');
+        }
         if (row.reports.length) {
             row.reports.forEach(pair => add(card, 'p', pair.join(' → ')));
             const params = new URLSearchParams({dispute_book: book, dispute_page: page,
@@ -134,6 +142,7 @@
                 return;
             }
             csrf = data.csrf;
+            communityEnabled=data.community===true;
             feedback.textContent = '';
             hint.textContent = speech ? 'ระบุคำต้นฉบับและวิธีอ่านที่ต้องการเสนอ' : 'เลือกบรรทัดเพื่อแจ้งคำผิด เลือกได้มากกว่าหนึ่งบรรทัด';
             if (!keep && speech) {

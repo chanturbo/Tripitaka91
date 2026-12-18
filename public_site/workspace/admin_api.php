@@ -28,6 +28,7 @@ require_once 'log_speak_llm_review.php';
 require_once 'editorial_workflow.php';
 require_once 'speech_report_list.php';
 require_once 'web_list_page.php';
+require_once 'user_permissions.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -52,6 +53,7 @@ if (!member_is_admin($conn)) {
 $me = member_current();
 $adminUsername = $me['username'];
 editorial_set_actor($conn, $adminUsername);
+$conn->exec("SET @tri91_origin='web_admin'");
 $adminEmail = $me['email'] ?? $adminUsername;
 $action = isset($_REQUEST['action']) ? (string) $_REQUEST['action'] : '';
 $limit = WEB_LIST_PAGE_SIZE;
@@ -78,6 +80,8 @@ try {
                 $conditions[] = 'level_access = 1';
             } elseif ($filter === 'ผู้มีสิทธิ์ยืนยันเสียงอ่าน') {
                 $conditions[] = 'permission_voice = 1';
+            } elseif ($filter === 'ผู้มีสิทธิ์ยืนยันคำผิด-คำถูก') {
+                $conditions[] = 'permission_logedit = 1';
             } elseif ($filter === 'รอการยืนยัน') {
                 $conditions[] = 'active = 0';
             }
@@ -86,11 +90,11 @@ try {
             }
 
             $where = $conditions ? ' WHERE ' . implode(' AND ', $conditions) : '';
-            $sql = 'SELECT username, firstName, lastName, email, active, level_access, permission_voice, reg_date FROM users' . $where;
+            $sql = 'SELECT username, firstName, lastName, email, active, level_access, permission_voice, permission_logedit, reg_date FROM users' . $where;
             $params = $searchText === '' ? [] : ['searchUsername' => "%$searchText%", 'searchName' => "%$searchText%"];
             $order = web_list_order($_GET, [
                 'username' => 'username', 'name' => ['firstName', 'lastName'], 'email' => 'email',
-                'status' => 'active', 'permissions' => ['level_access', 'permission_voice'],
+                'status' => 'active', 'permissions' => ['level_access', 'permission_voice', 'permission_logedit'],
             ], 'active, reg_date DESC, username');
             $result = web_list_page($conn, $sql, $order, $params, $listPage);
             echo json_encode(['success' => true] + $result, JSON_UNESCAPED_UNICODE);
@@ -107,6 +111,7 @@ try {
 
         case 'set_admin':
         case 'set_voice_permission':
+        case 'set_logedit_permission':
         case 'confirm_registration':
         case 'reset_password': {
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -137,49 +142,16 @@ try {
 
             if ($action === 'set_admin') {
                 $grant = ($_POST['grant'] ?? '1') === '1';
-                // เทียบแบบไม่สนตัวพิมพ์เล็ก-ใหญ่ ให้ตรงกับ collation ของ MySQL
-                // (utf8mb4_general_ci เทียบ username แบบไม่สนตัวพิมพ์) — เทียบ
-                // แบบ === เฉยๆ จะหลีกเลี่ยงการ์ดนี้ได้ด้วยการส่ง username ที่สะกด
-                // ต่างแค่ตัวพิมพ์ ทั้งที่ UPDATE จริงจะยังจับคู่แถวเดียวกัน
-                if (!$grant && strcasecmp($target['username'], $adminUsername) === 0) {
-                    echo json_encode(['success' => false, 'message' => 'ไม่สามารถยกเลิกสิทธิ์ Admin ของตัวเองได้'], JSON_UNESCAPED_UNICODE);
-                    break;
-                }
-                $level = $grant ? 1 : 2;
-                $stmt = $conn->prepare('UPDATE users SET level_access = :level WHERE username = :username');
-                $stmt->bindValue(':level', $level, PDO::PARAM_INT);
-                $stmt->bindValue(':username', $targetUsername, PDO::PARAM_STR);
-                $stmt->execute();
-                admin_log_activity($conn, $adminEmail, "$targetUsername level_access updated to $level by $adminUsername");
-                echo json_encode(['success' => true, 'message' => $grant ? 'กำหนดสิทธิ์ Admin สำเร็จ' : 'ยกเลิกสิทธิ์ Admin สำเร็จ'], JSON_UNESCAPED_UNICODE);
-            } elseif ($action === 'set_voice_permission') {
+                echo json_encode(tri91_set_admin($conn, $target['username'], $grant, $adminEmail, $adminUsername), JSON_UNESCAPED_UNICODE);
+            } elseif ($action === 'set_voice_permission' || $action === 'set_logedit_permission') {
+                $kind = $action === 'set_voice_permission' ? 'voice' : 'logedit';
                 $grant = ($_POST['grant'] ?? '1') === '1';
-                $level = $grant ? 1 : 0;
-                $stmt = $conn->prepare('UPDATE users SET permission_voice = :level WHERE username = :username');
-                $stmt->bindValue(':level', $level, PDO::PARAM_INT);
-                $stmt->bindValue(':username', $targetUsername, PDO::PARAM_STR);
-                $stmt->execute();
-                admin_log_activity($conn, $adminEmail, "$targetUsername permission_voice updated to $level by $adminUsername");
-                echo json_encode(['success' => true, 'message' => $grant ? 'กำหนดสิทธิ์ยืนยันเสียงอ่านสำเร็จ' : 'ยกเลิกสิทธิ์ยืนยันเสียงอ่านสำเร็จ'], JSON_UNESCAPED_UNICODE);
+                echo json_encode(tri91_set_permission($conn, $target['username'], $kind, $grant, $adminEmail, $adminUsername), JSON_UNESCAPED_UNICODE);
             } elseif ($action === 'confirm_registration') {
-                $stmt = $conn->prepare('UPDATE users SET active = 1 WHERE username = :username');
-                $stmt->bindValue(':username', $targetUsername, PDO::PARAM_STR);
-                $stmt->execute();
-                admin_log_activity($conn, $adminEmail, "$targetUsername registration confirmed by $adminUsername");
-                echo json_encode(['success' => true, 'message' => 'ยืนยันการสมัครสมาชิกสำเร็จ'], JSON_UNESCAPED_UNICODE);
+                echo json_encode(tri91_confirm_registration($conn, $target['username'], $adminEmail, $adminUsername), JSON_UNESCAPED_UNICODE);
             } else { // reset_password
                 $newPassword = (string) ($_POST['new_password'] ?? '');
-                if (strlen($newPassword) < 6) {
-                    echo json_encode(['success' => false, 'message' => 'รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร'], JSON_UNESCAPED_UNICODE);
-                    break;
-                }
-                $hashed = password_hash($newPassword, PASSWORD_DEFAULT);
-                $stmt = $conn->prepare('UPDATE users SET password = :password WHERE username = :username');
-                $stmt->bindValue(':password', $hashed, PDO::PARAM_STR);
-                $stmt->bindValue(':username', $targetUsername, PDO::PARAM_STR);
-                $stmt->execute();
-                admin_log_activity($conn, $adminEmail, "$targetUsername password reset by $adminUsername");
-                echo json_encode(['success' => true, 'message' => 'รีเซ็ตรหัสผ่านสำเร็จ'], JSON_UNESCAPED_UNICODE);
+                echo json_encode(tri91_reset_password($conn, $target['username'], $newPassword, $adminEmail, $adminUsername), JSON_UNESCAPED_UNICODE);
             }
             break;
         }
@@ -248,6 +220,52 @@ try {
             break;
         }
 
+        case 'review_expert_role': {
+            require_once __DIR__.'/review_flag.php';
+            if (!review_ready($conn)) {
+                echo json_encode(editorial_result(false,'ระบบตรวจชำระยังติดตั้งไม่ครบ'));
+                break;
+            }
+            $csrf = $_POST['csrf_token'] ?? null;
+            $mode = $_POST['mode'] ?? '';
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !is_string($csrf) || !member_csrf_check($csrf)
+                || !in_array($mode, ['list','grant','revoke'], true)) {
+                http_response_code(403);
+                echo json_encode(editorial_result(false, 'กรุณาเปิดหน้าใหม่'));
+                break;
+            }
+            if ($mode !== 'list') {
+                $lookup = $conn->prepare('SELECT username FROM users WHERE username=? AND (active=1 OR ?=1)');
+                $lookup->execute([trim((string)($_POST['account'] ?? '')), (int)($mode==='revoke')]);
+                $account = $lookup->fetchColumn();
+                if (!$account) {
+                    echo json_encode(editorial_result(false, 'ไม่พบบัญชีที่ระบุ'));
+                    break;
+                }
+                $specialty=trim((string)($_POST['specialty']??''));
+                $expiry=trim((string)($_POST['expiry']??''));
+                $date=DateTimeImmutable::createFromFormat('!Y-m-d',$expiry);
+                if ($mode==='grant' && (mb_strlen($specialty,'UTF-8')>150 ||
+                    ($expiry!=='' && (!$date || $date->format('Y-m-d')!==$expiry || $date<new DateTimeImmutable('today'))))) {
+                    echo json_encode(editorial_result(false,'ตรวจสอบสาขาและวันสิ้นสุดสิทธิ์'));
+                    break;
+                }
+                $conn->beginTransaction();
+                if ($mode==='grant') {
+                    $conn->prepare('INSERT INTO review_expert(actor,specialty,appointed_by,expires_at) VALUES(?,?,?,?)
+                        ON DUPLICATE KEY UPDATE specialty=VALUES(specialty),appointed_by=VALUES(appointed_by),
+                        expires_at=VALUES(expires_at),active=1,appointed_at=NOW()')
+                        ->execute([$account,$specialty,$adminUsername,$expiry===''?null:$expiry.' 23:59:59']);
+                } else {
+                    $conn->prepare('UPDATE review_expert SET active=0 WHERE actor=?')->execute([$account]);
+                }
+                admin_log_activity($conn, $adminEmail, "Review expert role $mode for $account");
+                $conn->commit();
+            }
+            echo json_encode(['success'=>true,'accounts'=>$conn->query("SELECT CONCAT_WS(' · ',actor,NULLIF(specialty,''),DATE(expires_at)) FROM review_expert WHERE active=1 AND (expires_at IS NULL OR expires_at>NOW()) ORDER BY actor")
+                ->fetchAll(PDO::FETCH_COLUMN)], JSON_UNESCAPED_UNICODE);
+            break;
+        }
         case 'editorial_text_detail': {
             $position = le_proposal_position($_GET);
             $detail = $position ? le_proposal_detail($conn, $position) : null;

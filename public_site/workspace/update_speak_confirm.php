@@ -1,6 +1,7 @@
 <?php
 require_once 'db_connect.php';
 require_once 'websiteconfig.php';
+require_once 'user_permissions.php';
 header("Access-Control-Allow-Origin: *");
 header('Content-Type: application/json');
 
@@ -31,6 +32,13 @@ try {
         
     $db = new Database(); // สร้างอ็อบเจกต์ Database
     $conn = $db->getConnection(); // รับการเชื่อมต่อ PDO
+
+    // ลงคะแนนยืนยันได้เฉพาะผู้ที่ผู้ดูแลมอบสิทธิ์ (หรือผู้ดูแลเอง) ตรวจฝั่งเซิร์ฟเวอร์เสมอ
+    // ตอบ 200 เพราะแอปรุ่นที่ติดตั้งแล้วแสดงข้อความเฉพาะเมื่อได้ 200
+    if (!tri91_user_can($conn, $username, 'voice')) {
+        echo json_encode(['success' => false, 'message' => tri91_permission_denied_message('voice')], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     
     // เริ่ม Transaction
     $conn->beginTransaction();

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:tripitaka91/widget/login/review_community.dart';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -547,6 +548,11 @@ class _MemberActivityState extends State<MemberActivity> {
                     () => widget.open(2, '0'),
                   ),
                   (Icons.forum_outlined, 'ข้อโต้แย้งของฉัน', widget.disputes),
+                  (
+                    Icons.notifications_outlined,
+                    'ติดตามและอภิปราย',
+                    () => openReviewCommunity(context),
+                  ),
                 ])
                   OutlinedButton(
                     style: OutlinedButton.styleFrom(

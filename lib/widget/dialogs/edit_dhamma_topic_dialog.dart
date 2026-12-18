@@ -1,14 +1,15 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:tripitaka91/utils/constants/api_constants.dart';
 import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
+import 'package:tripitaka91/widget/login/member_api.dart';
 
 /// Admin-only "edit dhamma topic detail" dialog, shared by every screen that
 /// lets an admin correct a title's detail text (previously copy-pasted
 /// across bookshow_title.dart, show_title_sub.dart, pageviews_html.dart and
 /// title_card.dart).
+///
+/// Saves through app_member_api.php (`admin_edit_title`), which proves the
+/// account and checks it is really an admin. The old showtitleedit.php trusted
+/// the shared app token alone and is closed.
 ///
 /// [onSaved] runs after a successful save (e.g. to refresh the caller's list).
 Future<void> showEditDhammaTopicDialog({
@@ -83,42 +84,35 @@ class _EditDhammaTopicDialogState extends State<_EditDhammaTopicDialog> {
         return;
       }
 
-      final response = await http.post(
-        Uri.parse(tURLtitleEdit),
-        body: {
-          'token': tSecretAPIKey,
-          'tripitaka91no': widget.tripitaka91No,
-          'tripitaka91code': widget.tripitaka91Code,
-          'titledetail': text,
-          'username': usersChk.username,
-        },
-      );
+      final reply = await MemberApi.call('admin_edit_title', {
+        'tripitaka91no': widget.tripitaka91No,
+        'tripitaka91code': widget.tripitaka91Code,
+        'titledetail': text,
+      });
 
       if (!mounted) return;
 
-      if (response.statusCode == 200) {
-        final jsonResponse = jsonDecode(response.body);
-        if (jsonResponse['success'] == true) {
-          // จับ ScaffoldMessenger ไว้ก่อน pop เพราะหลัง pop ไปแล้ว context ของ
-          // dialog อาจถูก deactivate ทำให้ ScaffoldMessenger.of(context) ไม่ปลอดภัย
-          final messenger = ScaffoldMessenger.of(context);
-          Navigator.of(context).pop();
-          widget.onSaved?.call();
-          messenger.showSnackBar(
-            const SnackBar(content: Text('บันทึกข้อมูลเรียบร้อยแล้ว')),
-          );
-          return;
-        }
-        setState(() {
-          _saving = false;
-          _errorText = '${jsonResponse['message']}';
-        });
-      } else {
-        setState(() {
-          _saving = false;
-          _errorText = 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ (${response.statusCode})';
-        });
+      if (reply['success'] == true) {
+        // จับ ScaffoldMessenger ไว้ก่อน pop เพราะหลัง pop ไปแล้ว context ของ
+        // dialog อาจถูก deactivate ทำให้ ScaffoldMessenger.of(context) ไม่ปลอดภัย
+        final messenger = ScaffoldMessenger.of(context);
+        Navigator.of(context).pop();
+        widget.onSaved?.call();
+        messenger.showSnackBar(
+          const SnackBar(content: Text('บันทึกข้อมูลเรียบร้อยแล้ว')),
+        );
+        return;
       }
+      setState(() {
+        _saving = false;
+        _errorText = '${reply['message'] ?? 'บันทึกไม่สำเร็จ'}';
+      });
+    } on MemberApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _errorText = e.message;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {

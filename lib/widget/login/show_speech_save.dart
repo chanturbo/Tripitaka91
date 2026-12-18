@@ -8,6 +8,7 @@ import 'package:tripitaka91/utils/shared_preferences/shared_user.dart';
 import 'package:tripitaka91/utils/text_title_replace/text_title_replace.dart';
 import 'package:http/http.dart' as http;
 import 'report_ui.dart';
+import 'vote_permission.dart';
 import 'package:tripitaka91/widget/login/loading_dialog.dart';
 import 'package:tripitaka91/widget/login/report_sort_control.dart';
 
@@ -264,7 +265,9 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
       builder: (BuildContext context) {
         return AlertDialog(
           title: const Text("แจ้งเตือน"),
-          content: const Text("คุณยังไม่ได้รับสิทธิ์การยืนยันการอ่านออกเสียง"),
+          content: const Text(
+            "คุณยังไม่ได้รับสิทธิ์ยืนยันคำอ่าน กรุณาติดต่อผู้ดูแลระบบ",
+          ),
           actions: <Widget>[
             TextButton(
               child: const Text("ตกลง"),
@@ -281,8 +284,9 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
   Future<bool> _confirmReading(
     BuildContext context,
     dynamic record,
-    String title,
-  ) => confirmMemberReport(
+    String title, {
+    required Color accent,
+  }) => confirmMemberReport(
     context,
     title,
     ReportComparison(
@@ -290,7 +294,18 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
       proposed: record['words_speak'].toString(),
       speech: true,
     ),
+    accent: accent,
   );
+
+  Color _audioAccent(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xffd0bfff)
+      : const Color(0xff624398);
+
+  Color _approvalAccent(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xffffca80)
+      : const Color(0xff92510c);
 
   Future<void> _playAudioRecord(dynamic record) async {
     LoadingDialog.show(context);
@@ -308,8 +323,9 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
 
   Future<void> _confirmInsertTap(BuildContext context, dynamic record) async {
     Users? users = await getUsersList();
+    final allowed = await hasVotePermission(users, VotePermission.voice);
     if (!context.mounted) return;
-    if (users?.permissionVoice == '0') {
+    if (!allowed) {
       showPermissionDialog(context);
       return;
     }
@@ -317,6 +333,7 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
       context,
       record,
       'ยืนยันคำอ่านนี้หรือไม่',
+      accent: reportGreen(context),
     );
     if (confirm) {
       await _fetchUpdateInsertDataSpeakConfirm(
@@ -341,6 +358,7 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
       context,
       record,
       'ยืนยันการแก้ไขคำอ่าน',
+      accent: _approvalAccent(context),
     );
     if (!context.mounted) return;
     if (confirm) {
@@ -377,6 +395,7 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
       extra: _buildReportFilters(),
       itemBuilder: (context, index) {
         final r = dataTitle[index];
+        final colors = Theme.of(context).colorScheme;
         return ReportEntry(
           key: ValueKey(r['words']),
           number: index + 1,
@@ -390,12 +409,14 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
             ReportAction(
               'ฟังเสียง',
               Icons.volume_up_outlined,
+              color: _audioAccent(context),
               onPressed: () => _playAudioRecord(r),
             ),
             if (opt == '0')
               ReportAction(
                 'ยืนยันข้อมูล',
-                Icons.check_rounded,
+                Icons.check_circle_outline_rounded,
+                color: reportGreen(context),
                 primary: true,
                 onPressed: () => _confirmInsertTap(context, r),
               ),
@@ -403,7 +424,8 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
               if (r['words_comfirm'] >= tSpeakNum)
                 ReportAction(
                   'ยืนยันการแก้ไขข้อมูล',
-                  Icons.done_all,
+                  Icons.verified_outlined,
+                  color: _approvalAccent(context),
                   primary: true,
                   onPressed: () => _confirmEditSuccessTap(context, r),
                 )
@@ -411,11 +433,12 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
                 ReportAction(
                   'รอสมาชิกยืนยันครบ $tSpeakNum ท่าน',
                   Icons.schedule,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  color: _approvalAccent(context),
                 ),
             ReportAction(
               'ผู้ยืนยัน ${r['words_comfirm']} ท่าน',
               Icons.people_outline,
+              outlined: true,
               onPressed: () => _showDialogUser(
                 context,
                 'รายชื่อสมาชิกที่ยืนยันแล้ว',
@@ -425,6 +448,8 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
             ReportAction(
               'แจ้งโดย ${r['username']}',
               Icons.person_outline,
+              color: colors.onSurfaceVariant,
+              outlined: true,
               onPressed: () => _showDialogUserCorrect(
                 context,
                 'รายชื่อผู้แจ้งคำอ่าน',
@@ -438,6 +463,7 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
   }
 
   Widget _buildReportFilters() {
+    final colors = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Column(
@@ -445,10 +471,19 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
         children: [
           Wrap(
             spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               OutlinedButton.icon(
                 onPressed: _showReportFilters,
-                icon: const Icon(Icons.filter_list),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: colors.primary,
+                  backgroundColor: _filters.isEmpty
+                      ? colors.surface
+                      : colors.primary.withValues(alpha: .12),
+                  side: BorderSide(color: colors.primary.withValues(alpha: .4)),
+                ),
+                icon: const Icon(Icons.tune_rounded, size: 18),
                 label: const Text('ตัวกรอง'),
               ),
               ReportSortControl(
@@ -482,6 +517,9 @@ class _ShowSpeechSaveState extends State<ShowSpeechSave> {
               if (_filters.isNotEmpty)
                 TextButton(
                   onPressed: () => _changeFilter(opt, filters: {}),
+                  style: TextButton.styleFrom(
+                    foregroundColor: colors.onSurfaceVariant,
+                  ),
                   child: const Text('ล้างตัวกรอง'),
                 ),
             ],

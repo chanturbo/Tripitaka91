@@ -96,6 +96,18 @@ function delete_user_account(PDO $conn, string $username, ?string $email): void
             ['log_edit_history', 'applied_by'],
             ['log_edit_history', 'reverted_by'],
         ];
+        if ($conn->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='review_event'")->fetchColumn()) {
+            foreach (['review_watch', 'review_vote', 'review_expert', 'review_seen'] as $table) {
+                $conn->prepare("DELETE FROM `$table` WHERE actor=?")->execute([$username]);
+            }
+            if ($conn->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='review_comment_history'")->fetchColumn()) {
+                foreach (['review_event'=>'hidden_by','review_comment_history'=>'changed_by',
+                    'review_reference'=>'verified_by','review_expert'=>'appointed_by'] as $table=>$column) {
+                    $conn->prepare("UPDATE `$table` SET `$column`=NULL WHERE `$column`=?")->execute([$username]);
+                }
+            }
+            $conn->prepare('UPDATE review_event SET actor=NULL WHERE actor=?')->execute([$username]);
+        }
         foreach ($anonymize as [$table, $column]) {
             $stmt = $conn->prepare("UPDATE `$table` SET `$column` = :placeholder WHERE `$column` = :username");
             $stmt->bindValue(':placeholder', $placeholder, PDO::PARAM_STR);

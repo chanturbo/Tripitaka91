@@ -100,6 +100,11 @@ Color reportGreen(BuildContext context) =>
     ? const Color(0xff76dfbf)
     : const Color(0xff096d59);
 
+Color _onActionColor(Color background) =>
+    ThemeData.estimateBrightnessForColor(background) == Brightness.dark
+    ? Colors.white
+    : const Color(0xff17212e);
+
 class ReportComparison extends StatelessWidget {
   const ReportComparison({
     super.key,
@@ -366,20 +371,33 @@ class ReportAction extends StatelessWidget {
     this.onPressed,
     this.color,
     this.primary = false,
+    this.outlined = false,
   });
   final String label;
   final IconData icon;
   final VoidCallback? onPressed;
   final Color? color;
-  final bool primary;
+  final bool primary, outlined;
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
     final ink = color ?? c.primary;
     final active = onPressed != null;
+    final foreground = primary
+        ? (color == null ? c.onPrimary : _onActionColor(ink))
+        : ink;
     return Material(
-      color: primary ? c.primary : ink.withValues(alpha: .085),
-      borderRadius: BorderRadius.circular(10),
+      color: primary
+          ? ink
+          : outlined
+          ? Colors.transparent
+          : ink.withValues(alpha: .085),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: outlined && !primary
+            ? BorderSide(color: ink.withValues(alpha: .35))
+            : BorderSide.none,
+      ),
       child: InkWell(
         onTap: onPressed,
         borderRadius: BorderRadius.circular(10),
@@ -392,11 +410,7 @@ class ReportAction extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                icon,
-                size: active ? 18 : 15,
-                color: primary ? c.onPrimary : ink,
-              ),
+              Icon(icon, size: active ? 18 : 15, color: foreground),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
@@ -404,7 +418,7 @@ class ReportAction extends StatelessWidget {
                   style: TextStyle(
                     fontSize: active ? 13 : 12,
                     fontWeight: FontWeight.w600,
-                    color: primary ? c.onPrimary : ink,
+                    color: foreground,
                   ),
                 ),
               ),
@@ -634,8 +648,9 @@ Widget reportStatus(
 Future<bool> confirmMemberReport(
   BuildContext context,
   String title,
-  Widget detail,
-) async {
+  Widget detail, {
+  Color? accent,
+}) async {
   return await showDialog<bool>(
         context: context,
         builder: (dialog) => Dialog(
@@ -649,7 +664,7 @@ Future<bool> confirmMemberReport(
                 children: [
                   Icon(
                     Icons.fact_check_outlined,
-                    color: Theme.of(dialog).colorScheme.primary,
+                    color: accent ?? Theme.of(dialog).colorScheme.primary,
                     size: 32,
                   ),
                   const SizedBox(height: 10),
@@ -670,6 +685,12 @@ Future<bool> confirmMemberReport(
                         child: const Text('ยกเลิก'),
                       ),
                       FilledButton.icon(
+                        style: accent == null
+                            ? null
+                            : FilledButton.styleFrom(
+                                backgroundColor: accent,
+                                foregroundColor: _onActionColor(accent),
+                              ),
                         onPressed: () => Navigator.pop(dialog, true),
                         icon: const Icon(Icons.check, size: 18),
                         label: const Text('ยืนยัน'),

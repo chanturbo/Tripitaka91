@@ -304,18 +304,34 @@ class DatabaseHelper {
       } else if (rows.isNotEmpty) {
         final batch = db.batch();
         for (final row in rows) {
+          final pages = int.parse(row['book_pages'].toString());
+          final pagesSub = row['book_pages_sub'] ?? '';
+          final lines = int.parse(row['book_lines'].toString());
           batch.update(
             'tripitaka91_91book_line',
             {'book_detail': row['book_detail']},
             where:
                 'book_id = ? AND book_pages = ? AND book_pages_sub = ? AND book_lines = ?',
-            whereArgs: [
-              bookIdInt,
-              int.parse(row['book_pages'].toString()),
-              row['book_pages_sub'] ?? '',
-              int.parse(row['book_lines'].toString()),
-            ],
+            whereArgs: [bookIdInt, pages, pagesSub, lines],
           );
+          // บรรทัดที่เพิ่มใหม่ทั้งบรรทัด (กรณีต้นฉบับข้อความหายไปทั้งบรรทัด) ไม่มี
+          // แถวในเครื่องให้ UPDATE — ให้ INSERT ถ้ายังไม่มี server ส่ง book_line
+          // มาด้วยเฉพาะ sync_book_lines.php เวอร์ชันใหม่ เวอร์ชันเก่าไม่มีก็ข้ามไป
+          final bookLine = int.tryParse(row['book_line']?.toString() ?? '');
+          if (bookLine != null) {
+            batch.rawInsert(
+              'INSERT OR IGNORE INTO tripitaka91_91book_line '
+              '(book_id, book_pages, book_pages_sub, book_line, book_lines, book_detail) '
+              'SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS ('
+              'SELECT 1 FROM tripitaka91_91book_line '
+              'WHERE book_id = ? AND book_pages = ? AND book_pages_sub = ? AND book_lines = ?)',
+              [
+                bookIdInt, pages, pagesSub, bookLine, lines,
+                row['book_detail'] ?? '',
+                bookIdInt, pages, pagesSub, lines,
+              ],
+            );
+          }
         }
         await batch.commit(noResult: true);
       }

@@ -94,6 +94,8 @@
 .reader-tools .reader-line-toggle { min-width: 44px; min-height: 44px; }
 .reader-before .reader-status, .reader-before #reader-retry { grid-column: 1 / -1; justify-self: start; }
 .reader-after { justify-content: space-between; margin-top: 10px; }
+.reader-page-links { display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.reader-page-links[hidden] { display: none; }
 .reader-app-link {
     display: inline-flex;
     min-height: 40px;
@@ -127,9 +129,18 @@
 /* The reading output retains the typography of the original reader. */
 #response { font: 15px/1.42857143 Lato, "Helvetica Neue", Helvetica, Arial, sans-serif; }
 #response.reader-show-lines .hide-line { display: block; }
+/* ตรงกับ tri91_process.php ที่ใช้ 25px เมื่อ screen_width 481-767 ให้หน้าแรกที่ส่งมากับ HTML
+   (เรนเดอร์ไว้ที่ 26px) ใช้ต่อได้โดยไม่ต้องโหลดซ้ำ — !important เพื่อชนะ inline style */
+@media (min-width: 601px) and (max-width: 767px) {
+    #response div.tri-font-detail, #response .reader-intro span.tri-font-detail { font-size: 25px !important; }
+}
+/* เลขบรรทัดแสดงจาก data-line ด้วย CSS ไม่เป็นข้อความใน HTML เพื่อไม่ให้ตัวดึงเว็บ
+   (AI, เครื่องมือค้นหา) ที่ไม่ใช้ CSS อ่านเลขติดกับคำ เช่น "แก่2" */
+.line-no::before { content: attr(data-line); }
 #response.reader-show-lines .reader-inline-line-number,
 #response.reader-flow.reader-show-lines .hide-line {
     display: inline-block;
+    text-indent: 0; /* ไม่รับย่อหน้า 1.5em ของ .reading-prose ซึ่งทำให้ป้ายกว้างเกิน */
     margin-inline-start: 6px;
     padding: 1px 5px;
     border-radius: 4px;

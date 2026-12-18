@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:tripitaka91/widget/login/review_community.dart';
 import 'dart:convert';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -1685,6 +1686,17 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
           actions: [
             if (position.line != '0')
               TextButton(
+                onPressed: () => openReviewCommunity(
+                  context,
+                  position.book,
+                  position.page,
+                  position.pageSub,
+                  position.line,
+                ),
+                child: const Text('ประวัติและอภิปราย'),
+              ),
+            if (position.line != '0')
+              TextButton(
                 onPressed: () => Navigator.pop(context, true),
                 child: Text(
                   isFixed ? 'แจ้งข้อโต้แย้งการแก้ไข' : 'ตรวจและเสนอคำแก้',
@@ -3015,11 +3027,10 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                 pageSub: row.bookPagesSub,
                 line: row.bookLines.toString(),
               );
-              final recognizer = TapGestureRecognizer()
-                ..onTap = () => _showAnnotationDialog(context, info, position);
-              _lineRecognizers.add(recognizer);
-              // สีของ [*] ตามสถานะ: ยังไม่แก้ไข = น้ำเงิน,
+              // สีไอคอนดินสอตามสถานะ: ยังไม่แก้ไข = น้ำเงิน,
               // กำลังดำเนินการแก้ไข = ส้ม, แก้ไขแล้ว = เขียว
+              // (ไอคอนดินสอแทนข้อความ "[*]" เดิม ให้ตรงกับไอคอน fa-edit
+              // ที่ใช้ความหมายเดียวกันบนหน้าเว็บ)
               final Color markerColor;
               switch (info.status) {
                 case _WordReportStatus.fixed:
@@ -3033,21 +3044,50 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                   break;
               }
               pageSpans.add(
-                TextSpan(
-                  text: '[*] ',
-                  style: lineStyle.copyWith(
-                    fontSize: 26,
-                    color: markerColor,
-                    letterSpacing: 0,
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: GestureDetector(
+                    onTap: () => _showAnnotationDialog(context, info, position),
+                    child: Icon(
+                      Icons.edit,
+                      size: _fontSize,
+                      color: markerColor,
+                    ),
                   ),
-                  recognizer: recognizer,
                 ),
               );
+              pageSpans.add(TextSpan(text: ' ', style: lineStyle));
+            } else {
+              // จองพื้นที่ไว้เท่ากับไอคอนดินสอ (สีโปร่งใส) ในบรรทัดที่ไม่มี
+              // รายงานคำผิด เพื่อให้ข้อความทุกบรรทัดเริ่มต้นที่ตำแหน่งเดียวกัน
+              // เสมอ ไม่ขยับไปมาตามว่าบรรทัดนั้นมีไอคอนแสดงจริงหรือไม่
+              pageSpans.add(
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: Icon(
+                    Icons.edit,
+                    size: _fontSize,
+                    color: Colors.transparent,
+                  ),
+                ),
+              );
+              pageSpans.add(TextSpan(text: ' ', style: lineStyle));
             }
 
             if (_showLineNumbers && snapText.isNotEmpty) {
+              final row = bookTri91[i];
+              final historyTap = TapGestureRecognizer()
+                ..onTap = () => openReviewCommunity(
+                  context,
+                  row.bookId.toString(),
+                  row.bookPages.toString(),
+                  row.bookPagesSub,
+                  row.bookLines.toString(),
+                );
+              _lineRecognizers.add(historyTap);
               pageSpans.add(
                 TextSpan(
+                  recognizer: historyTap,
                   text: '${bookTri91[i].bookLines} ',
                   style: baseStyle.copyWith(
                     fontSize: _fontSize * .65,

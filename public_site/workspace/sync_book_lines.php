@@ -69,9 +69,19 @@ try {
         // การแก้ไขเกิดในวินาทีเดียวกับ server_time ที่ส่งกลับไปเป็น :since รอบ
         // ก่อน จะพลาดรายการนั้นไปตลอดถ้าใช้ > เฉยๆ (ไม่งั้นแก้ไขรายการนั้นซ้ำ
         // ก็ไม่เป็นไร เพราะ UPDATE ที่ปลายทางค่าเดิมซ้ำกันไม่มีผลเสีย)
+        //
+        // ส่ง book_line (ลำดับแถวจริงในหน้า) กลับไปด้วย เพื่อให้ไคลเอนต์ INSERT
+        // แถวที่ยังไม่มีในเครื่องได้ — กรณี "เพิ่มบรรทัดที่หายไปทั้งบรรทัด" (source
+        // = 'line_insert') ซึ่งแถวนั้นไม่เคยอยู่ใน local DB มาก่อน ถ้าแค่ UPDATE
+        // จะไม่มีผลอะไรเลย (ดู DatabaseHelper.syncBookCorrections)
         $sql = "SELECT h.tripitaka91_page AS book_pages,
                        h.tripitaka91_page_sub AS book_pages_sub,
                        h.tripitaka91_line AS book_lines,
+                       (SELECT MIN(t.book_line) FROM tripitaka91_91book_line t
+                         WHERE t.book_id = h.tripitaka91_book
+                           AND t.book_pages = h.tripitaka91_page
+                           AND t.book_pages_sub = h.tripitaka91_page_sub
+                           AND t.book_lines = h.tripitaka91_line) AS book_line,
                        IF(h.reverted_at IS NULL, h.book_detail_after, h.book_detail_before) AS book_detail
                 FROM log_edit_history h
                 WHERE h.tripitaka91_book = :bookid
