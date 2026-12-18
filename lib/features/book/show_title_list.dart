@@ -51,6 +51,7 @@ class SearchShowPagesTitleList extends StatefulWidget {
 class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
   List<String> dataTitle = [];
   int loadedRecordsTitle = 0;
+  int? totalRecordsTitle;
   bool loadingTitle = false;
   bool hasMoreData = true;
   int pageTitle = 1;
@@ -116,11 +117,16 @@ class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
           (pageTitle - 1) * recordsPerPage,
           recordsPerPage,
         );
+        final total = pageTitle == 1
+            ? await DatabaseHelper().countTitlesInBook(widget.bookid)
+            : totalRecordsTitle;
 
         if (!mounted) return;
         setState(() {
           loadedRecordsTitle += newData.length;
           dataTitle.addAll(newData);
+          totalRecordsTitle =
+              total ?? (newData.isEmpty ? loadedRecordsTitle : null);
           hasMoreData = newData.isNotEmpty;
           loadingTitle = false;
           pageTitle++;
@@ -164,12 +170,17 @@ class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
       if (response.statusCode == 200) {
         var json = response.body;
         var jsonResponse = jsonDecode(json);
+        final total = int.tryParse(
+          jsonResponse['total_records']?.toString() ?? '',
+        );
 
         if (jsonResponse['success'] == true) {
           List<String> newData = List<String>.from(jsonResponse['message']);
           setState(() {
             loadedRecordsTitle += newData.length;
             dataTitle.addAll(newData);
+            totalRecordsTitle = total ?? totalRecordsTitle;
+            if (newData.isEmpty) totalRecordsTitle ??= loadedRecordsTitle;
             hasMoreData = newData.isNotEmpty;
             loadingTitle = false;
             pageTitle++;
@@ -179,6 +190,10 @@ class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
           // ignore: use_build_context_synchronously
           _showSnackbar(context, '${jsonResponse['message']}');
           setState(() {
+            totalRecordsTitle = total ?? totalRecordsTitle;
+            if (jsonResponse['message'] == 'ไม่พบข้อมูล/โหลดข้อมูลหมดแล้ว') {
+              totalRecordsTitle ??= loadedRecordsTitle;
+            }
             hasMoreData = false;
             loadingTitle = false;
           });
@@ -205,6 +220,7 @@ class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
     final code = widget.bookid;
     final bookUrl = '${tURLmain}tripitaka91_1.php?book_code=$code';
     return TocSectionHeader(
+      title: tocTitleWithCount(totalRecordsTitle, loadedRecordsTitle),
       actions: [
         TocToolbarButton(
           icon: Icons.copy_rounded,
@@ -321,6 +337,7 @@ class _SearchShowPagesTitleListState extends State<SearchShowPagesTitleList> {
       onSaved: () {
         dataTitle = [];
         loadedRecordsTitle = 0;
+        totalRecordsTitle = null;
         loadingTitle = false;
         hasMoreData = true;
         pageTitle = 1;

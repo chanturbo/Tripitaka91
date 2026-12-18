@@ -49,7 +49,9 @@ class ShowTitlePages extends StatefulWidget {
 class _ShowTitlePagesState extends State<ShowTitlePages> {
   List<String> dataTitle = [];
   int loadedRecordsTitle = 0;
+  int? totalRecordsTitle;
   bool loadingTitle = false;
+  bool hasMoreData = true;
   int pageTitle = 1;
   late TextTitleReplace textTitleReplace;
   final ScrollController _scrollControllerTitle = ScrollController();
@@ -83,7 +85,7 @@ class _ShowTitlePagesState extends State<ShowTitlePages> {
 
   Future<void> _fetchDataTitleDB() async {
     int recordsPerPage = 10;
-    if (!loadingTitle) {
+    if (!loadingTitle && hasMoreData) {
       setState(() {
         loadingTitle = true;
       });
@@ -94,11 +96,19 @@ class _ShowTitlePagesState extends State<ShowTitlePages> {
           (pageTitle - 1) * recordsPerPage,
           recordsPerPage,
         );
+        final total = pageTitle == 1
+            ? await DatabaseHelper().countTitlesDetail(
+                widget.wordSearch.replaceAll(' ', '%'),
+              )
+            : totalRecordsTitle;
 
         if (!mounted) return;
         setState(() {
           loadedRecordsTitle += newData.length;
           dataTitle.addAll(newData);
+          totalRecordsTitle =
+              total ?? (newData.isEmpty ? loadedRecordsTitle : null);
+          hasMoreData = newData.isNotEmpty;
           loadingTitle = false;
           pageTitle++;
         });
@@ -114,7 +124,7 @@ class _ShowTitlePagesState extends State<ShowTitlePages> {
   }
 
   Future<void> _fetchDataTitle() async {
-    if (!loadingTitle) {
+    if (!loadingTitle && hasMoreData) {
       setState(() {
         loadingTitle = true;
       });
@@ -140,12 +150,18 @@ class _ShowTitlePagesState extends State<ShowTitlePages> {
       if (response.statusCode == 200) {
         var json = response.body;
         var jsonResponse = jsonDecode(json);
+        final total = int.tryParse(
+          jsonResponse['total_records']?.toString() ?? '',
+        );
 
         if (jsonResponse['success'] == true) {
           List<String> newData = List<String>.from(jsonResponse['message']);
           setState(() {
             loadedRecordsTitle += newData.length;
             dataTitle.addAll(newData);
+            totalRecordsTitle = total ?? totalRecordsTitle;
+            if (newData.isEmpty) totalRecordsTitle ??= loadedRecordsTitle;
+            hasMoreData = newData.isNotEmpty;
             loadingTitle = false;
             pageTitle++;
           });
@@ -153,12 +169,18 @@ class _ShowTitlePagesState extends State<ShowTitlePages> {
           // ignore: use_build_context_synchronously
           _showSnackbar(context, '${jsonResponse['message']}');
           setState(() {
+            totalRecordsTitle = total ?? totalRecordsTitle;
+            if (jsonResponse['message'] == 'ไม่พบข้อมูล/โหลดข้อมูลหมดแล้ว') {
+              totalRecordsTitle ??= loadedRecordsTitle;
+              hasMoreData = false;
+            }
             loadingTitle = false;
           });
         }
       } else {
         // ignore: avoid_print
         print('HTTP Error: ${response.statusCode}');
+        setState(() => loadingTitle = false);
       }
     }
   }
@@ -179,6 +201,7 @@ class _ShowTitlePagesState extends State<ShowTitlePages> {
         MediaQuery.sizeOf(context).width <=
         ResponsiveLayoutClass.mobileMaxWidth;
     return TocSectionHeader(
+      title: tocTitleWithCount(totalRecordsTitle, loadedRecordsTitle),
       padding: narrow
           ? const EdgeInsets.fromLTRB(12, 10, 4, 10)
           : const EdgeInsets.fromLTRB(16, 10, 8, 10),
@@ -279,6 +302,8 @@ class _ShowTitlePagesState extends State<ShowTitlePages> {
       onSaved: () {
         dataTitle = [];
         loadedRecordsTitle = 0;
+        totalRecordsTitle = null;
+        hasMoreData = true;
         loadingTitle = false;
         pageTitle = 1;
         widget.online ? _fetchDataTitle() : _fetchDataTitleDB();

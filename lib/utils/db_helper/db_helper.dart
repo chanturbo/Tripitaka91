@@ -663,6 +663,28 @@ class DatabaseHelper {
     );
   }
 
+  Future<int> countTitlesInBook(String bookid) async {
+    final db = await database;
+    return Sqflite.firstIntValue(
+          await db.rawQuery(
+            'SELECT COUNT(*) FROM tripitaka91_91title WHERE tripitaka91_code = ?',
+            [bookid],
+          ),
+        ) ??
+        0;
+  }
+
+  Future<int> countTitlesDetail(String wordsearch) async {
+    final db = await database;
+    return Sqflite.firstIntValue(
+          await db.rawQuery(
+            'SELECT COUNT(*) FROM tripitaka91_91title WHERE tripitaka91_detail LIKE ?',
+            ['%$wordsearch%'],
+          ),
+        ) ??
+        0;
+  }
+
   Future<List<String>> fetchTitlesInBook(
     String bookid,
     int startFrom,

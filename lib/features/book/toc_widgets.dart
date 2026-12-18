@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:intl/intl.dart';
 import 'package:tripitaka91/utils/constants/colors.dart';
 import 'package:tripitaka91/utils/theme/theme_helpers.dart';
 
@@ -68,6 +69,17 @@ class TocRefChip extends StatelessWidget {
 
 const Color tocBlueRefColor = Color(0xFF1E40AF);
 const Color tocRedRefColor = Color(0xFFC62828);
+
+String tocTitleWithCount(int? totalCount, int loadedCount) {
+  const title = 'สารบัญหัวข้อธรรม';
+  if (totalCount == null && loadedCount == 0) return title;
+  final count = NumberFormat.decimalPattern(
+    'en_US',
+  ).format(totalCount ?? loadedCount);
+  return totalCount == null
+      ? '$title (โหลดแล้ว $count รายการ)'
+      : '$title ($count รายการ)';
+}
 
 /// ย่อ "เล่ม 3 หน้า 6 บรรทัด 5" เป็น "3/6/5" ให้รูปเดียวกับเล่มสีแดง
 /// (ถ้ารูปแบบไม่ตรงก็คืนข้อความเดิม)

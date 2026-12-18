@@ -45,7 +45,13 @@ try {
     $conn = $db->getConnection();
 
     if ($wordsearch != '') {
-        
+        $totalRecords = null;
+        if ((int) $page === 1) {
+            $countStmt = $conn->prepare("SELECT COUNT(*) FROM tripitaka91_91title WHERE tripitaka91_detail LIKE :wordsearch");
+            $countStmt->bindValue(':wordsearch', '%' . $wordsearch . '%', PDO::PARAM_STR);
+            $countStmt->execute();
+            $totalRecords = (int) $countStmt->fetchColumn();
+        }
         $startFrom = ($page - 1) * $recordsPerPage;
         $sql = "SELECT * FROM tripitaka91_91title WHERE tripitaka91_detail LIKE :wordsearch ORDER BY tripitaka91_no LIMIT :startFrom, :recordsPerPage";
         $stmt = $conn->prepare($sql);
@@ -69,12 +75,14 @@ try {
         if (!empty($response)) {
             echo json_encode([
                 'success' => true,
-                'message' => $response
+                'message' => $response,
+                'total_records' => $totalRecords
             ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
         } else {
             echo json_encode([
                 'success' => false,
                 'message' => 'ไม่พบข้อมูล/โหลดข้อมูลหมดแล้ว',
+                'total_records' => $totalRecords,
             ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
         }
 
