@@ -200,6 +200,12 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
   // อ่านเนื้อหามากขึ้น ผู้ที่เคยลากปรับความกว้างเองไว้แล้วจะไม่ถูกกระทบ เพราะ
   // ค่าที่บันทึกใน SharedPreferences มาก่อนค่าเริ่มต้นนี้เสมอ (ดู _loadShowLeftPanel)
   double _leftPanelWidthDesktop = 260.0;
+  // true จนกว่าผู้ใช้จะลากปรับเอง (หรือมีค่าที่เคยบันทึกไว้) — ตอนที่ยังเป็น
+  // ค่าเริ่มต้นอยู่ ให้ความกว้างขยับตามขนาดจอได้ (ดู buildBody()) แต่ถ้าเคย
+  // ลากปรับเองแล้วให้คงความกว้างที่ผู้ใช้ตั้งไว้ ไม่ขึ้นกับขนาดจออีกต่อไป
+  bool _leftPanelWidthDesktopCustomized = false;
+  static const double _wideDesktopBreakpoint = 950.0;
+  static const double _wideDesktopPanelWidth = 300.0;
   double scrollBookSearchIndexs1 = -1;
   static const String _defaultReadingBackground = '#ffffff';
   String bgColor = _defaultReadingBackground;
@@ -262,8 +268,11 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
       _showLeftPanel = prefs.getBool('showLeftPanel') ?? true;
       _leftPanelWidthTablet =
           prefs.getDouble('leftPanelWidthTablet') ?? _leftPanelWidthTablet;
-      _leftPanelWidthDesktop =
-          prefs.getDouble('leftPanelWidthDesktop') ?? _leftPanelWidthDesktop;
+      final savedDesktopWidth = prefs.getDouble('leftPanelWidthDesktop');
+      if (savedDesktopWidth != null) {
+        _leftPanelWidthDesktop = savedDesktopWidth;
+        _leftPanelWidthDesktopCustomized = true;
+      }
     });
   }
 
@@ -1296,11 +1305,17 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                           _maxLeftPanelWidth,
                         );
                   } else {
+                    if (!_leftPanelWidthDesktopCustomized) {
+                      _leftPanelWidthDesktop = _effectiveDesktopPanelWidth(
+                        context,
+                      );
+                    }
                     _leftPanelWidthDesktop =
                         (_leftPanelWidthDesktop + details.delta.dx).clamp(
                           _minLeftPanelWidth,
                           _maxLeftPanelWidth,
                         );
+                    _leftPanelWidthDesktopCustomized = true;
                   }
                 });
               },
@@ -1444,10 +1459,22 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
     );
   }
 
+  // ความกว้างแผงสารบัญที่ใช้จริงในจอกว้าง — ถ้าผู้ใช้ยังไม่เคยลากปรับเอง
+  // (และไม่มีค่าที่เคยบันทึกไว้) ให้ขยับตามความกว้างจอจริง: จอกว้างกว่า
+  // _wideDesktopBreakpoint ใช้ _wideDesktopPanelWidth แทนค่าเริ่มต้นที่แคบกว่า
+  double _effectiveDesktopPanelWidth(BuildContext context) {
+    if (_leftPanelWidthDesktopCustomized) return _leftPanelWidthDesktop;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    return screenWidth > _wideDesktopBreakpoint
+        ? _wideDesktopPanelWidth
+        : _leftPanelWidthDesktop;
+  }
+
   Widget buildBody() {
     return Row(
       children: [
-        if (_showLeftPanel) _buildLeftTocPanel(_leftPanelWidthDesktop),
+        if (_showLeftPanel)
+          _buildLeftTocPanel(_effectiveDesktopPanelWidth(context)),
         _buildPanelToggle(isTablet: false),
         pageview(false, false),
       ],
@@ -3045,7 +3072,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                     onTap: () => _showAnnotationDialog(context, info, position),
                     child: Icon(
                       Icons.edit_square,
-                      size: _fontSize,
+                      size: _fontSize * 0.75,
                       color: markerColor,
                     ),
                   ),
@@ -3061,7 +3088,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                   alignment: PlaceholderAlignment.middle,
                   child: Icon(
                     Icons.edit_square,
-                    size: _fontSize,
+                    size: _fontSize * 0.75,
                     color: Colors.transparent,
                   ),
                 ),
