@@ -3049,7 +3049,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                   child: GestureDetector(
                     onTap: () => _showAnnotationDialog(context, info, position),
                     child: Icon(
-                      Icons.edit,
+                      Icons.edit_square,
                       size: _fontSize,
                       color: markerColor,
                     ),
@@ -3065,7 +3065,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                 WidgetSpan(
                   alignment: PlaceholderAlignment.middle,
                   child: Icon(
-                    Icons.edit,
+                    Icons.edit_square,
                     size: _fontSize,
                     color: Colors.transparent,
                   ),

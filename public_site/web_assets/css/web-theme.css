@@ -104,13 +104,13 @@ a:hover, a:focus { color: var(--ink); }
         min-width: 0;
         color: var(--white);
         text-align: center;
-        font-size: clamp(15px, 1.5vw, 18px);
-        font-weight: 600;
+        font-size: clamp(12px, 1.1vw, 14px);
+        font-weight: 500;
     }
     .site-nav-context > span {
         display: inline-block;
         max-width: 100%;
-        padding: 6px 14px;
+        padding: 3px 10px;
         border: 1px solid #73869a;
         border-radius: 8px;
     }
