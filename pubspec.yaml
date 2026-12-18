@@ -1,7 +1,7 @@
 name: tripitaka91
 description: พระไตรปิฎกและอรรถกถาแปล ชุด 91 เล่ม ฉบับ มมร. (เล่มสีน้ำเงิน)
 publish_to: 'none' 
-version: 5.0.1+49
+version: 5.0.1+50
 environment:
   sdk: ^3.9.2
 
@@ -113,3 +113,7 @@ flutter:
   - family: CupertinoIcons
     fonts:
       - asset: assets/fonts/CupertinoIcons.ttf
+
+  - family: FontAwesome
+    fonts:
+      - asset: assets/fonts/FontAwesome.ttf

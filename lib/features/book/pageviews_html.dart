@@ -1581,6 +1581,16 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
     );
   }
 
+  // ใช้ glyph fa-edit จาก Font Awesome 4.2 ตัวเดียวกับ tripitaka91.php
+  Widget _typoMarkerIcon(double size, Color color) {
+    return Icon(
+      const IconData(0xf044, fontFamily: 'FontAwesome'),
+      size: size,
+      color: color,
+      semanticLabel: 'ดูรายงานคำที่น่าจะผิด',
+    );
+  }
+
   Future<void> _showAnnotationDialog(
     BuildContext context,
     _WordReportInfo info,
@@ -3056,10 +3066,10 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
               final Color markerColor;
               switch (info.status) {
                 case _WordReportStatus.fixed:
-                  markerColor = Colors.green;
+                  markerColor = const Color(0xFF008000);
                   break;
                 case _WordReportStatus.inProgress:
-                  markerColor = Colors.orange;
+                  markerColor = const Color(0xFFFFA500);
                   break;
                 case _WordReportStatus.pending:
                   markerColor = const Color(0xFF0D47A1);
@@ -3069,12 +3079,9 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                 WidgetSpan(
                   alignment: PlaceholderAlignment.middle,
                   child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
                     onTap: () => _showAnnotationDialog(context, info, position),
-                    child: Icon(
-                      Icons.edit_square,
-                      size: _fontSize * 0.75,
-                      color: markerColor,
-                    ),
+                    child: _typoMarkerIcon(_fontSize, markerColor),
                   ),
                 ),
               );
@@ -3086,11 +3093,7 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
               pageSpans.add(
                 WidgetSpan(
                   alignment: PlaceholderAlignment.middle,
-                  child: Icon(
-                    Icons.edit_square,
-                    size: _fontSize * 0.75,
-                    color: Colors.transparent,
-                  ),
+                  child: SizedBox(width: _fontSize, height: _fontSize),
                 ),
               );
               pageSpans.add(TextSpan(text: ' ', style: lineStyle));
