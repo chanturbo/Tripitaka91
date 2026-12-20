@@ -195,7 +195,10 @@
 #response.reader-flow .reading-heading span,
 #response.reader-flow .reading-number { font-weight: 700 !important; }
 #response.reader-flow .reading-verse { margin-bottom: 0; padding-left: 1em; }
+#response.reader-flow .reading-blank { margin-bottom: 0; }
 #response.reader-flow .source-space { white-space: normal; }
+#response.reader-flow .reading-source-only { display: none; }
+#response.reader-flow .showCorrect { text-indent: 0; }
 #response.reader-flow .reading-block br { display: none; }
 #response.reader-flow .reading-block > span { position: static !important; }
 #response.reader-flow .badge { white-space: normal; display: inline; line-height: inherit; }

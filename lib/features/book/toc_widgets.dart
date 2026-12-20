@@ -430,6 +430,7 @@ class TocRow extends StatefulWidget {
   final bool stacked;
   final bool showNumber;
   final bool compact;
+  final Widget? compactSubtitle;
 
   const TocRow({
     super.key,
@@ -443,6 +444,7 @@ class TocRow extends StatefulWidget {
     this.stacked = false,
     this.showNumber = true,
     this.compact = false,
+    this.compactSubtitle,
   });
 
   // ความกว้างคอลัมน์ป้ายอ้างอิงในโหมดแถวเดียว
@@ -490,7 +492,15 @@ class _TocRowState extends State<TocRow> {
         children: [
           widget.title,
           const SizedBox(height: 2),
-          Align(alignment: Alignment.centerRight, child: actions),
+          if (widget.compactSubtitle != null)
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 4,
+              children: [widget.compactSubtitle!, actions],
+            )
+          else
+            Align(alignment: Alignment.centerRight, child: actions),
         ],
       );
     } else if (widget.stacked) {
@@ -588,13 +598,16 @@ class _TocRowState extends State<TocRow> {
               children: [
                 if (widget.showNumber) ...[
                   Padding(
-                    padding: EdgeInsets.only(top: widget.stacked ? 2 : 0),
+                    padding: EdgeInsets.only(
+                      top: widget.compact ? 1 : (widget.stacked ? 2 : 0),
+                    ),
                     child: TocIndexBadge(
                       number: widget.number,
                       highlighted: widget.highlighted,
+                      compact: widget.compact,
                     ),
                   ),
-                  const SizedBox(width: 14),
+                  SizedBox(width: widget.compact ? 6 : 14),
                 ],
                 Expanded(child: content),
               ],

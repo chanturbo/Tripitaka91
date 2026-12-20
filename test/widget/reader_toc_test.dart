@@ -82,4 +82,52 @@ void main() {
     expect(find.byType(TocRowAction), findsNWidgets(5));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+      'Compact TOC places page and actions on the same row when they fit', (
+    tester,
+  ) async {
+    Future<void> showRow(double width) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: width,
+              child: TocRow(
+                number: 89,
+                title: const Text('ชื่อหัวข้อธรรม'),
+                compact: true,
+                stacked: true,
+                compactSubtitle: const Text('หน้า 170'),
+                actionsBuilder: (color) => List.generate(
+                  5,
+                  (index) => TocRowAction(
+                    icon: Icons.copy_rounded,
+                    tooltip: 'Action $index',
+                    color: color,
+                    onTap: () {},
+                  ),
+                ),
+                onTap: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    await showRow(340);
+    final page = tester.getRect(find.text('หน้า 170'));
+    final title = tester.getRect(find.text('ชื่อหัวข้อธรรม'));
+    expect(page.left, title.left);
+    for (final action in find.byType(TocRowAction).evaluate()) {
+      final rect = tester.getRect(find.byWidget(action.widget));
+      expect(rect.center.dy, closeTo(page.center.dy, 0.1));
+      expect(rect.left, greaterThan(page.right));
+    }
+
+    await showRow(150);
+    expect(find.byType(TocRowAction), findsNWidgets(5));
+    expect(tester.takeException(), isNull);
+  });
 }

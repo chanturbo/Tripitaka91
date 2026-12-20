@@ -240,7 +240,7 @@ function tri91PreserveIndentSpacing($text, $screen) {
     }, (string) $text);
 }
 // Keep these paragraph boundaries in sync with ReaderParagraphs in Flutter.
-function tri91ParagraphStart($raw, &$previous) {
+function tri91ParagraphInfo($raw) {
     $line = tri91CleanReaderText(tri91NormalizeReaderTabs($raw));
     $text = trim($line);
     $indent = strlen($line) - strlen(ltrim($line));
@@ -257,14 +257,50 @@ function tri91ParagraphStart($raw, &$previous) {
     } else {
         $kind = 'prose';
     }
-    $join = $kind === 'prose' && $previous !== null
+    return [$kind, $indent, substr($text, -1) === '-'];
+}
+
+function tri91ParagraphJoins($current, $previous) {
+    [$kind, $indent] = $current;
+    return $kind === 'prose' && $previous !== null
         && in_array($previous[0], ['prose', 'numbered', 'list'], true)
         && $indent < $previous[1] + 3
         && !($indent >= 8 && $indent <= 10 && $indent === $previous[1]);
+}
+
+function tri91ParagraphStart($current, &$previous) {
+    $join = tri91ParagraphJoins($current, $previous);
     $prefix = $join ? ($previous[2] ? '' : ' ') : (($previous === null ? '' : '</span>')
-        . '<span class="reading-block reading-' . $kind . '">');
-    $previous = [$kind, $indent, substr($text, -1) === '-'];
+        . '<span class="reading-block reading-' . $current[0] . '">');
+    $previous = $current;
     return $prefix;
+}
+
+// Preserve source line edges for original mode, including when they are split
+// across bold, italic or search-highlight spans.
+function tri91MarkSourceLineEdges($html, $hideHyphen) {
+    $text = strip_tags($html);
+    $start = strlen($text) - strlen(ltrim($text));
+    $trimmed = rtrim($text);
+    $end = max($start, strlen($trimmed) - ($hideHyphen && substr($trimmed, -1) === '-' ? 1 : 0));
+    if ($start === 0 && $end === strlen($text)) return $html;
+
+    $parts = preg_split('/(<[^>]+>)/', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
+    $offset = 0;
+    $wrap = function ($part) {
+        return $part === '' ? '' : '<span class="reading-source-only">' . $part . '</span>';
+    };
+    for ($i = 0; $i < count($parts); $i += 2) {
+        $part = $parts[$i];
+        $length = strlen($part);
+        $leading = min($length, max(0, $start - $offset));
+        $trailing = max($leading, min($length, $end - $offset));
+        $parts[$i] = $wrap(substr($part, 0, $leading))
+            . substr($part, $leading, $trailing - $leading)
+            . $wrap(substr($part, $trailing));
+        $offset += $length;
+    }
+    return implode('', $parts);
 }
 
 // สร้าง HTML ของหน้าที่ขอ ใช้ร่วมกันระหว่าง AJAX (ด้านล่าง) และ tripitaka91.php
@@ -315,8 +351,12 @@ function tri91RenderReaderPages(PDO $conn, array $input) {
 
                 $previous = null;
                 echo '<div class="reader-intro">';
-				while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-                    echo tri91ParagraphStart($row['book_detail'], $previous);
+                $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($rows as $index => $row) {
+                    $current = tri91ParagraphInfo($row['book_detail']);
+                    $hideHyphen = $current[2] && isset($rows[$index + 1])
+                        && tri91ParagraphJoins(tri91ParagraphInfo($rows[$index + 1]['book_detail']), $current);
+                    echo tri91ParagraphStart($current, $previous);
 				    if ($screen == 1){
 					$intro_div_style = "color:#475859;font-size:{$detail_font_size}px;line-height:1.35;text-align:center;";
 				    }else{
@@ -326,11 +366,12 @@ function tri91RenderReaderPages(PDO $conn, array $input) {
 					$book_detail_text = "<span class=\"tri-font-detail\" style=\"{$intro_div_style}\"><br></span>";
 				    }else{
 					$is_header_line = tri91IsHeaderTaggedLine($row['book_detail']);
-                        $clean_text = tri91PreserveIndentSpacing(tri91RenderFootnotes(tri91CleanReaderText(tri91NormalizeReaderTabs($row['book_detail']))), $screen);
+                        $clean_text = tri91MarkSourceLineEdges(tri91RenderFootnotes(tri91CleanReaderText(tri91NormalizeReaderTabs($row['book_detail']))), $hideHyphen);
+                        $clean_text = tri91PreserveIndentSpacing($clean_text, $screen);
 					if ($is_header_line) {
 					    $clean_text = "<span style=\"font-weight:500;\">" . $clean_text . "</span>";
 					}
-                        $book_detail_text = "<span class=\"tri-font-detail\" style=\"{$intro_div_style}\"> " .$clean_text ."<br></span>";
+                        $book_detail_text = "<span class=\"tri-font-detail\" style=\"{$intro_div_style}\"><span class=\"reading-source-only\"> </span>" .$clean_text ."<br></span>";
 				    }
 				    echo $book_detail_text;
 				}
@@ -413,8 +454,12 @@ function tri91RenderReaderPages(PDO $conn, array $input) {
                                     }
                                 }
 
-                                while($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-                                    $book_detail .= tri91ParagraphStart($row['book_detail'], $previous);
+                                $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                                foreach ($rows as $index => $row) {
+                                    $current = tri91ParagraphInfo($row['book_detail']);
+                                    $hideHyphen = $current[2] && isset($rows[$index + 1])
+                                        && tri91ParagraphJoins(tri91ParagraphInfo($rows[$index + 1]['book_detail']), $current);
+                                    $book_detail .= tri91ParagraphStart($current, $previous);
                                     $is_header_line = ($row["book_detail"] !== "LineNull") && tri91IsHeaderTaggedLine($row["book_detail"]);
                                     $book_lines = $row["book_lines"];
 
@@ -519,6 +564,7 @@ function tri91RenderReaderPages(PDO $conn, array $input) {
 
                                     $book_detail_text = preg_replace('/^(\s*)(\[[๐-๙0-9]+\])/u',
                                         '$1<span class="reading-number">$2</span>', $book_detail_text);
+                                    $book_detail_text = tri91MarkSourceLineEdges($book_detail_text, $hideHyphen);
                                     $book_detail_text = tri91PreserveIndentSpacing($book_detail_text, $screen);
                                     // บรรทัดหัวข้อ (เดิมมีแท็ก <B>/<H1>-<H4> ก่อนล้างแท็ก) ให้ตัวหนาเหมือนแอป —
                                     // ข้าม heuristic เดิมถ้ามีข้อมูลตัวหนาจริงจาก book_bold_ranges แล้ว

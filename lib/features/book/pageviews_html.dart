@@ -1831,38 +1831,22 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
       pageId.toString(),
     );
 
-    final Widget title = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 1),
-          child: TocIndexBadge(
-            number: index + 1,
-            highlighted: isScrollTarget,
-            compact: !isMobile,
-          ),
-        ),
-        SizedBox(width: isMobile ? 10 : 6),
-        Expanded(
-          child: isMobile
-              ? titleText
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    titleText,
-                    const SizedBox(height: 3),
-                    Text(
-                      'หน้า $pageId$pageSub',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: tocMutedColor(context),
-                      ),
-                    ),
-                  ],
+    final Widget title = isMobile
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: TocIndexBadge(
+                  number: index + 1,
+                  highlighted: isScrollTarget,
                 ),
-        ),
-      ],
-    );
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: titleText),
+            ],
+          )
+        : titleText;
 
     final actionSize = isMobile ? 20.0 : 18.0;
     final topicUrl = '$tURLmain$bookIds-$pageId-$bookLine.htm';
@@ -2002,8 +1986,14 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
       highlighted: isScrollTarget,
       stacked: true,
       compact: !isMobile,
-      showNumber: false,
+      showNumber: !isMobile,
       title: title,
+      compactSubtitle: isMobile
+          ? null
+          : Text(
+              'หน้า $pageId$pageSub',
+              style: TextStyle(fontSize: 12, color: tocMutedColor(context)),
+            ),
       actionsBuilder: buildActions,
       onTap: () {
         if (isMobile) Navigator.of(context).pop();
@@ -3146,14 +3136,14 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                 ),
               );
               pageSpans.add(TextSpan(text: ' ', style: lineStyle));
-            } else if (!isMobile) {
+            } else if (!_flow && !isMobile) {
               // จองพื้นที่ไว้เท่ากับไอคอนดินสอ (สีโปร่งใส) ในบรรทัดที่ไม่มี
               // รายงานคำผิด เพื่อให้ข้อความทุกบรรทัดเริ่มต้นที่ตำแหน่งเดียวกัน
               // เสมอ ไม่ขยับไปมาตามว่าบรรทัดนั้นมีไอคอนแสดงจริงหรือไม่ — เฉพาะ
               // จอกว้าง (แท็บเล็ต/เดสก์ท็อป) ที่แต่ละบรรทัดฐานข้อมูลคือบรรทัด
               // แสดงผลจริง 1 บรรทัด การจองพื้นที่คงที่จึงมีประโยชน์ บนมือถือ
               // (โหมดอ่านสบายไหลต่อกันเป็นย่อหน้า) การจองพื้นที่ทุกบรรทัดฐาน
-              // ข้อมูลจะกลายเป็นช่องว่างแปลกๆ กลางย่อหน้า จึงตัดออกไปเลย
+              // ข้อมูลจะกลายเป็นช่องว่างแปลกๆ กลางย่อหน้า จึงใช้เฉพาะโหมดต้นฉบับ
               pageSpans.add(
                 WidgetSpan(
                   alignment: PlaceholderAlignment.middle,

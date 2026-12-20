@@ -481,15 +481,11 @@ class _BookShowTitleState extends State<BookShowTitle> {
                           ),
                   ),
                 ),
-                SliverToBoxAdapter(
-                  child: Column(
-                    children: <Widget>[
-                      _buildBookHeaderCard(compact: true),
-                      // ไม่มีช่องค้นหาหัวข้อในหน้าจอมือถือ (ตัดออกตามคำขอ)
-                      _buildTocSectionHeader(),
-                    ],
-                  ),
-                ),
+                SliverToBoxAdapter(child: _buildBookHeaderCard(compact: true)),
+                // ตรึงแถบหัวสารบัญไว้ใต้ AppBar ขณะเลื่อนรายการ เหมือนจอ
+                // แท็บเล็ต/เดสก์ท็อป (การ์ดข้อมูลเล่มด้านบนยังเลื่อนพ้นจอได้)
+                // ไม่มีช่องค้นหาหัวข้อในหน้าจอมือถือ (ตัดออกตามคำขอ)
+                PinnedHeaderSliver(child: _buildTocSectionHeader()),
                 SliverList(
                   delegate: SliverChildBuilderDelegate(
                     (BuildContext context, int index) {

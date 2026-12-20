@@ -35,4 +35,15 @@ $html = tri91BuildStyledSegments($text, $styles, function ($part) {
 checkReader($html === 'ก<sup>๑</sup>ข<span style="font-weight:bold;"><sup>๑</sup></span>ค<span style="font-style:italic;"><sup>๒</sup></span>', 'Repeated numbers must be styled at the verified source position.');
 
 checkReader(tri91RenderFootnotes('คำsup๑๒supท้าย', ['๒']) === 'คำ<sup><span style="color: red;">๑๒</span></sup>ท้าย', 'Search must highlight an entire note number.');
+
+$previous = tri91ParagraphInfo('          สัญจร-  ');
+$current = tri91ParagraphInfo('อยู่ พระ-สุคต-');
+checkReader(tri91ParagraphJoins($current, $previous), 'Continuation must join the previous line.');
+checkReader(tri91ParagraphStart($current, $previous) === '', 'Hyphenated continuation must not insert a space.');
+checkReader(!tri91ParagraphJoins(tri91ParagraphInfo('          ย่อหน้าใหม่'), $current), 'New paragraph must keep its boundary.');
+$html = tri91MarkSourceLineEdges('  <span style="font-weight:bold;">สัญจร</span><span style="color: red;">-</span>  ', true);
+checkReader(strip_tags($html) === '  สัญจร-  ', 'Original source characters must survive.');
+checkReader(str_contains($html, '<span style="color: red;"><span class="reading-source-only">-</span></span>'), 'Hide the joined hyphen even when separately styled.');
+checkReader(tri91MarkSourceLineEdges('พระ-สุคต-', false) === 'พระ-สุคต-', 'Internal and unjoined hyphens must survive.');
+checkReader(tri91MarkSourceLineEdges('  <span>อยู่</span> ', false) === '<span class="reading-source-only">  </span><span>อยู่</span><span class="reading-source-only"> </span>', 'Flow must hide leading and trailing source whitespace.');
 echo "Reader footnote tests passed.\n";

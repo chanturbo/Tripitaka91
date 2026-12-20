@@ -397,7 +397,36 @@ void main() {
     );
     expect(
       texts.last.textSpan!.toPlainText(includePlaceholders: false),
-      'พระศาสดา-ปรารภ',
+      'พระศาสดาปรารภ',
+    );
+  });
+
+  testWidgets('Flow removes only hyphens at joined source lines', (
+    tester,
+  ) async {
+    final paragraphs = ReaderParagraphs();
+    paragraphs.add('          สัญจร-  ', const [
+      TextSpan(text: 'สัญจร'),
+      TextSpan(text: '-', style: TextStyle(fontWeight: FontWeight.bold)),
+    ]);
+    paragraphs.add('อยู่ พระ-สุคต-', const [TextSpan(text: 'อยู่ พระ-สุคต-')]);
+    paragraphs.add('          ย่อหน้าใหม่', const [
+      TextSpan(text: 'ย่อหน้าใหม่'),
+    ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: paragraphs.build(const TextStyle(fontSize: 26))),
+      ),
+    );
+    final texts = tester.widgetList<Text>(find.byType(Text)).toList();
+    expect(texts, hasLength(2));
+    expect(
+      texts.first.textSpan!.toPlainText(includePlaceholders: false),
+      'สัญจรอยู่ พระ-สุคต-',
+    );
+    expect(
+      texts.last.textSpan!.toPlainText(includePlaceholders: false),
+      'ย่อหน้าใหม่',
     );
   });
 

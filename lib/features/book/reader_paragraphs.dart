@@ -51,7 +51,20 @@ class ReaderParagraphs {
             _previous == _Kind.list) &&
         indent < _indent + 3 &&
         !(indent >= 8 && indent <= 10 && indent == _indent)) {
-      if (!_hyphenated) _blocks.last.spans.add(const TextSpan(text: ' '));
+      final previousSpans = _blocks.last.spans;
+      if (_hyphenated) {
+        // Remove the printed line-break hyphen only when the lines join.
+        final last = previousSpans.lastOrNull;
+        if (last is TextSpan && last.text != null && last.text!.endsWith('-')) {
+          previousSpans[previousSpans.length - 1] = TextSpan(
+            text: last.text!.substring(0, last.text!.length - 1),
+            style: last.style,
+            recognizer: last.recognizer,
+          );
+        }
+      } else {
+        previousSpans.add(const TextSpan(text: ' '));
+      }
       _blocks.last.spans.addAll(spans);
     } else if (kind != _Kind.blank || spans.isNotEmpty) {
       _blocks.add((kind: kind, spans: [...spans], alignLeft: forceLeftAlign));
