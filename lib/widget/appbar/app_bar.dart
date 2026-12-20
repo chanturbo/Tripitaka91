@@ -255,7 +255,8 @@ class _AppBarCustomState extends State<AppBarCustom> {
     // ONLINE/BETA" ซ้ำซ้อนอีก เพราะการยืนยันเปิดโหมดอ่านออกเสียงครั้งแรก
     // เกิดขึ้นเองอยู่แล้วผ่าน ensureOnlineSpeechConsent() ทันทีที่กดลำโพง
     // จุดไหนก็ได้ในแอป — ปุ่มจึงซ่อนไว้จนกว่าจะยืนยัน/login แล้วเท่านั้น
-    final onlinePill = !widget.online || needsOnlineConsent
+    final showOnlinePill = widget.online && !needsOnlineConsent;
+    final onlinePill = !showOnlinePill
         ? const SizedBox.shrink()
         : Tooltip(
             message:
@@ -323,6 +324,15 @@ class _AppBarCustomState extends State<AppBarCustom> {
     );
 
     if (widget.isTablet == false && widget.isDesktop == false) {
+      if (kIsWeb && !showOnlinePill) {
+        // Use the extra title space while the voice control is hidden.
+        return FractionallySizedBox(
+          widthFactor: 0.85,
+          alignment: Alignment.centerLeft,
+          child: logo,
+        );
+      }
+
       // มือถือ: ไม่มีช่องค้นหาแสดงใน AppBar (เข้าถึงผ่านทางอื่น) จึงยังคง
       // เป็น Row ธรรมดาแบบเดิม ไม่ต้องกันพื้นที่ฝั่งขวาไว้ถ่วงสมดุล
       return Row(

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -12,8 +13,10 @@ void main() {
     double width, {
     required bool isTablet,
     required bool isDesktop,
+    bool voiceConsent = false,
   }) async {
-    SharedPreferences.setMockInitialValues({});
+    final isMobile = !isTablet && !isDesktop;
+    SharedPreferences.setMockInitialValues({'valueBeta': voiceConsent ? 1 : 0});
     tester.view.physicalSize = Size(width, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -27,23 +30,73 @@ void main() {
         ],
         child: MaterialApp(
           home: Scaffold(
+            drawer: isMobile ? const Drawer() : null,
             appBar: AppBar(
-              titleSpacing: 0,
+              titleSpacing: isMobile ? null : 0,
               title: AppBarCustom(
                 isTablet: isTablet,
                 isDesktop: isDesktop,
                 online: true,
               ),
-              actions: const [
-                IconButton(icon: Icon(Icons.person), onPressed: null),
+              actions: [
+                const IconButton(icon: Icon(Icons.person), onPressed: null),
+                if (isMobile) ...const [
+                  IconButton(icon: Icon(Icons.swap_horiz), onPressed: null),
+                  IconButton(icon: Icon(Icons.light_mode), onPressed: null),
+                  IconButton(icon: Icon(Icons.cloud_outlined), onPressed: null),
+                ],
               ],
             ),
           ),
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (isDesktop) {
+      // The desktop Dharma wheel animates continuously.
+      await tester.pump();
+    } else {
+      await tester.pumpAndSettle();
+    }
   }
+
+  testWidgets('mobile web logo uses the space when voice control is hidden', (
+    tester,
+  ) async {
+    await pumpAppBarAtWidth(tester, 393, isTablet: false, isDesktop: false);
+
+    final logo = find.descendant(
+      of: find.byType(AppBarCustom),
+      matching: find.byType(RawImage),
+    );
+
+    expect(
+      tester.renderObject<RenderBox>(logo).constraints.maxWidth,
+      closeTo(kIsWeb ? 96 : 63, 1),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('mobile logo leaves space for the active voice control', (
+    tester,
+  ) async {
+    await pumpAppBarAtWidth(
+      tester,
+      393,
+      isTablet: false,
+      isDesktop: false,
+      voiceConsent: true,
+    );
+
+    final logo = find.descendant(
+      of: find.byType(AppBarCustom),
+      matching: find.byType(RawImage),
+    );
+
+    expect(tester.renderObject<RenderBox>(logo).constraints.maxWidth,
+        closeTo(63, 1));
+    expect(find.byIcon(Icons.record_voice_over), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('does not overflow at the narrow end of the tablet breakpoint', (
     tester,

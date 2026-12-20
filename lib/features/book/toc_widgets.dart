@@ -225,14 +225,12 @@ class TocSectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = _isDark(context);
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: adaptiveSurfaceColor(context),
-        border: Border(bottom: BorderSide(color: tocDividerColor(context))),
-      ),
-      child: Row(
-        children: [
+    // จอมือถือ: ตัดกรอบไอคอนตกแต่งออก และย้ายคำอธิบายสีไปบรรทัดล่างเต็ม
+    // ความกว้าง ให้จำนวนรายการไม่ถูกตัด และหัวที่ตรึงไว้ไม่สูงเกินไป
+    final compact = showRefLegend && MediaQuery.sizeOf(context).width <= 480;
+    final row = Row(
+      children: [
+        if (!compact) ...[
           Container(
             width: 34,
             height: 34,
@@ -249,31 +247,45 @@ class TocSectionHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          Expanded(
-            child: Column(
+        ],
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: adaptiveTextColor(context),
+                ),
+              ),
+              if (showRefLegend && !compact) ...[
+                const SizedBox(height: 2),
+                const TocRefLegend(),
+              ],
+            ],
+          ),
+        ),
+        ...actions,
+      ],
+    );
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: adaptiveSurfaceColor(context),
+        border: Border(bottom: BorderSide(color: tocDividerColor(context))),
+      ),
+      child: compact
+          ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: adaptiveTextColor(context),
-                  ),
-                ),
-                if (showRefLegend) ...[
-                  const SizedBox(height: 2),
-                  const TocRefLegend(),
-                ],
-              ],
-            ),
-          ),
-          ...actions,
-        ],
-      ),
+              children: [row, const SizedBox(height: 2), const TocRefLegend()],
+            )
+          : row,
     );
   }
 }

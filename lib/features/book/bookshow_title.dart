@@ -109,6 +109,7 @@ class _BookShowTitleState extends State<BookShowTitle> {
   Users? users;
   List<String> dataTitle = [];
   int loadedRecordsTitle = 0;
+  int? totalRecordsTitle; // จำนวนหัวข้อทั้งเล่ม (null = ยังไม่ทราบ)
   bool loadingTitle = false;
   int pageTitle = 1;
   bool hasMoreData = true; // ตัวแปรใหม่เพื่อตรวจสอบว่ามีข้อมูลเพิ่มเติมหรือไม่
@@ -171,10 +172,15 @@ class _BookShowTitleState extends State<BookShowTitle> {
           (pageTitle - 1) * recordsPerPage,
           recordsPerPage,
         );
+        final total = pageTitle == 1
+            ? await DatabaseHelper().countTitlesInBook(widget.triBookid)
+            : totalRecordsTitle;
+        if (!mounted) return;
 
         if (newData.isEmpty) {
           // หากไม่มีข้อมูลเพิ่มเติมให้โหลด
           setState(() {
+            totalRecordsTitle = total ?? loadedRecordsTitle;
             hasMoreData = false; // ตั้งค่าให้ไม่มีข้อมูลเพิ่มเติม
             loadingTitle = false;
           });
@@ -182,6 +188,7 @@ class _BookShowTitleState extends State<BookShowTitle> {
         }
 
         setState(() {
+          totalRecordsTitle = total;
           loadedRecordsTitle += newData.length;
           dataTitle.addAll(newData);
           loadingTitle = false;
@@ -220,9 +227,14 @@ class _BookShowTitleState extends State<BookShowTitle> {
         },
       );
 
+      if (!mounted) return;
+
       if (response.statusCode == 200) {
         var json = response.body;
         var jsonResponse = jsonDecode(json);
+        final total = int.tryParse(
+          jsonResponse['total_records']?.toString() ?? '',
+        );
 
         if (jsonResponse['success'] == true) {
           List<String> newData = List<String>.from(jsonResponse['message']);
@@ -230,12 +242,15 @@ class _BookShowTitleState extends State<BookShowTitle> {
           if (newData.isEmpty) {
             // หากไม่มีข้อมูลเพิ่มเติมให้โหลด
             setState(() {
+              totalRecordsTitle =
+                  total ?? totalRecordsTitle ?? loadedRecordsTitle;
               hasMoreData = false; // ตั้งค่าให้ไม่มีข้อมูลเพิ่มเติม
               loadingTitle = false;
             });
             return; // ออกจากฟังก์ชัน
           }
           setState(() {
+            totalRecordsTitle = total ?? totalRecordsTitle;
             loadedRecordsTitle += newData.length;
             dataTitle.addAll(newData);
             loadingTitle = false;
@@ -245,6 +260,10 @@ class _BookShowTitleState extends State<BookShowTitle> {
           // ignore: use_build_context_synchronously
           _showSnackbar(context, '${jsonResponse['message']}');
           setState(() {
+            totalRecordsTitle = total ?? totalRecordsTitle;
+            if (jsonResponse['message'] == 'ไม่พบข้อมูล/โหลดข้อมูลหมดแล้ว') {
+              totalRecordsTitle ??= loadedRecordsTitle;
+            }
             hasMoreData = false;
             loadingTitle = false;
           });
@@ -446,6 +465,8 @@ class _BookShowTitleState extends State<BookShowTitle> {
       onSaved: () {
         dataTitle = [];
         loadedRecordsTitle = 0;
+        totalRecordsTitle = null;
+        hasMoreData = true; // ไม่งั้นถ้าเคยโหลดครบแล้วจะไม่โหลดรายการใหม่
         loadingTitle = false;
         pageTitle = 1;
         widget.online ? _fetchDataTitle() : _fetchDataTitleInBook();
@@ -869,6 +890,7 @@ class _BookShowTitleState extends State<BookShowTitle> {
     final code = widget.triBookid;
     final bookUrl = '${tURLmain}tripitaka91_1.php?book_code=$code';
     return TocSectionHeader(
+      title: tocTitleWithCount(totalRecordsTitle, loadedRecordsTitle),
       padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
       actions: [
         TocToolbarButton(
