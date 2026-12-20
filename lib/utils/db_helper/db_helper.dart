@@ -47,7 +47,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       dbPath,
-      version: 2,
+      version: 3,
       // onCreate: (db, version) {
       //   return db.execute(
       //     'CREATE TABLE items(id INTEGER PRIMARY KEY, name TEXT)',
@@ -65,6 +65,25 @@ class DatabaseHelper {
             );
           } catch (_) {
             // คอลัมน์มีอยู่แล้ว ไม่ต้องทำอะไร
+          }
+        }
+        if (oldVersion < 3) {
+          // ตำแหน่งตัวหนา/ตัวเอียง (เทียบจากต้นฉบับ Docx ทั้ง 91 เล่ม) + ข้อความ
+          // เดิมของแต่ละช่วงไว้ค้นหาใหม่เมื่อ book_detail ถูกแก้คำผิดภายหลัง —
+          // ดู book_tri91.dart และ pageviews_html.dart (_buildStyledSegments)
+          for (final column in [
+            'book_bold_ranges',
+            'book_bold_text',
+            'book_italic_ranges',
+            'book_italic_text',
+          ]) {
+            try {
+              await db.execute(
+                'ALTER TABLE tripitaka91_91book_line ADD COLUMN $column TEXT NULL',
+              );
+            } catch (_) {
+              // คอลัมน์มีอยู่แล้ว ไม่ต้องทำอะไร
+            }
           }
         }
       },
@@ -297,6 +316,12 @@ class DatabaseHelper {
               'book_line': int.parse(row['book_line'].toString()),
               'book_lines': int.parse(row['book_lines'].toString()),
               'book_detail': row['book_detail'] ?? '',
+              // เซิร์ฟเวอร์เวอร์ชันเก่ายังไม่ส่งฟิลด์เหล่านี้มา — เป็น null ได้
+              // ปกติ (เท่ากับบรรทัดนี้ยังไม่มีข้อมูลตัวหนา/เอียง)
+              'book_bold_ranges': row['book_bold_ranges'],
+              'book_bold_text': row['book_bold_text'],
+              'book_italic_ranges': row['book_italic_ranges'],
+              'book_italic_text': row['book_italic_text'],
             });
           }
           await batch.commit(noResult: true);
@@ -307,9 +332,23 @@ class DatabaseHelper {
           final pages = int.parse(row['book_pages'].toString());
           final pagesSub = row['book_pages_sub'] ?? '';
           final lines = int.parse(row['book_lines'].toString());
+          // เซิร์ฟเวอร์เวอร์ชันเก่ายังไม่ส่งฟิลด์ตัวหนา/เอียงมาด้วย — ใส่เฉพาะ
+          // ตอนที่ response มีคีย์นั้นจริงๆ ไม่งั้นจะ SET เป็น NULL ทับข้อมูลที่
+          // sync ไว้แล้วก่อนหน้านี้โดยไม่ตั้งใจทุกครั้งที่มีการแก้คำผิดใหม่
+          final updateValues = <String, Object?>{'book_detail': row['book_detail']};
+          for (final field in [
+            'book_bold_ranges',
+            'book_bold_text',
+            'book_italic_ranges',
+            'book_italic_text',
+          ]) {
+            if (row.containsKey(field)) {
+              updateValues[field] = row[field];
+            }
+          }
           batch.update(
             'tripitaka91_91book_line',
-            {'book_detail': row['book_detail']},
+            updateValues,
             where:
                 'book_id = ? AND book_pages = ? AND book_pages_sub = ? AND book_lines = ?',
             whereArgs: [bookIdInt, pages, pagesSub, lines],

@@ -1528,6 +1528,24 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
     return false;
   }
 
+  /// A line from `book_detail` should render italic if it still carries a
+  /// legacy `<I>`/`<EM>` tag. Same whole-line simplification as
+  /// [_isHeaderTaggedLine]: the original markup is span-level, but the tags
+  /// that survive import no longer reliably bracket just the intended words,
+  /// so the whole line is italicized instead of trying to re-derive a span.
+  bool _isItalicTaggedLine(String raw) {
+    for (final match in RegExp(r'<[^>]*>').allMatches(raw)) {
+      final core = match
+          .group(0)!
+          .replaceAll(RegExp(r'[^A-Za-z0-9]'), '')
+          .toUpperCase();
+      if (core == 'I' || core == 'EM') {
+        return true;
+      }
+    }
+    return false;
+  }
+
   Widget _reportInfoRow(String label, String value) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
@@ -2715,21 +2733,25 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                 height: 1.45,
               );
               for (final row in bookList) {
-                final raw = row['book_detail'].toString();
-                final heading =
-                    _isHeaderTaggedLine(raw) || ReaderParagraphs.isHeading(raw);
+                final raw = normalizeReaderFootnotes(
+                  normalizeReaderTabs(row['book_detail'].toString()),
+                );
                 final line = raw == 'LineNull'
                     ? ''
                     : raw.replaceAll(RegExp(r'<[^>]*>'), '');
-                intro.add(line, [
-                  if (line.trim().isNotEmpty)
-                    TextSpan(
-                      text: line.trim().replaceAll(RegExp(r' +'), ' '),
-                      style: heading
-                          ? const TextStyle(fontWeight: FontWeight.bold)
-                          : null,
-                    ),
-                ], heading: heading);
+                final sourceLine = line.replaceAll('\t', readerTabSpaces);
+                final heading =
+                    _isHeaderTaggedLine(raw) ||
+                    ReaderParagraphs.isHeading(sourceLine);
+                final spans = <InlineSpan>[];
+                appendReaderText(
+                  spans,
+                  readerDisplayText(line, flow: true, isSmallScreen: isMobile),
+                  heading ? style.copyWith(fontWeight: FontWeight.bold) : style,
+                  null,
+                  null,
+                );
+                intro.add(sourceLine, spans, heading: heading);
               }
               return SingleChildScrollView(
                 controller: _scrollController,
@@ -2749,15 +2771,21 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
 """;
 
             for (int i = 0; i < bookList.length; i++) {
-              snapText = bookList[i]['book_detail'].toString().replaceAll(
-                'LineNull',
-                '&nbsp;',
+              snapText = normalizeReaderTabs(
+                bookList[i]['book_detail'].toString().replaceAll(
+                  'LineNull',
+                  '&nbsp;',
+                ),
               );
               snapText = snapText.replaceAll('     ', '&nbsp;');
               snapText = snapText.replaceAll('    ', '&nbsp;');
               snapText = snapText.replaceAll('   ', '&nbsp;');
               snapText = snapText.replaceAll('  ', '&nbsp;');
               snapText = snapText.replaceAll(' ', '&nbsp;');
+              snapText = snapText.replaceAll(
+                '\t',
+                '&nbsp;' * readerTabSpaces.length,
+              );
               snapText = snapText.replaceAll('<  /B>', '');
               snapText = snapText.replaceAll('<  /SUP>', '');
               snapText = snapText.replaceAll('<  /SUP>', '');
@@ -2927,51 +2955,22 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
           for (int i = 0; i < snapshot.data!.length; i++) {
             final String rawLine = snapshot.data![i].bookDetail.toString();
             final bool headerLine = _isHeaderTaggedLine(rawLine);
+            final bool italicLine = _isItalicTaggedLine(rawLine);
 
             // ลบแท็กเก่า/ที่เพี้ยนออก แต่ไม่แตะช่องว่าง
             // (Text ของ Flutter ไม่ยุบช่องว่างซ้ำแบบ HTML อยู่แล้ว จึงคงการเคาะวรรค/ย่อหน้าตามต้นฉบับได้)
-            String snapText = rawLine == 'LineNull' ? '' : rawLine;
-            snapText = snapText.replaceAll('<  /B>', '');
-            snapText = snapText.replaceAll('<  /SUP>', '');
-            snapText = snapText.replaceAll('<  /SUP>', '');
-            snapText = snapText.replaceAll('<  /H1>', '');
-            snapText = snapText.replaceAll('<  /H2>', '');
-            snapText = snapText.replaceAll('< /B>', '');
-            snapText = snapText.replaceAll('< /H1>', '');
-            snapText = snapText.replaceAll('< /H2>', '');
-            snapText = snapText.replaceAll('<ฺฺB>', '');
-            snapText = snapText.replaceAll('<ฺฺ/B>', '');
-            snapText = snapText.replaceAll('</็H2>', '');
-            snapText = snapText.replaceAll('<H/1>', '');
-            snapText = snapText.replaceAll('</H2 >', '');
-            snapText = snapText.replaceAll('</3 1>', '');
-            snapText = snapText.replaceAll('</SUP', '');
-            snapText = snapText.replaceAll('/SUP>', '');
-            snapText = snapText.replaceAll('SUP>', '');
-            snapText = snapText.replaceAll('</H >', '');
-            snapText = snapText.replaceAll('/B>', '');
-            snapText = snapText.replaceAll('</H4', '');
-            snapText = snapText.replaceAll('</H3', '');
-            snapText = snapText.replaceAll('</H2', '');
-            snapText = snapText.replaceAll('</H1', '');
-            snapText = snapText.replaceAll('</I', '');
-            snapText = snapText.replaceAll('</B', '');
-            snapText = snapText.replaceAll('H1>', '');
-            snapText = snapText.replaceAll('B>', '');
-            snapText = snapText.replaceAll('</', '');
-            snapText = snapText.replaceAll('<', '');
-            snapText = snapText.replaceAll('>', '');
+            String snapText = cleanReaderText(rawLine);
 
             // ต้นฉบับเว้นวรรคคั่นคำ/ย่อหน้าด้วยช่องว่างหลายตัว (3-8 ตัว) ซึ่งกว้าง
             // เกินไปเมื่อแสดงด้วยฟอนต์สัดส่วนบนจอแคบ ย่อให้เหลือ 2 ตัวเสมอ
             // (ยังเว้นกว้างกว่าช่องว่างปกติ พอสังเกตเห็นย่อหน้า/จุดคั่นได้)
             // จอใหญ่ไม่ต้องย่อ เพราะแสดงผลปกติดีอยู่แล้ว
-            final sourceLine = snapText;
-            if (_flow) {
-              snapText = snapText.trim().replaceAll(RegExp(r' +'), ' ');
-            } else if (isSmallScreen) {
-              snapText = snapText.replaceAll(RegExp(r' {2,}'), '  ');
-            }
+            final sourceLine = snapText.replaceAll('\t', readerTabSpaces);
+            snapText = readerDisplayText(
+              snapText,
+              flow: _flow,
+              isSmallScreen: isSmallScreen,
+            );
 
             // หมายเหตุ: โทเค็นเชิงอรรถ supNNNsup ยังคงอยู่ใน snapText เพื่อให้
             // appendReaderText ด้านล่างแปลงเป็นตัวเลขยกขึ้นจริงทีหลัง
@@ -3004,12 +3003,34 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
               }
             }
 
+            // ตำแหน่งตัวหนา/เอียงจริงจากต้นฉบับ Docx (เทียบทั้ง 91 เล่มไว้แล้ว)
+            // มีความแม่นยำกว่า heuristic เดิมมาก (จับได้ทั้งคำเน้นกลางประโยค ไม่
+            // ใช่แค่บรรทัดหัวข้อ) — ใช้แทน heuristic เดิมเฉพาะบรรทัดที่มีข้อมูล
+            // นี้จริง บรรทัดที่ยังไม่มี (DB เก่า/ยังไม่ sync) ตกไปใช้ heuristic
+            // เดิมตามปกติ ไม่กระทบอะไร
+            final lineRow = bookTri91[i];
+            final boldPairs = _parseRangeTextPairs(
+              lineRow.bookBoldRanges,
+              lineRow.bookBoldText,
+            );
+            final italicPairs = _parseRangeTextPairs(
+              lineRow.bookItalicRanges,
+              lineRow.bookItalicText,
+            );
+            final hasBoldRangeData = boldPairs.isNotEmpty;
+            final hasItalicRangeData = italicPairs.isNotEmpty;
+
             TextStyle lineStyle = baseStyle;
-            if (_flow &&
-                (headerLine || ReaderParagraphs.isHeading(sourceLine))) {
-              lineStyle = lineStyle.copyWith(fontWeight: FontWeight.bold);
-            } else if (headerLine) {
-              lineStyle = lineStyle.copyWith(fontWeight: FontWeight.w500);
+            if (!hasBoldRangeData) {
+              if (_flow &&
+                  (headerLine || ReaderParagraphs.isHeading(sourceLine))) {
+                lineStyle = lineStyle.copyWith(fontWeight: FontWeight.bold);
+              } else if (headerLine) {
+                lineStyle = lineStyle.copyWith(fontWeight: FontWeight.w500);
+              }
+            }
+            if (!hasItalicRangeData && italicLine) {
+              lineStyle = lineStyle.copyWith(fontStyle: FontStyle.italic);
             }
             if (applyCurrentLineBg) {
               lineStyle = lineStyle.copyWith(
@@ -3115,18 +3136,24 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
               pageSpans.add(
                 WidgetSpan(
                   alignment: PlaceholderAlignment.middle,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => _showAnnotationDialog(context, info, position),
-                    child: _typoMarkerIcon(_fontSize, markerColor),
+                  child: SelectionContainer.disabled(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _showAnnotationDialog(context, info, position),
+                      child: _typoMarkerIcon(_fontSize, markerColor),
+                    ),
                   ),
                 ),
               );
               pageSpans.add(TextSpan(text: ' ', style: lineStyle));
-            } else {
+            } else if (!isMobile) {
               // จองพื้นที่ไว้เท่ากับไอคอนดินสอ (สีโปร่งใส) ในบรรทัดที่ไม่มี
               // รายงานคำผิด เพื่อให้ข้อความทุกบรรทัดเริ่มต้นที่ตำแหน่งเดียวกัน
-              // เสมอ ไม่ขยับไปมาตามว่าบรรทัดนั้นมีไอคอนแสดงจริงหรือไม่
+              // เสมอ ไม่ขยับไปมาตามว่าบรรทัดนั้นมีไอคอนแสดงจริงหรือไม่ — เฉพาะ
+              // จอกว้าง (แท็บเล็ต/เดสก์ท็อป) ที่แต่ละบรรทัดฐานข้อมูลคือบรรทัด
+              // แสดงผลจริง 1 บรรทัด การจองพื้นที่คงที่จึงมีประโยชน์ บนมือถือ
+              // (โหมดอ่านสบายไหลต่อกันเป็นย่อหน้า) การจองพื้นที่ทุกบรรทัดฐาน
+              // ข้อมูลจะกลายเป็นช่องว่างแปลกๆ กลางย่อหน้า จึงตัดออกไปเลย
               pageSpans.add(
                 WidgetSpan(
                   alignment: PlaceholderAlignment.middle,
@@ -3174,16 +3201,42 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
                 snapText = snapText.substring(number.length);
               }
             }
-            appendReaderText(
-              pageSpans,
-              snapText,
-              lineStyle,
-              search,
-              highlightColor,
-            );
+            if (hasBoldRangeData || hasItalicRangeData) {
+              final ordered = <ReaderStyleRange>[
+                    for (final p in boldPairs)
+                      (start: p.start, text: p.text, bold: true, italic: false),
+                    for (final p in italicPairs)
+                      (start: p.start, text: p.text, bold: false, italic: true),
+                  ]..sort((a, b) => a.start.compareTo(b.start));
+
+              appendStyledReaderText(
+                pageSpans,
+                rawLine: rawLine,
+                text: snapText,
+                ordered: ordered,
+                style: lineStyle,
+                search: search,
+                highlight: highlightColor,
+                flow: _flow,
+                isSmallScreen: isSmallScreen,
+              );
+            } else {
+              appendReaderText(
+                pageSpans,
+                snapText,
+                lineStyle,
+                search,
+                highlightColor,
+              );
+            }
 
             if (_flow) {
-              paragraphs.add(sourceLine, pageSpans, heading: headerLine);
+              paragraphs.add(
+                sourceLine,
+                pageSpans,
+                heading: headerLine,
+                forceLeftAlign: reportInfo != null,
+              );
               pageSpans.clear();
             } else {
               pageSpans.add(TextSpan(text: '\n', style: lineStyle));
@@ -3232,5 +3285,28 @@ class _Tri91PageViewHtmlState extends State<Tri91PageViewHtml> {
         }
       },
     );
+  }
+}
+
+/// Parses a `[[start,end], ...]` JSON column alongside its parallel
+/// `["text", ...]` column into an ordered `(start, text)` list. Either column
+/// being null/malformed (older synced rows, legacy DB not yet migrated)
+/// yields an empty list rather than throwing.
+List<({int start, String text})> _parseRangeTextPairs(
+  String? rangesJson,
+  String? textsJson,
+) {
+  if (rangesJson == null || textsJson == null) return const [];
+  try {
+    final ranges = jsonDecode(rangesJson) as List;
+    final texts = jsonDecode(textsJson) as List;
+    final out = <({int start, String text})>[];
+    for (var k = 0; k < ranges.length && k < texts.length; k++) {
+      final range = ranges[k] as List;
+      out.add((start: range[0] as int, text: texts[k] as String));
+    }
+    return out;
+  } catch (_) {
+    return const [];
   }
 }

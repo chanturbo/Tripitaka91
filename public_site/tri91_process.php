@@ -6,6 +6,24 @@
 // เพื่อให้หน้าทดสอบนี้แสดงผลเหมือนในแอป: ล้างแท็กเก่า/ที่เพี้ยนออกจาก
 // book_detail, ตรวจจับบรรทัดหัวข้อ (ตัวหนา) ก่อนล้างแท็ก, และแปลงโทเค็น
 // เชิงอรรถ supNNNsup ให้เป็น <sup>NNN</sup> จริง (รองรับทั้งเลขไทย/อารบิก)
+// พอร์ตมาจาก readerTabSpaces/normalizeReaderTabs ใน Flutter
+// (lib/features/book/reader_page_text.dart) — book_detail บางแถวเก่ามี
+// แท็ก <tab/>/<w:tab/> ตกค้างจากการ import แทนอักขระ Tab จริง แปลงเป็น
+// Tab ก่อน (ไม่งั้น tri91CleanLegacyTags จะทิ้งเศษ "tab/" ให้เห็นในหน้าเว็บ)
+// แล้วขยาย Tab (ทั้งที่มาจากแท็กและ \t จริงที่พิมพ์ไว้แต่ต้น) เป็น 4
+// ช่องว่างเหมือนแอป ก่อนที่ tri91PreserveIndentSpacing จะมาห่อช่องว่าง
+// ต่อเนื่องอีกที — ไม่งั้น Tab ดิบๆ จะหลุดไปอยู่นอก span ที่ตั้ง
+// white-space:pre ไว้ แล้วโดนเบราว์เซอร์ยุบเหลือช่องว่างเดียว
+function tri91NormalizeReaderTabs($text) {
+    $text = (string) $text;
+    $text = preg_replace_callback(
+        '/<\s*(\/?)\s*(?:w:)?tab\s*\/?\s*>/iu',
+        function ($m) { return $m[1] === '/' ? '' : "\t"; },
+        $text
+    );
+    return str_replace("\t", '    ', $text);
+}
+
 function tri91IsHeaderTaggedLine($raw) {
     // PHP 8.1+ deprecates passing null into preg_match_all()/strtoupper()/
     // preg_replace() (internal functions, non-nullable params) — cast first
@@ -25,8 +43,154 @@ function tri91IsHeaderTaggedLine($raw) {
 
 require_once __DIR__ . '/workspace/reader_text.php';
 
-function tri91RenderFootnotes($text) {
-    return (string) preg_replace('/sup([๐-๙0-9]+)sup/iu', '<sup>$1</sup>', (string) $text);
+// พอร์ตมาจาก _parseRangeTextPairs/appendStyledReaderText ใน Flutter
+// (lib/features/book/pageviews_html.dart) — ตัวหนา/ตัวเอียงจริงตามต้นฉบับ
+// Docx เก็บเป็น (start, text) คู่กัน ไม่เชื่อ start ตรงๆ เพราะ book_detail
+// อาจถูกแก้คำผิดไปแล้วหลังคำนวณ ranges ไว้ ค้นหาข้อความเดิมแบบเดินหน้า
+// และตรวจตำแหน่งในตัวบทจริงเมื่อช่วงรูปแบบคร่อมเชิงอรรถ
+function tri91ParseRangeTextPairs($rangesJson, $textsJson) {
+    if ($rangesJson === null || $textsJson === null) {
+        return [];
+    }
+    $ranges = json_decode((string) $rangesJson, true);
+    $texts = json_decode((string) $textsJson, true);
+    if (!is_array($ranges) || !is_array($texts)) {
+        return [];
+    }
+    $out = [];
+    $n = min(count($ranges), count($texts));
+    for ($k = 0; $k < $n; $k++) {
+        if (!isset($ranges[$k][0]) || !isset($texts[$k])) {
+            continue;
+        }
+        $out[] = ['start' => (int) $ranges[$k][0], 'text' => (string) $texts[$k]];
+    }
+    return $out;
+}
+
+// แยก $text (ข้อความล้างแท็กแล้ว) ตามคู่ (start,text,bold,italic) ที่ส่งมา
+// ตรวจช่วงเดิมที่คร่อมแท็กกับตัวบทจริง แล้วจับคู่เชิงอรรถด้วยลำดับของมัน
+// เพื่อไม่ให้เลขเชิงอรรถที่ซ้ำกันถูกเน้นผิดตำแหน่ง
+function tri91ResolveRawFootnoteStyle($raw, $text, array $item, array $rawNotes, array $notes) {
+    if (!$rawNotes || count($rawNotes) !== count($notes)) return null;
+    $source = $item['text'];
+    $start = (int) $item['start'];
+    if ($start >= 0 && mb_substr($raw, $start, mb_strlen($source, 'UTF-8'), 'UTF-8') === $source) {
+        $start = strlen(mb_substr($raw, 0, $start, 'UTF-8'));
+    } else {
+        $start = strpos($raw, $source);
+        if ($start === false || strpos($raw, $source, $start + 1) !== false) return null;
+    }
+    $end = $start + strlen($source);
+    $first = null;
+    $last = null;
+    foreach ($rawNotes as $index => $note) {
+        if ($start < $note['end'] && $end > $note['start']) {
+            $first ??= $index;
+            $last = $index;
+        }
+    }
+    if ($first === null) return null;
+    $expandedStart = min($start, $rawNotes[$first]['start']);
+    $expandedEnd = max($end, $rawNotes[$last]['end']);
+    $snippet = tri91CleanReaderText(tri91NormalizeReaderTabs(substr($raw, $expandedStart, $expandedEnd - $expandedStart)));
+    $anchor = tri91FootnoteMatches($snippet)[0] ?? null;
+    if ($anchor === null) return null;
+    $offset = $notes[$first]['start'] - $anchor['start'];
+    if ($offset < 0 || substr($text, $offset, strlen($snippet)) !== $snippet) return null;
+    return [$offset, $offset + strlen($snippet)];
+}
+
+// หาช่วงรูปแบบบนข้อความเต็มก่อน แล้วตัด segment ที่ไม่แบ่งกลางเชิงอรรถ
+function tri91BuildStyledSegments($text, array $ordered, callable $format, $raw = null) {
+    $raw = $raw ?? $text;
+    $rawNotes = tri91FootnoteMatches($raw);
+    $notes = tri91FootnoteMatches($text);
+    $styles = [];
+    $cursor = 0;
+    foreach ($ordered as $item) {
+        if ($item['text'] === '') continue;
+        $range = tri91ResolveRawFootnoteStyle($raw, $text, $item, $rawNotes, $notes);
+        if ($range === null) {
+            $needle = tri91NormalizeReaderFootnotes(tri91NormalizeReaderTabs($item['text']));
+            if ($needle === '') continue;
+            $index = strpos($text, $needle, $cursor);
+            while ($index !== false) {
+                $end = $index + strlen($needle);
+                $cutsNote = false;
+                foreach ($notes as $note) {
+                    if ($index < $note['end'] && $end > $note['start']
+                        && ($index > $note['start'] || $end < $note['end'])) {
+                        $cutsNote = true;
+                        break;
+                    }
+                }
+                if (!$cutsNote) {
+                    $range = [$index, $end];
+                    break;
+                }
+                $index = strpos($text, $needle, $index + 1);
+            }
+        }
+        if ($range === null) continue;
+        $styles[] = ['start' => $range[0], 'end' => $range[1], 'bold' => $item['bold'], 'italic' => $item['italic']];
+        $cursor = max($cursor, $range[1]);
+    }
+
+    $boundaries = [0, strlen($text)];
+    foreach ($styles as $item) {
+        $boundaries[] = $item['start'];
+        $boundaries[] = $item['end'];
+    }
+    $boundaries = array_values(array_unique($boundaries));
+    sort($boundaries, SORT_NUMERIC);
+    $html = '';
+    for ($i = 0; $i < count($boundaries) - 1; $i++) {
+        $start = $boundaries[$i];
+        $end = $boundaries[$i + 1];
+        $bold = false;
+        $italic = false;
+        foreach ($styles as $item) {
+            if ($item['start'] <= $start && $item['end'] >= $end) {
+                $bold = $bold || $item['bold'];
+                $italic = $italic || $item['italic'];
+            }
+        }
+        $segmentHtml = $format(substr($text, $start, $end - $start));
+        if ($bold) {
+            $segmentHtml = '<span style="font-weight:bold;">' . $segmentHtml . '</span>';
+        }
+        if ($italic) {
+            $segmentHtml = '<span style="font-style:italic;">' . $segmentHtml . '</span>';
+        }
+        $html .= $segmentHtml;
+    }
+    return $html;
+}
+
+// ค้นเฉพาะข้อความและเลขเชิงอรรถก่อนสร้าง HTML จึงไม่มีแท็กถูกแยกระหว่างไฮไลต์
+function tri91RenderFootnotes($text, array $keywords = []) {
+    $pattern = $keywords ? '/' . implode('|', array_map(function ($word) {
+        return preg_quote($word, '/');
+    }, $keywords)) . '/iu' : null;
+    $highlight = function ($part) use ($pattern) {
+        if ($pattern === null) return $part;
+        return preg_replace_callback($pattern, function ($match) {
+            return '<span style="color: red;">' . $match[0] . '</span>';
+        }, $part);
+    };
+    $html = '';
+    $cursor = 0;
+    foreach (tri91FootnoteMatches($text) as $note) {
+        $html .= $highlight(substr($text, $cursor, $note['start'] - $cursor));
+        $number = $note['number'];
+        if ($pattern !== null && preg_match($pattern, $number)) {
+            $number = '<span style="color: red;">' . $number . '</span>';
+        }
+        $html .= '<sup>' . $number . '</sup>';
+        $cursor = $note['end'];
+    }
+    return $html . $highlight(substr($text, $cursor));
 }
 
 function tri91CorrectionEscape($value) {
@@ -77,7 +241,7 @@ function tri91PreserveIndentSpacing($text, $screen) {
 }
 // Keep these paragraph boundaries in sync with ReaderParagraphs in Flutter.
 function tri91ParagraphStart($raw, &$previous) {
-    $line = tri91CleanLegacyTags($raw);
+    $line = tri91CleanReaderText(tri91NormalizeReaderTabs($raw));
     $text = trim($line);
     $indent = strlen($line) - strlen(ltrim($line));
     if ($text === '' || $text === 'LineNull') {
@@ -162,7 +326,7 @@ function tri91RenderReaderPages(PDO $conn, array $input) {
 					$book_detail_text = "<span class=\"tri-font-detail\" style=\"{$intro_div_style}\"><br></span>";
 				    }else{
 					$is_header_line = tri91IsHeaderTaggedLine($row['book_detail']);
-					$clean_text = tri91PreserveIndentSpacing(tri91RenderFootnotes(tri91CleanLegacyTags($row['book_detail'])), $screen);
+                        $clean_text = tri91PreserveIndentSpacing(tri91RenderFootnotes(tri91CleanReaderText(tri91NormalizeReaderTabs($row['book_detail']))), $screen);
 					if ($is_header_line) {
 					    $clean_text = "<span style=\"font-weight:500;\">" . $clean_text . "</span>";
 					}
@@ -252,8 +416,40 @@ function tri91RenderReaderPages(PDO $conn, array $input) {
                                 while($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                                     $book_detail .= tri91ParagraphStart($row['book_detail'], $previous);
                                     $is_header_line = ($row["book_detail"] !== "LineNull") && tri91IsHeaderTaggedLine($row["book_detail"]);
-                                    $book_detail_text = ($row["book_detail"] == "LineNull") ? "<br>" : tri91RenderFootnotes(tri91CleanLegacyTags($row["book_detail"]));
                                     $book_lines = $row["book_lines"];
+
+                                    // ตัวหนา/ตัวเอียงจริงตามต้นฉบับ Docx (ดู tri91BuildStyledSegments
+                                    // ด้านบน) แทน heuristic ทั้งบรรทัดเดิม เมื่อมีข้อมูลสำหรับบรรทัดนั้น
+                                    $boldPairs = tri91ParseRangeTextPairs($row['book_bold_ranges'] ?? null, $row['book_bold_text'] ?? null);
+                                    $italicPairs = tri91ParseRangeTextPairs($row['book_italic_ranges'] ?? null, $row['book_italic_text'] ?? null);
+                                    $hasBoldRangeData = count($boldPairs) > 0;
+                                    $hasItalicRangeData = count($italicPairs) > 0;
+                                    $keywords = array_values(array_filter(
+                                        explode('+', str_replace(' ', '+', $keyword)),
+                                        function ($word) { return $word !== ''; }
+                                    ));
+                                    $formatSegment = function ($segmentText) use ($keywords) {
+                                        return tri91RenderFootnotes($segmentText, $keywords);
+                                    };
+
+                                    if ($row["book_detail"] === "LineNull") {
+                                        $book_detail_text = "<br>";
+                                    } elseif ($hasBoldRangeData || $hasItalicRangeData) {
+                                        $ordered = [];
+                                        foreach ($boldPairs as $p) {
+                                            $ordered[] = ['start' => $p['start'], 'text' => $p['text'], 'bold' => true, 'italic' => false];
+                                        }
+                                        foreach ($italicPairs as $p) {
+                                            $ordered[] = ['start' => $p['start'], 'text' => $p['text'], 'bold' => false, 'italic' => true];
+                                        }
+                                        usort($ordered, function ($a, $b) { return $a['start'] <=> $b['start']; });
+                                        $book_detail_text = tri91BuildStyledSegments(
+                                            tri91CleanReaderText(tri91NormalizeReaderTabs($row["book_detail"])),
+                                            $ordered, $formatSegment, $row["book_detail"]
+                                        );
+                                    } else {
+                                        $book_detail_text = $formatSegment(tri91CleanReaderText(tri91NormalizeReaderTabs($row["book_detail"])));
+                                    }
 
                                     $result_correct = $page_reports[rtrim((string) ($row['book_pages_sub'] ?? '')) . '|' . (int) $book_lines] ?? [];
                                     if ($result_correct) {
@@ -321,20 +517,13 @@ function tri91RenderReaderPages(PDO $conn, array $input) {
                                             . "<i class=\"fa fa-edit\" style=\"color:{$pencilColor};\" aria-hidden=\"true\"></i></span></span>";
                                     }
 
-                                    // Highlight search keywords
-                                    if (!empty($keyword)) {
-                                        $keyword = str_replace(" ", "+", $keyword);
-                                        $keywords = explode("+", $keyword);
-                                        foreach ($keywords as $keyword_replace) {
-                                            $book_detail_text = str_ireplace($keyword_replace, "<span style=\"color: red;\">$keyword_replace</span>", $book_detail_text);
-                                        }
-                                    }
-
                                     $book_detail_text = preg_replace('/^(\s*)(\[[๐-๙0-9]+\])/u',
                                         '$1<span class="reading-number">$2</span>', $book_detail_text);
                                     $book_detail_text = tri91PreserveIndentSpacing($book_detail_text, $screen);
-                                    // บรรทัดหัวข้อ (เดิมมีแท็ก <B>/<H1>-<H4> ก่อนล้างแท็ก) ให้ตัวหนาเหมือนแอป
-                                    if ($is_header_line && $book_detail_text !== "<br>") {
+                                    // บรรทัดหัวข้อ (เดิมมีแท็ก <B>/<H1>-<H4> ก่อนล้างแท็ก) ให้ตัวหนาเหมือนแอป —
+                                    // ข้าม heuristic เดิมถ้ามีข้อมูลตัวหนาจริงจาก book_bold_ranges แล้ว
+                                    // (กันห่อซ้อนกัน เหมือนฝั่งแอป)
+                                    if ($is_header_line && !$hasBoldRangeData && $book_detail_text !== "<br>") {
                                         $book_detail_text = "<span style=\"font-weight:500;\">" . $book_detail_text . "</span>";
                                     }
 

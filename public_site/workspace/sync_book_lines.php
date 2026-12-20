@@ -40,7 +40,12 @@ try {
         // Sync ครั้งแรกของเล่มนี้บนเครื่องนี้ — ดึงทั้งเล่มมาตั้งต้นใหม่ทั้งหมด
         // ครอบคลุมกรณี local DB เก่าที่ยังไม่มีการแยกหน้าย่อย (book_pages_sub)
         // ด้วย เพราะไคลเอนต์จะลบของเก่าทั้งเล่มแล้วแทนที่ด้วยชุดนี้
-        $sql = "SELECT book_id, book_pages, book_pages_sub, book_line, book_lines, book_detail
+        // book_bold_ranges/book_bold_text/book_italic_ranges/book_italic_text:
+        // ตำแหน่งตัวหนา/เอียงจริงจากต้นฉบับ Docx ทั้ง 91 เล่ม (ดู
+        // ReaderParagraphs/_buildStyledSegments ฝั่งแอป) — ส่งเฉพาะรอบ full
+        // sync นี้ เพราะอ่านตรงจากตารางหลักได้เลย
+        $sql = "SELECT book_id, book_pages, book_pages_sub, book_line, book_lines, book_detail,
+                       book_bold_ranges, book_bold_text, book_italic_ranges, book_italic_text
                 FROM tripitaka91_91book_line
                 WHERE book_id = :bookid
                 ORDER BY book_line";
@@ -74,6 +79,16 @@ try {
         // แถวที่ยังไม่มีในเครื่องได้ — กรณี "เพิ่มบรรทัดที่หายไปทั้งบรรทัด" (source
         // = 'line_insert') ซึ่งแถวนั้นไม่เคยอยู่ใน local DB มาก่อน ถ้าแค่ UPDATE
         // จะไม่มีผลอะไรเลย (ดู DatabaseHelper.syncBookCorrections)
+        //
+        // หมายเหตุ: รอบ incremental นี้ตั้งใจ "ไม่" ส่ง book_bold_ranges/
+        // book_bold_text/book_italic_ranges/book_italic_text มาด้วย เพราะ
+        // log_edit_history เก็บแค่ book_detail ก่อน/หลังแก้ ไม่มีตำแหน่งตัวหนา/
+        // เอียงของบรรทัดนั้นที่คำนวณใหม่ให้ — ฝั่งแอปออกแบบไว้แล้วให้เก็บค่าตัว
+        // หนา/เอียงเดิมไว้ต่อ (ไม่ลบทิ้งตอน sync) แล้วค้นหาข้อความเดิมใหม่ด้วย
+        // indexOf ใน book_detail ที่แก้แล้วตอน render (ดู _buildStyledSegments
+        // ใน pageviews_html.dart) ถ้าหาเจอก็ยังโชว์ตัวหนา/เอียงถูกตำแหน่งต่อได้
+        // โดยไม่ต้องมีข้อมูลใหม่จากที่นี่เลย ถ้าหาไม่เจอ (แก้ตรงคำที่เคยหนา/เอียง
+        // พอดี) ก็แค่ไม่โชว์สไตล์บรรทัดนั้นต่อ ไม่ใช่ตำแหน่งผิด
         $sql = "SELECT h.tripitaka91_page AS book_pages,
                        h.tripitaka91_page_sub AS book_pages_sub,
                        h.tripitaka91_line AS book_lines,

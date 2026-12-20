@@ -240,10 +240,14 @@ class _AppBarCustomState extends State<AppBarCustom> {
     final speech = context.watch<OnlineSpeechProvider>();
     final needsOnlineConsent = _needsOnlineConsent(user, speech);
     final isCurrentVoiceMale = _isCurrentVoiceMale(user, speech);
+    // มือถือ: โลโก้ใหญ่กว่าแท็บเล็ต/เดสก์ท็อปเล็กน้อย (40 แทน 35) เพราะ
+    // ปุ่มเปลี่ยนเสียงอ่านข้างๆ มักซ่อนอยู่ (SizedBox.shrink จนกว่าจะ
+    // login/ยืนยัน ONLINE) ทำให้มีพื้นที่ว่างเหลือเฟือ ไม่จำเป็นต้องบีบ
+    // โลโก้ให้แคบลงเท่าจอกว้าง
     final logo = Image.asset(
       'assets/images/tripitaka91_logo.png',
       fit: BoxFit.contain,
-      height: 35,
+      height: (widget.isTablet || widget.isDesktop) ? 35 : 40,
       alignment: Alignment.centerLeft,
     );
 
@@ -324,9 +328,11 @@ class _AppBarCustomState extends State<AppBarCustom> {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Flexible(flex: 2, child: logo),
+          // ปุ่มเปลี่ยนเสียงอ่านซ่อนอยู่เป็นปกติ (0 ความกว้าง) จึงให้โลโก้
+          // ได้ส่วนแบ่งพื้นที่มากกว่า ไม่ถูกบีบแคบลงทั้งที่มีที่ว่างเหลือ
+          Flexible(flex: 3, child: logo),
           const SizedBox(width: 8),
-          Flexible(flex: 3, child: onlinePill),
+          Flexible(flex: 2, child: onlinePill),
           GestureDetector(
             onTap: () {
               showSearch(

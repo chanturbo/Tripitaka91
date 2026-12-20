@@ -6,6 +6,7 @@ import 'package:tripitaka91/utils/constants/colors.dart';
 import 'package:tripitaka91/widget/auto_text/auto_text.dart';
 import 'package:tripitaka91/features/book/bookshow_title.dart';
 import 'package:tripitaka91/widget/menu/data_menu.dart';
+import 'package:tripitaka91/widget/menu/list_menu.dart';
 import 'package:tripitaka91/widget/right_clipper/right_clipper.dart';
 import 'package:tripitaka91/widget/scroll/horizontal_mouse_scroll.dart';
 import 'package:tripitaka91/widget/scroll/scroll_button.dart';
@@ -641,6 +642,26 @@ class _ShowBookSlideState extends State<ShowBookSlide> {
           ),
         ),
         const Divider(height: 20),
+        if (widget.isMobile) ...[
+          const MenuSectionLabel(text: 'หัวข้อธรรมจาก YouTube'),
+          MenuLinkTile(
+            icon: Icons.play_arrow,
+            titleText: 'สรุปหัวข้อธรรมจาก YouTube',
+            description:
+                'ค้นหาและสรุปหัวข้อธรรมที่เคยบรรยายใน YouTube '
+                'พร้อมลิงก์กระโดดไปยังช่วงเวลาที่กล่าวถึงโดยตรง',
+            isTablet: false,
+            isDesktop: false,
+            accentColor: kYoutubeAccent,
+            onTap: () async {
+              final uri = Uri.parse(tURLyoutube);
+              if (await canLaunchUrl(uri)) {
+                await launchUrl(uri, mode: LaunchMode.externalApplication);
+              }
+            },
+          ),
+          const Divider(height: 20),
+        ],
         SizedBox(
           child: Padding(
             padding: const EdgeInsets.all(16.0),

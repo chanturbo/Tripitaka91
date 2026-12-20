@@ -1,10 +1,228 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tripitaka91/features/book/reader_page_text.dart';
 import 'package:tripitaka91/features/book/reader_paragraphs.dart';
 import 'package:tripitaka91/features/book/reader_toolbar.dart';
 
 void main() {
+  testWidgets('Footnote style is resolved before splitting and highlighting', (
+    tester,
+  ) async {
+    const raw = '                            สุขวรรค<sup>๑</sup>ที่   ๑๕';
+    final spans = <InlineSpan>[];
+    appendStyledReaderText(
+      spans,
+      rawLine: raw,
+      text: readerDisplayText(
+        cleanReaderText(raw),
+        flow: false,
+        isSmallScreen: false,
+      ),
+      ordered: const [
+        (start: 28, text: 'สุขวรรค', bold: true, italic: false),
+        (start: 36, text: 'sup>๑</s', bold: true, italic: false),
+        (start: 40, text: '๑', bold: false, italic: true),
+      ],
+      style: const TextStyle(fontSize: 24),
+      search: RegExp('๑'),
+      highlight: Colors.red,
+      flow: false,
+      isSmallScreen: false,
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: Text.rich(TextSpan(children: spans))),
+    );
+    final note = tester.widget<Text>(find.text('[๑]'));
+    expect(note.style!.fontSize, closeTo(14.4, 0.001));
+    expect(note.style!.fontWeight, FontWeight.bold);
+    expect(note.style!.fontStyle, FontStyle.italic);
+    expect(note.style!.color, Colors.red);
+    expect(spans.whereType<WidgetSpan>(), hasLength(1));
+    expect(
+      spans.whereType<TextSpan>().map((span) => span.text).join(),
+      '                            สุขวรรคที่   ๑๕',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'Styles on repeated and uppercase footnotes stay in their positions',
+    (tester) async {
+      const raw = 'ก<SUP>๑</SUP>ข<sup>๑</sup>คsup๒sup';
+      final spans = <InlineSpan>[];
+      appendStyledReaderText(
+        spans,
+        rawLine: raw,
+        text: readerDisplayText(
+          cleanReaderText(raw),
+          flow: true,
+          isSmallScreen: true,
+        ),
+        ordered: [
+          (
+            start: raw.indexOf('sup>๑</s'),
+            text: 'sup>๑</s',
+            bold: true,
+            italic: false,
+          ),
+          (
+            start: raw.indexOf('sup๒sup'),
+            text: 'sup๒sup',
+            bold: false,
+            italic: true,
+          ),
+        ],
+        style: const TextStyle(fontSize: 24),
+        search: RegExp('sup'),
+        highlight: Colors.red,
+        flow: true,
+        isSmallScreen: true,
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: Text.rich(TextSpan(children: spans))),
+      );
+      final repeatedNotes = tester.widgetList<Text>(find.text('[๑]')).toList();
+      expect(repeatedNotes, hasLength(2));
+      expect(repeatedNotes.first.style!.fontWeight, isNull);
+      expect(repeatedNotes.last.style!.fontWeight, FontWeight.bold);
+      expect(repeatedNotes.last.style!.color, isNull);
+      expect(
+        tester.widget<Text>(find.text('[๒]')).style!.fontStyle,
+        FontStyle.italic,
+      );
+      expect(
+        spans.whereType<TextSpan>().map((span) => span.text).join(),
+        'กขค',
+      );
+    },
+  );
+
+  test('Reader TAB tags keep indentation and adapt to reading mode', () {
+    const text = '<TAB>ข้อความ<Tab />อีกคำ\tท้าย<TAB></TAB>สุดท้าย';
+    expect(normalizeReaderTabs(text), '\tข้อความ\tอีกคำ\tท้าย\tสุดท้าย');
+    expect(normalizeReaderTabs('<w:tab/><TABLE> TAB'), '\t<TABLE> TAB');
+    expect(
+      readerDisplayText(text, flow: false, isSmallScreen: false),
+      '    ข้อความ    อีกคำ    ท้าย    สุดท้าย',
+    );
+    expect(
+      readerDisplayText('   ก<TAB>   ข', flow: false, isSmallScreen: true),
+      '  ก      ข',
+    );
+    expect(
+      readerDisplayText(text, flow: true, isSmallScreen: false),
+      'ข้อความ อีกคำ ท้าย สุดท้าย',
+    );
+    expect(
+      readerDisplayText('ก  \t<TAB>   ข', flow: true, isSmallScreen: true),
+      'ก ข',
+    );
+  });
+
+  testWidgets('Copying reader text omits widgets and preserves footnotes', (
+    tester,
+  ) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      );
+    });
+
+    const style = TextStyle(fontSize: 20);
+    final spans = <InlineSpan>[
+      const WidgetSpan(child: SizedBox(width: 40)),
+      const TextSpan(text: 'Title\n', style: style),
+      const WidgetSpan(child: SizedBox(width: 20, height: 20)),
+    ];
+    const rawLine = 'First<TAB>sup๒sup note\n';
+    appendStyledReaderText(
+      spans,
+      rawLine: rawLine,
+      text: readerDisplayText(
+        cleanReaderText(rawLine),
+        flow: false,
+        isSmallScreen: false,
+      ),
+      ordered: [
+        (
+          start: rawLine.indexOf('sup๒sup'),
+          text: 'sup๒sup',
+          bold: true,
+          italic: false,
+        ),
+      ],
+      style: style,
+      search: null,
+      highlight: null,
+      flow: false,
+      isSmallScreen: false,
+    );
+    var markerTaps = 0;
+    final marker = WidgetSpan(
+      child: SelectionContainer.disabled(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => markerTaps++,
+          child: const Icon(Icons.edit),
+        ),
+      ),
+    );
+    spans.addAll([marker, const TextSpan(text: 'Second\n', style: style)]);
+
+    for (final mobile in [false, true]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ReaderPageText(spans: spans, isSmallScreen: mobile),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.edit));
+      final area = tester.state<SelectionAreaState>(find.byType(SelectionArea));
+      area.selectableRegion.selectAll();
+      await tester.pump();
+      final text = find.byWidgetPredicate(
+        (widget) => widget is Text && widget.textSpan != null,
+      );
+      Actions.invoke(tester.element(text.first), CopySelectionTextIntent.copy);
+      await tester.pump();
+      expect(copied, 'Title\nFirst    [๒] note\nSecond\n');
+      expect(copied, isNot(contains('\uFFFC')));
+    }
+    expect(markerTaps, 2);
+
+    final flowSpans = <InlineSpan>[marker];
+    appendReaderText(flowSpans, 'ข้อความsup๒sup ต่อเนื่อง', style, null, null);
+    final paragraphs = ReaderParagraphs();
+    paragraphs.add('ข้อความต่อเนื่อง', flowSpans);
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: paragraphs.build(style))),
+    );
+    await tester.pumpAndSettle();
+    final area = tester.state<SelectionAreaState>(find.byType(SelectionArea));
+    area.selectableRegion.selectAll();
+    await tester.pump();
+    final text = find.byWidgetPredicate(
+      (widget) => widget is Text && widget.textSpan != null,
+    );
+    Actions.invoke(tester.element(text.first), CopySelectionTextIntent.copy);
+    await tester.pump();
+    expect(copied, 'ข้อความ[๒] ต่อเนื่อง');
+  });
+
   testWidgets('Toolbar actions fit on phones and keep labels on wide screens', (
     tester,
   ) async {
@@ -254,7 +472,11 @@ void main() {
           ),
         ),
       );
-      return tester.getRect(find.byType(SelectableText));
+      return tester.getRect(
+        find.byWidgetPredicate(
+          (widget) => widget is Text && widget.textSpan != null,
+        ),
+      );
     }
 
     for (final width in [480.0, 676.0]) {

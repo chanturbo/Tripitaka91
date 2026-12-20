@@ -16,7 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 const Color _kVinayaAccent = Color(0xFF1F3A5F);
 const Color _kSuttaAccent = Color(0xFF1E6F5C);
 const Color _kAbhidhammaAccent = Color(0xFF6B2E5C);
-const Color _kYoutubeAccent = Color(0xFFB3261E);
+const Color kYoutubeAccent = Color(0xFFB3261E);
 
 class ListMenu extends StatelessWidget {
   final bool isTablet;
@@ -35,7 +35,7 @@ class ListMenu extends StatelessWidget {
       padding: EdgeInsets.zero,
       children: [
         const SizedBox(height: 10),
-        const _MenuSectionLabel(
+        const MenuSectionLabel(
           text: 'หมวดพระไตรปิฎก',
         ),
         SubMenuExpansionTile(
@@ -66,17 +66,17 @@ class ListMenu extends StatelessWidget {
           accentColor: _kAbhidhammaAccent,
         ),
         const SizedBox(height: 12),
-        const _MenuSectionLabel(
+        const MenuSectionLabel(
           text: 'หมวดสื่อเสริมจาก YouTube',
         ),
-        _MenuLinkTile(
+        MenuLinkTile(
           icon: Icons.play_arrow,
           titleText: 'สรุปหัวข้อธรรมจาก YouTube',
           description:
               'ค้นหาและสรุปหัวข้อธรรมที่เคยบรรยายใน YouTube พร้อมลิงก์กระโดดไปยังช่วงเวลาที่กล่าวถึงโดยตรง',
           isTablet: isTablet,
           isDesktop: isDesktop,
-          accentColor: _kYoutubeAccent,
+          accentColor: kYoutubeAccent,
           onTap: () async {
             final uri = Uri.parse(tURLyoutube);
             if (await canLaunchUrl(uri)) {
@@ -85,7 +85,7 @@ class ListMenu extends StatelessWidget {
           },
         ),
         const SizedBox(height: 12),
-        const _MenuSectionLabel(
+        const MenuSectionLabel(
           text: 'หมวดหัวข้อธรรมสำคัญ',
         ),
         SubMenuNoIconExpansionTile(
@@ -161,7 +161,7 @@ class ListMenu extends StatelessWidget {
           online: online,
         ),
         const SizedBox(height: 12),
-        const _MenuSectionLabel(
+        const MenuSectionLabel(
           text: 'พจนานุกรม',
         ),
         _MenuNavTile(
@@ -199,7 +199,7 @@ class ListMenu extends StatelessWidget {
               )
             : const SizedBox.shrink(),
         const SizedBox(height: 12),
-        const _MenuSectionLabel(
+        const MenuSectionLabel(
           text: 'เกี่ยวกับโปรแกรม',
         ),
         _MenuNavTile(
@@ -224,10 +224,10 @@ class ListMenu extends StatelessWidget {
 
 // Section header used throughout the drawer in place of the old orange
 // flag-shaped banner: a short accent bar plus a muted, letter-spaced label.
-class _MenuSectionLabel extends StatelessWidget {
+class MenuSectionLabel extends StatelessWidget {
   final String text;
 
-  const _MenuSectionLabel({required this.text});
+  const MenuSectionLabel({super.key, required this.text});
 
   @override
   Widget build(BuildContext context) {
@@ -300,7 +300,7 @@ class _MenuNavTile extends StatelessWidget {
 // like the YouTube dharma-summary tool reads as part of the same "หมวด
 // พระไตรปิฎก" family of tiles instead of a one-off banner. Unlike
 // SubMenuExpansionTile, it has no children to expand — onTap fires directly.
-class _MenuLinkTile extends StatelessWidget {
+class MenuLinkTile extends StatelessWidget {
   final IconData icon;
   final String titleText;
   final String description;
@@ -309,7 +309,8 @@ class _MenuLinkTile extends StatelessWidget {
   final Color accentColor;
   final VoidCallback onTap;
 
-  const _MenuLinkTile({
+  const MenuLinkTile({
+    super.key,
     required this.icon,
     required this.titleText,
     required this.description,

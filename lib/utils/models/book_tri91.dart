@@ -20,6 +20,14 @@ class BookTri91 {
   DateTime? bookEdit;
   String? bookDict;
   String? bookDetailOld;
+  // ตำแหน่งตัวหนา/เอียง (JSON array ของ [start,end]) + ข้อความเดิมของแต่ละช่วง
+  // ไว้ใช้ค้นหาใหม่ (indexOf) เวลา book_detail ถูกแก้คำผิดจน offset เพี้ยน —
+  // ดู _buildStyledSegments ใน pageviews_html.dart เป็น null ได้เสมอ (DB
+  // เก่าที่ยังไม่มีคอลัมน์นี้ หรือบรรทัดที่ไม่มีตัวหนา/เอียงเลย)
+  String? bookBoldRanges;
+  String? bookBoldText;
+  String? bookItalicRanges;
+  String? bookItalicText;
 
   BookTri91({
     required this.bookId,
@@ -31,6 +39,10 @@ class BookTri91 {
     required this.bookEdit,
     this.bookDict,
     this.bookDetailOld,
+    this.bookBoldRanges,
+    this.bookBoldText,
+    this.bookItalicRanges,
+    this.bookItalicText,
   });
 
   factory BookTri91.fromJson(Map<String, dynamic> json) => BookTri91(
@@ -45,6 +57,10 @@ class BookTri91 {
             : null,
         bookDict: json["book_dict"],
         bookDetailOld: json["book_detail_old"],
+        bookBoldRanges: json["book_bold_ranges"],
+        bookBoldText: json["book_bold_text"],
+        bookItalicRanges: json["book_italic_ranges"],
+        bookItalicText: json["book_italic_text"],
       );
 
   Map<String, dynamic> toJson() => {
@@ -57,5 +73,9 @@ class BookTri91 {
         "book_edit": bookEdit,
         "book_dict": bookDict,
         "book_detail_old": bookDetailOld,
+        "book_bold_ranges": bookBoldRanges,
+        "book_bold_text": bookBoldText,
+        "book_italic_ranges": bookItalicRanges,
+        "book_italic_text": bookItalicText,
       };
 }
