@@ -42,6 +42,18 @@ const String tURLpdf = "${tURLmain}pdf/showpdf.php";
 /// เว็บรวมวิดีโอ เป็น subdomain ของโดเมนหลัก
 const String tURLyoutube = "https://youtube.$tDomain";
 
+/// เปิดเมนูสรุปหัวข้อธรรมจาก YouTube เมื่อได้รับอนุมัติแล้ว
+const bool tShowYoutubeSummary = bool.fromEnvironment(
+  'TRI91_SHOW_YOUTUBE_SUMMARY',
+  defaultValue: false,
+);
+
+/// แสดงลิงก์เว็บไซต์ Dhamma Youtube Timestamp
+const bool tShowYoutubeTimestamp = bool.fromEnvironment(
+  'TRI91_SHOW_YOUTUBE_TIMESTAMP',
+  defaultValue: false,
+);
+
 const String tURLrandom = "${tURL}random.php";
 const String tURLtitle = "${tURL}showtitle.php";
 const String tURLtitleShow = "${tURL}showtitleshow.php";

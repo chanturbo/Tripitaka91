@@ -28,3 +28,18 @@ flutter run --dart-define=TRIPITAKA_BOOK_WHEEL=true
 ```
 
 เมื่อเปิดวงล้อ เมนูเลือกเล่มจะพาปกของเล่มนั้นมาอยู่ตรงกลาง และแตะปกเพื่อเปิดสารบัญ รัน `flutter run` ตามปกติเพื่อกลับไปใช้เมนูเลือกเล่มที่เปิดสารบัญโดยตรง
+
+## การแสดงเมนูสรุปหัวข้อธรรมจาก YouTube
+
+ค่าเริ่มต้นของ `TRI91_SHOW_YOUTUBE_SUMMARY` คือ `false` ทั้งในแอปและเว็บไซต์
+เมื่อได้รับอนุมัติให้เปิดใช้งานแล้ว ให้กำหนดค่าดังนี้
+
+- แอป Flutter ให้เพิ่ม `--dart-define=TRI91_SHOW_YOUTUBE_SUMMARY=true` ในคำสั่ง `flutter run` หรือ `flutter build` แล้วสร้างแอปใหม่
+- เว็บไซต์ PHP ให้ตั้ง environment variable `TRI91_SHOW_YOUTUBE_SUMMARY=true` บนเซิร์ฟเวอร์ หรือกำหนด `$showYoutubeSummary = true;` ใน [webconfig.php](public_site/tri91_legacy/include_file/webconfig.php)
+
+ลิงก์เว็บไซต์ Dhamma Youtube Timestamp ควบคุมการแสดงผลได้ด้วย `TRI91_SHOW_YOUTUBE_TIMESTAMP` ซึ่งมีค่าเริ่มต้นเป็น `false` เช่นกัน
+
+- แอป Flutter ให้เพิ่ม `--dart-define=TRI91_SHOW_YOUTUBE_TIMESTAMP=true` เมื่อต้องการเปิดลิงก์
+- เว็บไซต์ PHP ให้ตั้ง environment variable `TRI91_SHOW_YOUTUBE_TIMESTAMP=true` หรือกำหนด `$showYoutubeTimestamp = true;` ในไฟล์ `webconfig.php`
+
+หากต้องการซ่อน ให้กำหนดค่าเป็น `false` หรือลบค่าดังกล่าวออก (ถ้าแก้ค่าในไฟล์ PHP โดยตรง ให้เปลี่ยนกลับเป็น `false`) ช่อง YouTube อื่น ๆ สำหรับศึกษาธรรมะยังแสดงตามปกติ

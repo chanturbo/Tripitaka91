@@ -65,25 +65,27 @@ class ListMenu extends StatelessWidget {
           online: online,
           accentColor: _kAbhidhammaAccent,
         ),
-        const SizedBox(height: 12),
-        const MenuSectionLabel(
-          text: 'หมวดสื่อเสริมจาก YouTube',
-        ),
-        MenuLinkTile(
-          icon: Icons.play_arrow,
-          titleText: 'สรุปหัวข้อธรรมจาก YouTube',
-          description:
-              'ค้นหาและสรุปหัวข้อธรรมที่เคยบรรยายใน YouTube พร้อมลิงก์กระโดดไปยังช่วงเวลาที่กล่าวถึงโดยตรง',
-          isTablet: isTablet,
-          isDesktop: isDesktop,
-          accentColor: kYoutubeAccent,
-          onTap: () async {
-            final uri = Uri.parse(tURLyoutube);
-            if (await canLaunchUrl(uri)) {
-              await launchUrl(uri, mode: LaunchMode.externalApplication);
-            }
-          },
-        ),
+        if (tShowYoutubeSummary) ...[
+          const SizedBox(height: 12),
+          const MenuSectionLabel(
+            text: 'หมวดสื่อเสริมจาก YouTube',
+          ),
+          MenuLinkTile(
+            icon: Icons.play_arrow,
+            titleText: 'สรุปหัวข้อธรรมจาก YouTube',
+            description:
+                'ค้นหาและสรุปหัวข้อธรรมที่เคยบรรยายใน YouTube พร้อมลิงก์กระโดดไปยังช่วงเวลาที่กล่าวถึงโดยตรง',
+            isTablet: isTablet,
+            isDesktop: isDesktop,
+            accentColor: kYoutubeAccent,
+            onTap: () async {
+              final uri = Uri.parse(tURLyoutube);
+              if (await canLaunchUrl(uri)) {
+                await launchUrl(uri, mode: LaunchMode.externalApplication);
+              }
+            },
+          ),
+        ],
         const SizedBox(height: 12),
         const MenuSectionLabel(
           text: 'หมวดหัวข้อธรรมสำคัญ',

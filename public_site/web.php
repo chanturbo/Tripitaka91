@@ -155,9 +155,11 @@ $youtubeChannels = [
     ['title' => 'ช่อง SamyaekTV', 'url' => 'https://www.youtube.com/channel/UCQwFnDCExBLIzYAItp8PE8Q'],
     ['title' => 'ช่อง Amarin Karnsri', 'url' => 'https://www.youtube.com/channel/UCzlSiuxxnZzSz0uP2nuPq4w'],
     ['title' => 'ช่อง เจษฎา อังศุโชติ', 'url' => 'https://www.youtube.com/channel/UC3EF2G7ECDg6Jihf3o_VdkA'],
-    ['title' => 'เว็บไซต์ Dhamma Youtube Timstamp (Thailand)', 'url' => 'https://dhamma-youtube-timestamp.blogspot.com/'],
-    ['title' => 'เสียงอ่านพระไตรปิฎก', 'url' => 'https://www.youtube.com/user/puttomsong/videos'],
 ];
+if ($showYoutubeTimestamp) {
+    $youtubeChannels[] = ['title' => 'เว็บไซต์ Dhamma Youtube Timstamp (Thailand)', 'url' => 'https://dhamma-youtube-timestamp.blogspot.com/'];
+}
+$youtubeChannels[] = ['title' => 'เสียงอ่านพระไตรปิฎก', 'url' => 'https://www.youtube.com/user/puttomsong/videos'];
 ?>
 <!DOCTYPE html>
 <html lang="th">
@@ -393,13 +395,15 @@ $youtubeChannels = [
                          (lib/widget/menu/list_menu.dart / list_menu_mobile.dart
                          หมวดสื่อเสริมจาก YouTube) ลิงก์ไปเว็บย่อย
                          youtube.tripitaka91.com -->
-                    <a class="yt-summary-card" href="https://youtube.tripitaka91.com" target="_blank" rel="noopener">
-                        <i class="fa fa-play-circle"></i>
-                        <span>
-                            <strong>สรุปหัวข้อธรรมจาก YouTube</strong>
-                            <small>ค้นหาและสรุปหัวข้อธรรมที่เคยบรรยายใน YouTube พร้อมลิงก์กระโดดไปยังช่วงเวลาที่กล่าวถึงโดยตรง</small>
-                        </span>
-                    </a>
+                    <?php if ($showYoutubeSummary): ?>
+                        <a class="yt-summary-card" href="https://youtube.tripitaka91.com" target="_blank" rel="noopener">
+                            <i class="fa fa-play-circle"></i>
+                            <span>
+                                <strong>สรุปหัวข้อธรรมจาก YouTube</strong>
+                                <small>ค้นหาและสรุปหัวข้อธรรมที่เคยบรรยายใน YouTube พร้อมลิงก์กระโดดไปยังช่วงเวลาที่กล่าวถึงโดยตรง</small>
+                            </span>
+                        </a>
+                    <?php endif; ?>
                     <ul class="yt-list">
                         <?php foreach ($youtubeChannels as $channel): ?>
                         <li><i class="fa fa-play-circle"></i> <a href="<?php echo htmlspecialchars($channel['url'], ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener"><?php echo htmlspecialchars($channel['title'], ENT_QUOTES, 'UTF-8'); ?></a></li>

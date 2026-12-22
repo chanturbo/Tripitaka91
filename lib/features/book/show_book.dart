@@ -642,7 +642,7 @@ class _ShowBookSlideState extends State<ShowBookSlide> {
           ),
         ),
         const Divider(height: 20),
-        if (widget.isMobile) ...[
+        if (widget.isMobile && tShowYoutubeSummary) ...[
           const MenuSectionLabel(text: 'หัวข้อธรรมจาก YouTube'),
           MenuLinkTile(
             icon: Icons.play_arrow,
@@ -702,11 +702,12 @@ class _ShowBookSlideState extends State<ShowBookSlide> {
                   url:
                       'https://www.youtube.com/channel/UC3EF2G7ECDg6Jihf3o_VdkA',
                 ),
-                _buildChannelItem(
-                  icon: Icons.play_circle_fill,
-                  title: 'เว็บไซต์ Dhamma Youtube Timstamp (Thailand)',
-                  url: 'https://dhamma-youtube-timestamp.blogspot.com/',
-                ),
+                if (tShowYoutubeTimestamp)
+                  _buildChannelItem(
+                    icon: Icons.play_circle_fill,
+                    title: 'เว็บไซต์ Dhamma Youtube Timstamp (Thailand)',
+                    url: 'https://dhamma-youtube-timestamp.blogspot.com/',
+                  ),
                 _buildChannelItem(
                   icon: Icons.headset,
                   title: 'เสียงอ่านพระไตรปิฎก',
